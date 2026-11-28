@@ -585,3 +585,35 @@ func TestShellGivesUpWhenEveryConnectionClosesAtOnce(t *testing.T) {
 		t.Fatalf("connections = %d, want %d", got, shellMaxReconnects+1)
 	}
 }
+
+// A deploy of Cloud closes open shells with 1012: the CLI holds a moment and dials again without an error
+// message, and does not count it against the failed attempts.
+func TestShellRedialsQuietlyWhenCloudIsRestarting(t *testing.T) {
+	fastShellTimes(t)
+	old := shellRestartPause
+	shellRestartPause = time.Millisecond
+	t.Cleanup(func() { shellRestartPause = old })
+	restart := func(conn *websocket.Conn) {
+		conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseServiceRestart, "service restart"), time.Now().Add(time.Second))
+	}
+	// more quick restarts in a row than failed attempts are allowed: they are not failed attempts
+	handlers := []func(*websocket.Conn){}
+	for i := 0; i < shellMaxReconnects+2; i++ {
+		handlers = append(handlers, restart)
+	}
+	handlers = append(handlers, func(conn *websocket.Conn) {
+		conn.WriteMessage(websocket.BinaryMessage, []byte("back\r\n"))
+		finished(conn)
+	})
+	s := newReconnectServer(t, handlers...)
+	out, err := runSession(t, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "back") || strings.Contains(out, "Reconnecting") || strings.Contains(out, "\x1b[31m") {
+		t.Fatalf("output = %q", out)
+	}
+	if int(s.count.Load()) != len(handlers) {
+		t.Fatalf("connected %d times, want %d", s.count.Load(), len(handlers))
+	}
+}

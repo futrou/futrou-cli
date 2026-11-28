@@ -458,6 +458,7 @@ func runShellSession(wsURL, token string, keys *shellKeys) error {
 	}
 	modes := &utils.TermModes{}
 	quickLosses := 0
+	restarts := 0
 	for {
 		openedAt := time.Now()
 		end := pumpShellConn(conn, keys, modes)
@@ -468,6 +469,27 @@ func runShellSession(wsURL, token string, keys *shellKeys) error {
 		if end == shellEnded {
 			return nil
 		}
+		if end == shellRestarted {
+			// Cloud is being replaced: hold for a moment and dial again, without an error and without counting it
+			// as a failed attempt (the shell itself is gone with the old container, the new one starts fresh)
+			restarts++
+			if restarts > shellMaxRestarts {
+				return fmt.Errorf("Futrou keeps restarting, giving up")
+			}
+			os.Stdout.WriteString("\r\n\x1b[2m↻ Futrou was updated, continuing in a new shell\x1b[0m\r\n")
+			select {
+			case <-time.After(shellRestartPause):
+			case <-keys.interrupted:
+				os.Stdout.WriteString("\r\n")
+				return nil
+			}
+			conn, err = dialShellWithRetry(wsURL, token)
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		restarts = 0
 		// A server that keeps closing at once (an instance that does not start) is given up on, not retried for ever
 		if time.Since(openedAt) < shellMinLife {
 			quickLosses++
@@ -552,9 +574,23 @@ const (
 type shellEnd int
 
 const (
-	shellEnded shellEnd = iota // the shell exited, the server ended it, or the user left: done
-	shellLost                  // the connection closed without the shell ending: reconnect
+	shellEnded     shellEnd = iota // the shell exited, the server ended it, or the user left: done
+	shellLost                      // the connection closed without the shell ending: reconnect
+	shellRestarted                 // Cloud is being replaced by a new container (a deploy): dial again at once, quietly
 )
+
+// shellRestartPause is how long the CLI holds before dialing again after Cloud said it is restarting: the
+// other container is already serving, so this is a moment, not a back-off.
+var shellRestartPause = 300 * time.Millisecond
+
+// shellMaxRestarts bounds the quiet redials in a row (each goes to a container that may be leaving too).
+const shellMaxRestarts = 20
+
+// closeIsRestart reports whether Cloud closed the connection because the container is being replaced (1012).
+func closeIsRestart(err error) bool {
+	var closeErr *websocket.CloseError
+	return errors.As(err, &closeErr) && closeErr.Code == websocket.CloseServiceRestart
+}
 
 // shellKeys reads the keyboard for as long as the shell is used and sends it to the
 // current connection, which changes when the connection is replaced. Keys typed while
@@ -759,7 +795,13 @@ func pumpShellConn(conn *websocket.Conn, keys *shellKeys, modes *utils.TermModes
 		msgType, data, err := conn.ReadMessage()
 		extend()
 		if err != nil {
-			if keys.userLeft() || keys.typedExit() || closeEndsShell(err) {
+			if keys.userLeft() || keys.typedExit() {
+				return shellEnded
+			}
+			if closeIsRestart(err) {
+				return shellRestarted
+			}
+			if closeEndsShell(err) {
 				return shellEnded
 			}
 			return shellLost
