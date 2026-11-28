@@ -470,13 +470,12 @@ func runShellSession(wsURL, token string, keys *shellKeys) error {
 			return nil
 		}
 		if end == shellRestarted {
-			// Cloud is being replaced: hold for a moment and dial again, without an error and without counting it
+			// Cloud is being replaced: hold for a moment and dial again, with no message, no error and without counting it
 			// as a failed attempt (the shell itself is gone with the old container, the new one starts fresh)
 			restarts++
 			if restarts > shellMaxRestarts {
 				return fmt.Errorf("Futrou keeps restarting, giving up")
 			}
-			os.Stdout.WriteString("\r\n\x1b[2m↻ Futrou was updated, continuing in a new shell\x1b[0m\r\n")
 			select {
 			case <-time.After(shellRestartPause):
 			case <-keys.interrupted:

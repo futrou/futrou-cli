@@ -610,7 +610,7 @@ func TestShellRedialsQuietlyWhenCloudIsRestarting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "back") || strings.Contains(out, "Reconnecting") || strings.Contains(out, "\x1b[31m") {
+	if !strings.Contains(out, "back") || strings.Contains(out, "Reconnecting") || strings.Contains(out, "\x1b[31m") || strings.Contains(out, "updated") {
 		t.Fatalf("output = %q", out)
 	}
 	if int(s.count.Load()) != len(handlers) {
