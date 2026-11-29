@@ -584,7 +584,7 @@ Top-level `region` (a region name or ID) is the default region of every network,
 
 Serverlet fields: `name`, `image`, optional `cpu` (cores, a number or a string such as `"0.5"`), `ram` (a number of MB, or a string with a binary unit: `"512M"`, `"512MiB"`, `"1.5GB"`), `regionId`, `env`, `ports`, `mounts` (mount path to storage ID), `networks`, `entrypoint` (one string, for example `node server.js`; it is sent as written, and quotes keep an argument together as in `bash -c "a && b"`; an array is accepted and joined with spaces, quoting items that need it), `cwd`, `user`, `needs` (serverlets to wait for: `db`, `db:started` or `db:healthy`; they must be declared, and cycles are rejected), `healthcheck*`, `startTimeout`, `stopTimeout`, `minInstances`, `maxInstances`, `scaling`, `strategy`. Storages take an optional `size` in GB (decimals allowed). `cpu` and `size` take at most 3 decimals. Plans no longer exist: `serverletPlanId`, `storagePlanId` and `proxyPlanId` are validation errors.
 
-Commands use singular names with `ls`/`rm`. The older plural names (`serverlets`, `proxies`, ...) and `list`/`delete` still work as hidden aliases.
+Commands use singular names with `ls`/`rm`. The older plural names (`serverlets`, `proxies`, ...) and `list`/`delete` still work as hidden aliases. Flags can be written before or after the values (`futrou serverlet update <id> --cpu 1`). Everything after `--` is read as a value, and `exec` passes on its command unchanged, so put the flags of `exec` before the command.
 
 ### Serverlets
 
@@ -866,7 +866,7 @@ futrou serverlet instance restart <id> <instance-id>                            
 futrou serverlet instance logs <id> <instance-id> [LOG-OPTIONS]                                      # View logs of a serverlet instance
 futrou serverlet instance metrics <id> <instance-id>                                                 # Show metrics of a serverlet instance
 futrou serverlet shell <id> [--instance <string>]                                                    # Open an interactive shell in a serverlet (exit or Ctrl+C twice to disconnect)
-futrou serverlet exec <id> -- <command> [--instance <string>]                                        # Run a command in a serverlet and wait for it to exit
+futrou serverlet exec [--instance <string>] <id> -- <command>                                        # Run a command in a serverlet and wait for it to exit
 
 futrou network ls [--workspace <string>] [--project <string>]                                  # List networks in a project (defaults to futrou.json|yaml, then the login workspace's "default" project)
 futrou network show <id>                                                                       # Show a network by ID

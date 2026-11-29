@@ -343,7 +343,7 @@ func captureRun(args []string) (string, error) {
 	os.Stdout = w
 
 	app := newApp()
-	err := app.Run(args)
+	err := runApp(app, args)
 
 	w.Close()
 	os.Stdout = origStdout

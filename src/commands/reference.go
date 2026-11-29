@@ -100,11 +100,16 @@ func collectReference(lines *[][2]string, parent string, cmd *cli.Command, skip 
 		path += "|" + strings.Join(cmd.Aliases, "|")
 	}
 	if len(cmd.Subcommands) == 0 || cmd.Action != nil {
+		flags := commandFlags(cmd.Flags, skip)
 		line := path
+		if passesThrough(cmd) {
+			// a flag after the command to run would be passed to it
+			line, flags = line+flags, ""
+		}
 		if cmd.ArgsUsage != "" {
 			line += " " + cmd.ArgsUsage
 		}
-		line += commandFlags(cmd.Flags, skip)
+		line += flags
 		*lines = append(*lines, [2]string{line, cmd.Usage})
 	}
 	for _, sub := range cmd.Subcommands {

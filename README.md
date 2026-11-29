@@ -75,7 +75,7 @@ Every option is set in [examples/futrou.json](examples/futrou.json), [examples/f
 
 ## Commands
 
-Commands use singular names with `ls` and `rm` (the older plural names, `list` and `delete` still work as hidden aliases).
+Commands use singular names with `ls` and `rm` (the older plural names, `list` and `delete` still work as hidden aliases). Flags can be written before or after the values (`futrou serverlet update <id> --cpu 1`). Everything after `--` is read as a value, and `exec` passes on its command unchanged, so put the flags of `exec` before the command.
 
 <!-- cli-reference:start -->
 
@@ -149,7 +149,7 @@ futrou serverlet instance restart <id> <instance-id>                            
 futrou serverlet instance logs <id> <instance-id> [LOG-OPTIONS]                                      # View logs of a serverlet instance
 futrou serverlet instance metrics <id> <instance-id>                                                 # Show metrics of a serverlet instance
 futrou serverlet shell <id> [--instance <string>]                                                    # Open an interactive shell in a serverlet (exit or Ctrl+C twice to disconnect)
-futrou serverlet exec <id> -- <command> [--instance <string>]                                        # Run a command in a serverlet and wait for it to exit
+futrou serverlet exec [--instance <string>] <id> -- <command>                                        # Run a command in a serverlet and wait for it to exit
 
 futrou network ls [--workspace <string>] [--project <string>]                                  # List networks in a project (defaults to futrou.json|yaml, then the login workspace's "default" project)
 futrou network show <id>                                                                       # Show a network by ID

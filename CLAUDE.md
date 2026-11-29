@@ -10,6 +10,9 @@ declarative `futrou.json` model in `src/config/`, its validators in
 - Listing is `ls`, deleting is `rm`, details are `show`. `get`, `inspect`, `list`, `delete`, `remove` and the
   old plural group names keep working as **hidden** aliases. Register them in the
   `legacyNames` table in `src/commands/aliases.go`; never add them as visible `Aliases`. (`up` is the one deliberate visible alias.)
+- Flags work before and after the values (`runApp`, `commands/args.go`). Everything after `--` is a value, and the
+  command run by `exec` (an `ArgsUsage` ending in `-- <command>`) is passed on as written. Run the app with `runApp`,
+  not `app.Run`.
 - Align naming with Docker, Docker Compose, `uc` (Uncloud) and Fly.io (`flyctl`).
   Top-level verbs: `deploy` (visible alias `up`, listed as "up (deploy)" in help via `helpDisplayNames`), `down` (hidden alias `teardown`),
   `logs`, and `init` with `init config`, `init mcp`, `init skills` (hidden alias `setup`).
@@ -129,7 +132,6 @@ declarative `futrou.json` model in `src/config/`, its validators in
 - Every source file has a test file named after it (`storage.go` has `storage_test.go`). This is a rule for you,
   not a script: when you add a source file, add its test file in the same change.
 - Commands are tested through `runArgs` against the mock server in `root_test.go`.
-  Flags must come before positional arguments in test invocations.
 
 ## Before every commit
 

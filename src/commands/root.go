@@ -12,7 +12,7 @@ import (
 
 func Execute() {
 	app := newApp()
-	if err := app.Run(os.Args); err != nil {
+	if err := runApp(app, os.Args); err != nil {
 		logger.Fatal("%v", explainAuthError(err))
 	}
 }
