@@ -251,11 +251,6 @@ func buildApp() *cli.App {
 				return
 			}
 			if isJSON(c) {
-				if je, ok := err.(*jsonError); ok {
-					writeJSONError(os.Stderr, je.Status, je.Body)
-					os.Exit(1)
-					return
-				}
 				writeJSONError(os.Stderr, 1, err.Error())
 				os.Exit(1)
 				return

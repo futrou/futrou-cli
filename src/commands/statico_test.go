@@ -960,15 +960,6 @@ func TestStaticoUpIsAnAliasOfDeploy(t *testing.T) {
 	}
 }
 
-func contains(list []string, item string) bool {
-	for _, x := range list {
-		if x == item {
-			return true
-		}
-	}
-	return false
-}
-
 func TestStaticoWithoutAnyWorkspaceSaysSo(t *testing.T) {
 	ts, _ := staticoServer(t)
 	writeCLIConfig(t, ts.URL, "")

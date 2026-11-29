@@ -293,27 +293,6 @@ func TestSaveLoad_encryptedOnDisk(t *testing.T) {
 	}
 }
 
-// ── Delete ───────────────────────────────────────────────────────────────────
-
-func TestDelete_removesFile(t *testing.T) {
-	home := tempHome(t)
-	writeRaw(t, home, `{"apiUrl":"https://api.futrou.com"}`)
-
-	if err := Delete(); err != nil {
-		t.Fatalf("Delete: %v", err)
-	}
-	if _, err := os.Stat(cfgPath(home)); !os.IsNotExist(err) {
-		t.Error("config file still exists after Delete")
-	}
-}
-
-func TestDelete_noFile(t *testing.T) {
-	tempHome(t)
-	if err := Delete(); err != nil {
-		t.Errorf("Delete with no file should not error: %v", err)
-	}
-}
-
 // ── DeriveKey / key isolation ────────────────────────────────────────────────
 //
 // These tests verify that changing any single component of the fingerprint

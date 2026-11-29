@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"path"
-	"path/filepath"
 	"strings"
 )
 
@@ -155,31 +153,6 @@ func ExpandBraces(pattern string) []string {
 		from = to + 1
 	}
 	return out
-}
-
-// MatchPattern reports whether p (a file, a folder or a glob, as in .gitignore
-// but without negation) selects name, a slash separated relative path. A
-// pattern without a slash matches at any depth, a folder matches everything
-// below it, and "**" matches across folders.
-func MatchPattern(pattern, name string) bool {
-	pattern = strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(pattern)), "./")
-	pattern = strings.TrimSuffix(pattern, "/")
-	name = strings.TrimPrefix(name, "./")
-	if pattern == "" || pattern == "." {
-		return pattern == "." // "." is everything
-	}
-	for _, expanded := range ExpandBraces(pattern) {
-		candidates := []string{expanded}
-		if !strings.Contains(expanded, "/") {
-			candidates = append(candidates, "**/"+expanded)
-		}
-		for _, c := range candidates {
-			if GlobMatch(c, name) || GlobMatch(path.Join(c, "**"), name) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // GlobRule is one step of a website's file selection. GlobRules run in order, like the

@@ -3,6 +3,7 @@ package commands
 import (
 	"bytes"
 	"futrou-cli/src/services"
+	"futrou-cli/src/utils"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -618,7 +619,7 @@ func withPipedStdin(t *testing.T) *os.File {
 	original := os.Stdin
 	os.Stdin = r
 	t.Cleanup(func() {
-		// pumpShell leaves its stdin reader running; closing the pipe ends it,
+		// pumpShellConn leaves its stdin reader running; closing the pipe ends it,
 		// and it needs a moment to notice before os.Stdin is put back.
 		w.Close()
 		time.Sleep(50 * time.Millisecond)
@@ -652,7 +653,7 @@ func TestPumpShellForwardsKeystrokesAndPrintsServerOutput(t *testing.T) {
 	// "~x" at the start of a line is ordinary input; "~." then disconnects
 	out := captureStdout(t, func() {
 		go stdin.Write([]byte("ls\r~x\r~."))
-		pumpShell(conn)
+		pumpShellConn(conn, newShellKeys(os.Stdin), &utils.TermModes{})
 	})
 	if !strings.Contains(out, "welcome") {
 		t.Fatalf("server output was not printed: %q", out)
@@ -675,7 +676,7 @@ func TestPumpShellStopsWhenTheServerCloses(t *testing.T) {
 	done := make(chan struct{})
 	var out string
 	go func() {
-		out = captureStdout(t, func() { pumpShell(conn) })
+		out = captureStdout(t, func() { pumpShellConn(conn, newShellKeys(os.Stdin), &utils.TermModes{}) })
 		close(done)
 	}()
 	select {

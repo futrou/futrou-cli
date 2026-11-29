@@ -99,25 +99,6 @@ func TestLoadReportsAnUnreadableFile(t *testing.T) {
 	}
 }
 
-func TestDeleteRemovesTheFileAndIsIdempotent(t *testing.T) {
-	path := isolatedHome(t)
-	if err := Delete(); err != nil {
-		t.Fatalf("deleting a missing config is not an error: %v", err)
-	}
-	if err := Save(&CliConfig{ApiUrl: "https://api.example.com"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := Delete(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatalf("the file must be gone: %v", err)
-	}
-	if err := Delete(); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestSaveFailsWhenTheConfigDirectoryCannotBeCreated(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

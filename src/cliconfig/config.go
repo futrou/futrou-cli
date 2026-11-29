@@ -167,16 +167,3 @@ func Save(cfg *CliConfig) error {
 
 	return os.WriteFile(path, data, 0600)
 }
-
-// Delete removes ~/.futrou/cli.json.
-func Delete() error {
-	path, err := configPath()
-	if err != nil {
-		return err
-	}
-	err = os.Remove(path)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	return err
-}

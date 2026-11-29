@@ -71,19 +71,6 @@ func printJSON(v interface{}) error {
 	return nil
 }
 
-type jsonError struct {
-	Status int
-	Body   interface{}
-}
-
-func (e *jsonError) Error() string {
-	return fmt.Sprintf("request failed with status %d", e.Status)
-}
-
-func printJSONError(status int, body interface{}) error {
-	return &jsonError{Status: status, Body: body}
-}
-
 func writeJSONError(w io.Writer, status int, body interface{}) {
 	out, err := json.MarshalIndent(map[string]interface{}{
 		"error":  body,

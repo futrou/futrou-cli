@@ -134,19 +134,6 @@ func (c *cloud) fail(method, path string, status int) {
 	c.failures[method+" "+path] = status
 }
 
-// count returns how many requests "METHOD path" were made.
-func (c *cloud) count(call string) int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	n := 0
-	for _, entry := range c.log {
-		if entry == call {
-			n++
-		}
-	}
-	return n
-}
-
 // mutations returns the requests that changed something, in order.
 func (c *cloud) mutations() []string {
 	c.mu.Lock()

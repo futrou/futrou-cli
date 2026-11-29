@@ -3,7 +3,6 @@ package commands
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"os"
 	"strings"
@@ -72,12 +71,7 @@ func TestLogFlagsDefaultsAndQuery(t *testing.T) {
 	assertNoError(t, err)
 }
 
-func TestJSONErrorHelpers(t *testing.T) {
-	err := printJSONError(404, map[string]string{"message": "nope"})
-	var jsonErr *jsonError
-	if !errors.As(err, &jsonErr) || jsonErr.Status != 404 || err.Error() != "request failed with status 404" {
-		t.Fatalf("error = %#v", err)
-	}
+func TestWriteJSONError(t *testing.T) {
 	var buf bytes.Buffer
 	writeJSONError(&buf, 422, map[string]string{"message": "bad"})
 	var decoded map[string]any

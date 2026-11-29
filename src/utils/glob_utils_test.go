@@ -224,30 +224,6 @@ func TestExpandBraces(t *testing.T) {
 	}
 }
 
-func TestMatchPattern(t *testing.T) {
-	for _, tc := range []struct {
-		pattern, name string
-		want          bool
-	}{
-		{"*.map", "a/b/c.js.map", true},
-		{"*.map", "c.js", false},
-		{"drafts", "a/drafts/x.html", true},
-		{"drafts", "a/draftsy/x.html", false},
-		{"a/b", "a/b/c.txt", true},
-		{"a/b", "x/a/b/c.txt", false},
-		{"./a/", "a/b.txt", true},
-		{"**/*.png", "x/y/z.png", true},
-		{"*.{js,css}", "a/b.css", true},
-		{".", "anything", true},
-		{"", "anything", false},
-		{"a?c.txt", "abc.txt", true},
-	} {
-		if got := MatchPattern(tc.pattern, tc.name); got != tc.want {
-			t.Errorf("MatchPattern(%q, %q) = %v, want %v", tc.pattern, tc.name, got, tc.want)
-		}
-	}
-}
-
 func TestGlobRoot(t *testing.T) {
 	for in, want := range map[string]string{
 		"a/b/*.txt":      "a/b",

@@ -760,13 +760,6 @@ func (k *shellKeys) read(stdin *os.File) {
 	}
 }
 
-// pumpShell wires one WebSocket connection to stdin/stdout until it ends and returns.
-// Used where a single connection is all there is (the tests); runShell keeps one
-// shellKeys across connections.
-func pumpShell(conn *websocket.Conn) shellEnd {
-	return pumpShellConn(conn, newShellKeys(os.Stdin), &utils.TermModes{})
-}
-
 // closeEndsShell reports whether a close frame means the session is over (the shell
 // exited, the server gave up or ended it on purpose) rather than a lost connection.
 func closeEndsShell(err error) bool {

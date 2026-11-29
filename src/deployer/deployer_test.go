@@ -669,18 +669,6 @@ func (f *fakeAPI) fail(method, path string, status int) {
 	f.failOn[method+" "+path] = status
 }
 
-func (f *fakeAPI) called(call string) int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	n := 0
-	for _, c := range f.calls {
-		if c == call {
-			n++
-		}
-	}
-	return n
-}
-
 func (f *fakeAPI) mutations() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -854,34 +842,6 @@ func fullConfig() *config.Config {
 			{Name: "@", Type: "MX", Value: "mail.example.com", TTL: 300, Priority: 10},
 		}}},
 	}
-}
-
-// The DNS zone has to exist before its records can be planned, so a first
-// deploy of a config with DNS is two rounds: the zone, then its records.
-func applyUntilStable(t *testing.T, f *fakeAPI, cfg *config.Config) int {
-	t.Helper()
-	rounds := 0
-	for ; rounds < 4; rounds++ {
-		plan, err := BuildPlan(f.client(), cfg, false)
-		if err != nil {
-			// The zone is created by the first round; records are planned after.
-			if !strings.Contains(err.Error(), "DNS zone") {
-				t.Fatal(err)
-			}
-		}
-		if plan == nil || len(plan.Actions) == 0 {
-			if err == nil {
-				return rounds
-			}
-		}
-		if plan != nil {
-			if err := Apply(f.client(), plan); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	t.Fatalf("plan did not converge after %d rounds", rounds)
-	return rounds
 }
 
 func TestBuildPlanCreatesEveryResourceTypeInOrder(t *testing.T) {
