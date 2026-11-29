@@ -719,3 +719,38 @@ func TestConfigValidatorServerletEnvAndSecrets(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigValidatorProjectEnvAndSecrets(t *testing.T) {
+	validateConfig(t, map[string]interface{}{
+		"env":     map[string]interface{}{"TZ": "UTC"},
+		"secrets": map[string]interface{}{"SENTRY_DSN": "x"},
+	})
+	for name, cfg := range map[string]map[string]interface{}{
+		"env not string":     {"env": map[string]interface{}{"A": float64(1)}},
+		"secrets not object": {"secrets": []interface{}{"A"}},
+		"secret name bad":    {"secrets": map[string]interface{}{"A.B": "x"}},
+		"secret value long":  {"secrets": map[string]interface{}{"A": strings.Repeat("x", 1025)}},
+		"env names clash":    {"env": map[string]interface{}{"a": "x", "A": "y"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for key := range cfg {
+				assertConfigFieldError(t, cfg, key)
+			}
+		})
+	}
+}
+
+func TestConfigValidatorServerletSameVariableAsEnvAndSecret(t *testing.T) {
+	assertConfigFieldError(t, map[string]interface{}{"serverlets": []interface{}{map[string]interface{}{
+		"name": "web", "env": map[string]interface{}{"token": "a"}, "secrets": map[string]interface{}{"TOKEN": "b"},
+	}}}, "serverlets")
+}
+
+func TestSharedVariable(t *testing.T) {
+	if got := SharedVariable(map[string]string{"a": "1"}, map[string]string{"B": "2", "A": "3"}); got != "A" {
+		t.Errorf("got %q", got)
+	}
+	if got := SharedVariable(map[string]string{"a": "1"}, map[string]string{"B": "2"}); got != "" {
+		t.Errorf("got %q", got)
+	}
+}

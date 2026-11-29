@@ -16,6 +16,12 @@ installCommand: npm ci # runs once on a device before the first deploy (again wh
 buildCommand: npx astro build # runs before every futrou deploy / futrou statico deploy; a failure stops the deploy
 region: <region-name-or-id> # default region (name or ID) of every resource below
 
+env: # variables of every serverlet; a serverlet's own env and secrets are merged on top (its value wins)
+  TZ: UTC
+  LOG_LEVEL: info
+secrets: # like env, but Cloud never returns the values; also passed to every serverlet
+  SENTRY_DSN: https://key@sentry.example.com/1
+
 networks:
   backend:
     ipv4: 10.20.0.0/24

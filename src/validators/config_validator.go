@@ -22,8 +22,12 @@ func initConfigValidator() *Validator {
 	v.Field("installCommand").Description("Shell command that installs what the build needs (for example `npm ci`). It runs in the folder of this file, once on a device before the first `futrou deploy` or `futrou statico up`, and again only when the command changes.").Optional().Custom(shellCommand)
 	v.Field("buildCommand").Description("Shell command that builds the project (for example `npm run build`). It runs in the folder of this file before every `futrou deploy` and `futrou statico up`, and a failure stops the deploy.").Optional().Custom(shellCommand)
 	v.Field("region").Description("Region name or ID applied to every resource in the project that does not set its own regionId.").Optional().String().MinLength(1).MaxLength(255)
+	v.Field("env").Description("Environment variables of every serverlet in the project, name to value. A serverlet's own env and secrets are merged on top (its value wins).").Optional().Custom(variableMap).
+		SchemaExtra(variableMapSchema)
+	v.Field("secrets").Description("Secret environment variables of every serverlet in the project, name to value. Like env, but Cloud never returns the value (only a mask). A serverlet's own secrets are merged on top; a serverlet with its own value for a name (env or secret) replaces it.").Optional().Custom(variableMap).
+		SchemaExtra(variableMapSchema)
 	v.Field("networks").Description("Private networks managed by this project; serverlets join them by name.").Optional().Array(initNetworkValidator()).Custom(uniqueNames("name"))
-	v.Field("serverlets").Description("Serverlets to create or update in this project.").Optional().Array(initServerletValidator()).Custom(uniqueNames("name")).Custom(validateNeeds).Custom(removedKey("serverletPlanId", "set cpu (cores) and ram (MB) instead"))
+	v.Field("serverlets").Description("Serverlets to create or update in this project.").Optional().Array(initServerletValidator()).Custom(uniqueNames("name")).Custom(validateNeeds).Custom(validateVariableKinds).Custom(removedKey("serverletPlanId", "set cpu (cores) and ram (MB) instead"))
 	v.Field("dns").Description("DNS zones and records managed by this project.").Optional().Array(initDNSValidator()).Custom(uniqueNames("domain", "name"))
 	v.Field("proxies").Description("HTTP, TCP, or UDP proxies managed by this project.").Optional().Array(initProxyValidator()).Custom(uniqueNames("domain")).Custom(removedKey("proxyPlanId", "remove it"))
 	v.Field("storages").Description("Persistent storage volumes available to the project.").Optional().Array(initStorageValidator()).Custom(uniqueNames("name")).Custom(removedKey("storagePlanId", "set size (GB) instead"))
@@ -125,6 +129,40 @@ func needsList(value interface{}) error {
 		}
 	}
 	return nil
+}
+
+// validateVariableKinds rejects a serverlet that declares the same variable as
+// both env and secret (names are compared in upper case, as Cloud stores them).
+func validateVariableKinds(value interface{}) error {
+	items, _ := value.([]interface{})
+	for _, item := range items {
+		object, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		env, _ := object["env"].(map[string]interface{})
+		secrets, _ := object["secrets"].(map[string]interface{})
+		if key := SharedVariable(env, secrets); key != "" {
+			name, _ := object["name"].(string)
+			return fmt.Errorf("serverlet %q: %s is declared as env and as a secret", name, key)
+		}
+	}
+	return nil
+}
+
+// SharedVariable returns a name that is in both maps (compared in upper case),
+// or "" when there is none.
+func SharedVariable[A, B any](env map[string]A, secrets map[string]B) string {
+	upper := map[string]bool{}
+	for key := range env {
+		upper[strings.ToUpper(key)] = true
+	}
+	for key := range secrets {
+		if upper[strings.ToUpper(key)] {
+			return key
+		}
+	}
+	return ""
 }
 
 // validateNeeds checks the "needs" of all serverlets together: every needed
@@ -231,6 +269,14 @@ func stringMap(value interface{}) error {
 }
 
 var variableKey = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+
+// variableMapSchema is the JSON Schema of env and secrets: an object whose keys
+// are variable names and whose values are strings.
+var variableMapSchema = map[string]interface{}{
+	"type":                 "object",
+	"propertyNames":        map[string]interface{}{"pattern": "^[a-zA-Z0-9_-]+$", "maxLength": 255},
+	"additionalProperties": map[string]interface{}{"type": "string", "maxLength": 1024},
+}
 
 // variableMap accepts an object of string values whose names Cloud accepts as a
 // variable: letters, digits, "_" and "-", at most 255 characters, a value of at
@@ -404,8 +450,10 @@ func initServerletValidator() *Validator {
 	v.Field("projectId").Optional().String().MinLength(1).MaxLength(255)
 	v.Field("regionId").Optional().String().MinLength(1).MaxLength(255)
 	v.Field("arch").Optional()
-	v.Field("env").Description("Environment variables, name to value. Stored as variables of the serverlet: the ones listed here are exact, others of the serverlet are deleted.").Optional().Custom(variableMap)
-	v.Field("secrets").Description("Secret environment variables, name to value. Like env, but Cloud never returns the value (only a mask), so a secret is compared by that mask.").Optional().Custom(variableMap)
+	v.Field("env").Description("Environment variables, name to value. Stored as variables of the serverlet: the ones listed here are exact, others of the serverlet are deleted.").Optional().Custom(variableMap).
+		SchemaExtra(variableMapSchema)
+	v.Field("secrets").Description("Secret environment variables, name to value. Like env, but Cloud never returns the value (only a mask), so a secret is compared by that mask.").Optional().Custom(variableMap).
+		SchemaExtra(variableMapSchema)
 	v.Field("mounts").Description("Storage mounts, keyed by mount path to storage ID.").Optional().Custom(stringMap)
 	v.Field("ports").Description("Ports the serverlet listens on.").Optional().Array(initPortValidator())
 	v.Field("networks").Description("Networks (names or IDs) the serverlet is attached to.").Optional().Array().Custom(stringList)

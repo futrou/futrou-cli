@@ -1872,3 +1872,13 @@ func TestServerletStrategyIsAStringFromAndToTheAPI(t *testing.T) {
 		t.Fatalf("an unset strategy must not be sent: %s, %v", data, err)
 	}
 }
+
+func TestPullKeepsProjectEnvAndSecrets(t *testing.T) {
+	cfg := &Config{Workspace: "acme", Project: "demo", Env: map[string]string{"TZ": "UTC"}, Secrets: map[string]string{"KEY": "v"}}
+	if err := cfg.Pull(pullFixture(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Env["TZ"] != "UTC" || cfg.Secrets["KEY"] != "v" {
+		t.Fatalf("env = %v, secrets = %v", cfg.Env, cfg.Secrets)
+	}
+}

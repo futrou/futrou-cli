@@ -46,7 +46,12 @@ type Config struct {
 	BuildCommand   string `json:"buildCommand,omitempty"`
 	// Region (a region name or ID) is the default region of every resource in
 	// the project; a resource's own regionId takes precedence.
-	Region     string            `json:"region,omitempty"`
+	Region string `json:"region,omitempty"`
+	// Env and Secrets are variables of every serverlet of the project. A
+	// serverlet's own env and secrets are merged on top: its value for a name
+	// wins, and a name it declares as env or as a secret replaces the other kind.
+	Env        map[string]string `json:"env,omitempty"`
+	Secrets    map[string]string `json:"secrets,omitempty"`
 	Networks   []NetworkConfig   `json:"networks,omitempty"`
 	Serverlets []ServerletConfig `json:"serverlets,omitempty"`
 	DNS        []DNSConfig       `json:"dns,omitempty"`
@@ -515,8 +520,10 @@ func (cfg *Config) Pull(client APIRequester, selector string) error {
 	// JSON unmarshalling merges maps into an existing struct. Clear it first so
 	// locks and resources are a complete snapshot, never a partial merge.
 	region, install, build := cfg.Region, cfg.InstallCommand, cfg.BuildCommand
+	env, secrets := cfg.Env, cfg.Secrets
 	*cfg = Config{}
 	cfg.Region, cfg.InstallCommand, cfg.BuildCommand = region, install, build
+	cfg.Env, cfg.Secrets = env, secrets
 	if err := json.Unmarshal(data, cfg); err != nil {
 		return fmt.Errorf("reading pulled configuration: %w", err)
 	}

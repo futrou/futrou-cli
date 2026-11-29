@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"futrou-cli/src/services"
+	"futrou-cli/src/validators"
 )
 
 // Variable is an environment variable of a serverlet as Cloud returns it. Value
@@ -26,6 +27,9 @@ type VariableChange struct {
 	Key    string
 	Value  string
 	Secret bool
+	// Previous is the mask Cloud shows for the secret this update replaces; it
+	// is empty for a new variable and for one that was not a secret.
+	Previous string
 }
 
 // VariableChanges is what makes the variables of a serverlet equal to the config.
@@ -92,6 +96,9 @@ func DiffVariables(remote []Variable, env, secrets map[string]string, manageEnv,
 				changes.Create = append(changes.Create, change)
 			case current.IsSecret != secret || (secret && current.Value != MaskSecret(value)) || (!secret && current.Value != value):
 				change.ID = current.ID
+				if current.IsSecret {
+					change.Previous = current.Value
+				}
 				changes.Update = append(changes.Update, change)
 			}
 		}
@@ -115,24 +122,36 @@ func DiffVariables(remote []Variable, env, secrets map[string]string, manageEnv,
 	return changes
 }
 
-// Describe is the plan lines of the changes. They name keys only, never values.
+// Describe is the plan lines of the changes. A visible variable is named by its
+// key only. A secret is shown with the mask Cloud shows for it (MaskSecret, so
+// its length and two characters at each end at most), never with its value:
+// +KEY=mask for a new one, ~KEY=old -> new for a changed one, -KEY=mask for a
+// removed one.
 func (c VariableChanges) Describe() []string {
 	var lines []string
 	for _, secret := range []bool{false, true} {
 		var parts []string
-		add := func(sign string, key string, isSecret bool) {
-			if isSecret == secret {
-				parts = append(parts, sign+key)
+		add := func(sign, key, detail string, isSecret bool) {
+			if isSecret != secret {
+				return
 			}
+			if secret && detail != "" {
+				key += "=" + detail
+			}
+			parts = append(parts, sign+key)
 		}
 		for _, v := range c.Create {
-			add("+", v.Key, v.Secret)
+			add("+", v.Key, MaskSecret(v.Value), v.Secret)
 		}
 		for _, v := range c.Update {
-			add("~", v.Key, v.Secret)
+			detail := MaskSecret(v.Value)
+			if v.Previous != "" {
+				detail = v.Previous + " -> " + detail
+			}
+			add("~", v.Key, detail, v.Secret)
 		}
 		for _, v := range c.Delete {
-			add("-", v.Key, v.IsSecret)
+			add("-", v.Key, v.Value, v.IsSecret)
 		}
 		if len(parts) > 0 {
 			label := "env"
@@ -222,7 +241,16 @@ func (v *serverletVariables) planCreate(action *Action) {
 // planUpdate compares the variables of an existing serverlet and, when they
 // differ, adds the change to the action.
 func (v *serverletVariables) planUpdate(client *services.ApiClient, action *Action) error {
-	remote, err := ListVariables(client, v.projectID, action.ID)
+	// A serverlet read from the pulled project config carries no ID. Without
+	// one the listing would return the variables of every serverlet.
+	id := action.ID
+	if id == "" {
+		var err error
+		if id, err = serverletIDByName(client, v.projectID, action.RemoteName); err != nil {
+			return err
+		}
+	}
+	remote, err := ListVariables(client, v.projectID, id)
 	if err != nil {
 		return err
 	}
@@ -232,7 +260,7 @@ func (v *serverletVariables) planUpdate(client *services.ApiClient, action *Acti
 	}
 	action.Details = append(action.Details, changes.Describe()...)
 	action.after = func(client *services.ApiClient) error {
-		return ApplyVariables(client, v.projectID, action.ID, changes)
+		return ApplyVariables(client, v.projectID, id, changes)
 	}
 	return nil
 }
@@ -248,4 +276,47 @@ func serverletIDByName(client *services.ApiClient, projectID, name string) (stri
 		}
 	}
 	return "", fmt.Errorf("serverlet %q not found to set its variables", name)
+}
+
+// applyProjectVariables merges the project's env and secrets into every
+// serverlet. A serverlet's own value wins, and a name it declares as env or as a
+// secret replaces the project's declaration of either kind (names are compared
+// in upper case, as Cloud stores them). The merged maps are new objects: the
+// config is not changed.
+func applyProjectVariables(serverlets []map[string]interface{}, env, secrets map[string]string) error {
+	if len(env) == 0 && len(secrets) == 0 {
+		return nil
+	}
+	if key := validators.SharedVariable(env, secrets); key != "" {
+		return fmt.Errorf("%s is declared as env and as a secret at the top of the config", key)
+	}
+	for _, serverlet := range serverlets {
+		ownEnv, ownSecrets := stringsOf(serverlet["env"]), stringsOf(serverlet["secrets"])
+		taken := map[string]bool{}
+		for key := range ownEnv {
+			taken[strings.ToUpper(key)] = true
+		}
+		for key := range ownSecrets {
+			taken[strings.ToUpper(key)] = true
+		}
+		merge := func(project, own map[string]string) map[string]interface{} {
+			merged := map[string]interface{}{}
+			for key, value := range project {
+				if !taken[strings.ToUpper(key)] {
+					merged[key] = value
+				}
+			}
+			for key, value := range own {
+				merged[key] = value
+			}
+			return merged
+		}
+		if m := merge(env, ownEnv); len(m) > 0 {
+			serverlet["env"] = m
+		}
+		if m := merge(secrets, ownSecrets); len(m) > 0 {
+			serverlet["secrets"] = m
+		}
+	}
+	return nil
 }

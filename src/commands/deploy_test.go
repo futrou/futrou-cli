@@ -1432,3 +1432,54 @@ func TestDownDeletesTheWebsites(t *testing.T) {
 		t.Fatal("down left the website behind")
 	}
 }
+
+// The printed plan (dry run, confirmation and result) and its JSON never show a
+// secret value, from the top of the config or from a serverlet: only the mask.
+func TestDeployNeverPrintsSecretValues(t *testing.T) {
+	dir := t.TempDir()
+	withWorkingDirectory(t, dir)
+	path := filepath.Join(dir, "futrou.json")
+	config := func(project, serverlet string) string {
+		return `{"workspace": "acme", "project": "demo", "region": "europe",
+  "secrets": {"SENTRY": "` + project + `"},
+  "serverlets": [
+    {"name": "web", "image": "nginx:1", "cpu": 0.5, "secrets": {"TOKEN": "` + serverlet + `"}},
+    {"name": "db", "image": "postgres:17", "cpu": 0.5}
+  ]}`
+	}
+	write := func(project, serverlet string) {
+		if err := os.WriteFile(path, []byte(config(project, serverlet)), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const projectOne, serverletOne = "project-secret-one", "serverlet-secret-one"
+	const projectTwo, serverletTwo = "project-secret-two", "serverlet-secret-two"
+	ts, _ := newCloudServer(t)
+	var all strings.Builder
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := runArgs(t, ts, args...)
+		assertNoError(t, err)
+		all.WriteString(out)
+		return out
+	}
+
+	write(projectOne, serverletOne)
+	out := run("deploy", "--dry-run")
+	assertContains(t, out, "SENTRY=pr**************ne")
+	assertContains(t, out, "TOKEN=se****************ne")
+	run("deploy", "--yes")
+
+	write(projectTwo, serverletTwo)
+	out = run("deploy", "--dry-run")
+	assertContains(t, out, "TOKEN=se****************ne -> se****************wo")
+	assertContains(t, out, "SENTRY=pr**************ne -> pr**************wo")
+	run("deploy", "--yes")
+	run("deploy", "--dry-run", "--log-format", "json")
+
+	for _, raw := range []string{projectOne, serverletOne, projectTwo, serverletTwo} {
+		if strings.Contains(all.String(), raw) {
+			t.Errorf("the output shows the secret %q:\n%s", raw, all.String())
+		}
+	}
+}

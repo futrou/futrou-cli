@@ -99,6 +99,13 @@ Describe the project in `futrou.json`, `futrou.js`/`.cjs`/`.mjs`/`.ts` or `futro
   "installCommand": "npm ci",
   "buildCommand": "npx astro build",
   "region": "<region-name-or-id>",
+  "env": {
+    "TZ": "UTC",
+    "LOG_LEVEL": "info"
+  },
+  "secrets": {
+    "SENTRY_DSN": "https://key@sentry.example.com/1"
+  },
   "networks": {
     "backend": {
       "ipv4": "10.20.0.0/24",
@@ -273,6 +280,12 @@ installCommand: npm ci # runs once on a device before the first deploy (again wh
 buildCommand: npx astro build # runs before every futrou deploy / futrou statico deploy; a failure stops the deploy
 region: <region-name-or-id> # default region (name or ID) of every resource below
 
+env: # variables of every serverlet; a serverlet's own env and secrets are merged on top (its value wins)
+  TZ: UTC
+  LOG_LEVEL: info
+secrets: # like env, but Cloud never returns the values; also passed to every serverlet
+  SENTRY_DSN: https://key@sentry.example.com/1
+
 networks:
   backend:
     ipv4: 10.20.0.0/24
@@ -416,6 +429,13 @@ export default {
   "installCommand": "npm ci",
   "buildCommand": "npx astro build",
   "region": region,
+  "env": {
+    "TZ": "UTC",
+    "LOG_LEVEL": "info"
+  },
+  "secrets": {
+    "SENTRY_DSN": "https://key@sentry.example.com/1"
+  },
   "networks": {
     "backend": {
       "ipv4": "10.20.0.0/24",
@@ -590,6 +610,8 @@ futrou down -y                    # delete everything and the project
 ```
 
 Top-level `region` (a region name or ID) is the default region of every network, serverlet, proxy, storage and cron in the project; a resource that sets its own `regionId` keeps it. An unknown region fails the deploy before anything is changed.
+
+Top-level `env` and `secrets` (name to value) are passed to every serverlet; a serverlet's own `env`/`secrets` are merged on top, its value for a name wins, and a name it declares as env or as a secret replaces the project's declaration of either kind. A name may not be both env and a secret at the same level. Secrets are created as secret variables (Cloud never returns the value), and a serverlet's own `secrets` go only to that serverlet. Variables belong to a project, so `project` must be set.
 
 Serverlet fields: `name`, `image`, optional `cpu` (cores, a number or a string such as `"0.5"`), `ram` (a number of MB, or a string with a binary unit: `"512M"`, `"512MiB"`, `"1.5GB"`), `regionId`, `env` and `secrets` (both name to value; Cloud keeps them as variables of the serverlet, which a deploy makes exact: listed ones are created or updated, others of that kind deleted; a secret's value is never returned by the API, so a deploy compares its mask and `futrou serverlet env set --secret` always rewrites it), `ports`, `mounts` (mount path to storage ID), `networks`, `entrypoint` (one string, for example `node server.js`; it is sent as written, and quotes keep an argument together as in `bash -c "a && b"`; an array is accepted and joined with spaces, quoting items that need it), `cwd`, `user`, `needs` (serverlets to wait for: `db`, `db:started` or `db:healthy`; they must be declared, and cycles are rejected), `healthcheck*`, `startTimeout`, `stopTimeout`, `minInstances`, `maxInstances`, `scaling`, `strategy` (how a new version replaces the running one: `rolling`, the default, or `replace`, which stops all old instances and then starts the new ones). Storages take an optional `size` in GB (decimals allowed). `cpu` and `size` take at most 3 decimals. Plans no longer exist: `serverletPlanId`, `storagePlanId` and `proxyPlanId` are validation errors.
 

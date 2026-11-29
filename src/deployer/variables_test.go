@@ -1,6 +1,7 @@
 package deployer
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -142,7 +143,7 @@ func TestBuildPlanCreatesAndUpdatesTheVariablesOfAServerlet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.Actions) != 1 || strings.Join(plan.Actions[0].Details, "|") != "env: +PORT|secrets: +TOKEN" {
+	if len(plan.Actions) != 1 || strings.Join(plan.Actions[0].Details, "|") != "env: +PORT|secrets: +TOKEN=s3*********e!" {
 		t.Fatalf("plan = %#v", plan.Actions)
 	}
 	if _, leaked := plan.Actions[0].Payload["secrets"]; leaked {
@@ -161,7 +162,7 @@ func TestBuildPlanCreatesAndUpdatesTheVariablesOfAServerlet(t *testing.T) {
 	cfg.Serverlets[0].Secrets["TOKEN"] = "other-secret-value"
 	cfg.Serverlets[0].Env = map[string]string{"PORT": "81"}
 	changed, err := BuildPlan(f.client(), cfg, false)
-	if err != nil || len(changed.Actions) != 1 || strings.Join(changed.Actions[0].Details, "|") != "env: ~PORT|secrets: ~TOKEN" {
+	if err != nil || len(changed.Actions) != 1 || strings.Join(changed.Actions[0].Details, "|") != "env: ~PORT|secrets: ~TOKEN=s3*********e! -> ot**************ue" {
 		t.Fatalf("changed plan = %#v, %v", changed, err)
 	}
 	if err := Apply(f.client(), changed); err != nil {
@@ -195,5 +196,203 @@ func TestServerletIDByName(t *testing.T) {
 	f.fail("GET", "/v2/serverlets", 500)
 	if _, err := serverletIDByName(f.client(), "p-1", "web"); err == nil {
 		t.Error("a failed lookup is an error")
+	}
+}
+
+func TestApplyProjectVariables(t *testing.T) {
+	newServerlets := func() []map[string]interface{} {
+		return []map[string]interface{}{
+			{"name": "web", "env": map[string]interface{}{"tz": "Europe/Prague", "PORT": "80"}, "secrets": map[string]interface{}{"API_KEY": "own"}},
+			{"name": "worker"},
+		}
+	}
+	list := newServerlets()
+	err := applyProjectVariables(list,
+		map[string]string{"TZ": "UTC", "LOG": "info", "API_KEY": "from-env"},
+		map[string]string{"SENTRY": "dsn", "PORT": "from-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	web, worker := list[0], list[1]
+	// the serverlet's own value wins, whatever the kind; the rest is merged
+	if got := stringsOf(web["env"]); len(got) != 3 || got["tz"] != "Europe/Prague" || got["PORT"] != "80" || got["LOG"] != "info" {
+		t.Errorf("web env = %v", got)
+	}
+	if got := stringsOf(web["secrets"]); len(got) != 2 || got["API_KEY"] != "own" || got["SENTRY"] != "dsn" {
+		t.Errorf("web secrets = %v", got)
+	}
+	// a serverlet without variables gets the project's, secrets stay secrets
+	if got := stringsOf(worker["env"]); len(got) != 3 || got["TZ"] != "UTC" {
+		t.Errorf("worker env = %v", got)
+	}
+	if got := stringsOf(worker["secrets"]); len(got) != 2 || got["PORT"] != "from-secret" {
+		t.Errorf("worker secrets = %v", got)
+	}
+	if err := applyProjectVariables(newServerlets(), map[string]string{"a": "1"}, map[string]string{"A": "2"}); err == nil {
+		t.Error("the same name as env and secret must be refused")
+	}
+	empty := newServerlets()
+	if err := applyProjectVariables(empty, nil, nil); err != nil || empty[1]["env"] != nil {
+		t.Errorf("nothing to apply must change nothing: %v %v", err, empty[1])
+	}
+}
+
+func TestBuildPlanPassesProjectVariablesToEveryServerlet(t *testing.T) {
+	f := projectFake(t)
+	cfg := &config.Config{Workspace: "acme", Project: "demo", Region: "europe",
+		Env:     map[string]string{"TZ": "UTC"},
+		Secrets: map[string]string{"SENTRY": "dsn-value-1234"},
+		Serverlets: []config.ServerletConfig{
+			{Cpu: 0.5, Serverlet: api.Serverlet{Name: "web", Image: "nginx"}, Secrets: map[string]string{"TOKEN": "s3cret-value!"}},
+			{Cpu: 0.5, Serverlet: api.Serverlet{Name: "worker", Image: "nginx"}},
+		}}
+	plan, err := BuildPlan(f.client(), cfg, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	details := map[string]string{}
+	for _, a := range plan.Actions {
+		details[a.Name] = strings.Join(a.Details, "|")
+	}
+	if details["web"] != "env: +TZ|secrets: +SENTRY=ds**********34 +TOKEN=s3*********e!" || details["worker"] != "env: +TZ|secrets: +SENTRY=ds**********34" {
+		t.Fatalf("details = %v", details)
+	}
+	if cfg.Serverlets[0].Env != nil || len(cfg.Serverlets[0].Secrets) != 1 {
+		t.Error("the config must not be changed by the merge")
+	}
+}
+
+// variablesByServerlet reads what the fake Cloud holds: serverlet name to
+// KEY to "value" (or "secret:" and the mask for a secret).
+func variablesByServerlet(f *fakeAPI) map[string]map[string]string {
+	names := map[string]string{}
+	for _, s := range f.collections["/v2/serverlets"] {
+		names[stringValue(s["id"])] = stringValue(s["name"])
+	}
+	out := map[string]map[string]string{}
+	for _, v := range f.collections["/v2/variables"] {
+		name := names[stringValue(v["serverletId"])]
+		if out[name] == nil {
+			out[name] = map[string]string{}
+		}
+		value := stringValue(v["maskedValue"])
+		if v["isSecret"] == true {
+			value = "secret:" + value
+		}
+		out[name][stringValue(v["key"])] = value
+	}
+	return out
+}
+
+func TestDeployProjectVariablesDetectAndApplyEveryChange(t *testing.T) {
+	f := projectFake(t)
+	cfg := &config.Config{Workspace: "acme", Project: "demo", Region: "europe",
+		Env:     map[string]string{"TZ": "UTC", "LOG": "info"},
+		Secrets: map[string]string{"SENTRY": "dsn-value-1234"},
+		Serverlets: []config.ServerletConfig{
+			{Cpu: 0.5, Serverlet: api.Serverlet{Name: "web", Image: "nginx"}, Secrets: map[string]string{"TOKEN": "s3cret-value!"}},
+			{Cpu: 0.5, Serverlet: api.Serverlet{Name: "worker", Image: "nginx"}},
+		}}
+	run := func() *Plan {
+		t.Helper()
+		plan, err := BuildPlan(f.client(), cfg, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := Apply(f.client(), plan); err != nil {
+			t.Fatal(err)
+		}
+		return plan
+	}
+	secret := func(v string) string { return "secret:" + MaskSecret(v) }
+
+	run()
+	got := variablesByServerlet(f)
+	if len(got["web"]) != 4 || got["web"]["TZ"] != "UTC" || got["web"]["TOKEN"] != secret("s3cret-value!") || got["web"]["SENTRY"] != secret("dsn-value-1234") {
+		t.Fatalf("web = %v", got["web"])
+	}
+	if len(got["worker"]) != 3 || got["worker"]["LOG"] != "info" || got["worker"]["TOKEN"] != "" {
+		t.Fatalf("worker must not get the secret of web: %v", got["worker"])
+	}
+
+	// unchanged config: nothing to do
+	if again := run(); len(again.Actions) != 0 {
+		t.Fatalf("second plan = %#v", again.Actions)
+	}
+
+	// a changed project value reaches both serverlets; a removed one is deleted from both
+	cfg.Env = map[string]string{"TZ": "Europe/Prague"}
+	cfg.Secrets = map[string]string{"SENTRY": "other-dsn-value-99"}
+	plan := run()
+	if len(plan.Actions) != 2 {
+		t.Fatalf("plan = %#v", plan.Actions)
+	}
+	got = variablesByServerlet(f)
+	for _, name := range []string{"web", "worker"} {
+		if got[name]["TZ"] != "Europe/Prague" || got[name]["LOG"] != "" || got[name]["SENTRY"] != secret("other-dsn-value-99") {
+			t.Errorf("%s = %v", name, got[name])
+		}
+	}
+	if got["web"]["TOKEN"] != secret("s3cret-value!") {
+		t.Errorf("web lost its own secret: %v", got["web"])
+	}
+
+	// a serverlet overriding a project secret with env: kind and value change for it only
+	cfg.Serverlets[1].Env = map[string]string{"SENTRY": "plain"}
+	if plan = run(); len(plan.Actions) != 1 || plan.Actions[0].Name != "worker" {
+		t.Fatalf("plan = %#v", plan.Actions)
+	}
+	got = variablesByServerlet(f)
+	if got["worker"]["SENTRY"] != "plain" || got["web"]["SENTRY"] != secret("other-dsn-value-99") {
+		t.Errorf("worker = %v, web = %v", got["worker"], got["web"])
+	}
+
+	// removing the serverlet's override restores the project's secret
+	cfg.Serverlets[1].Env = nil
+	run()
+	if got = variablesByServerlet(f); got["worker"]["SENTRY"] != secret("other-dsn-value-99") {
+		t.Errorf("worker = %v", got["worker"])
+	}
+}
+
+func TestPlanNeverShowsASecretValue(t *testing.T) {
+	f := projectFake(t)
+	const first, second = "first-secret-value", "second-secret-value"
+	cfg := &config.Config{Workspace: "acme", Project: "demo", Region: "europe",
+		Secrets:    map[string]string{"TOKEN": first, "PIN": "1234"},
+		Serverlets: []config.ServerletConfig{{Cpu: 0.5, Serverlet: api.Serverlet{Name: "web", Image: "nginx"}}}}
+	show := func(plan *Plan) string {
+		var out []string
+		for _, a := range plan.Actions {
+			out = append(out, a.Details...)
+		}
+		data, _ := json.Marshal(plan.Actions)
+		return strings.Join(out, "\n") + string(data)
+	}
+	plan, err := BuildPlan(f.client(), cfg, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// short secrets are all asterisks, so their length is not shown either
+	if got := strings.Join(plan.Actions[0].Details, "|"); got != "secrets: +PIN=***** +TOKEN=fi**************ue" {
+		t.Errorf("create details = %q", got)
+	}
+	shown := show(plan)
+	if err := Apply(f.client(), plan); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Secrets = map[string]string{"TOKEN": second}
+	plan, err = BuildPlan(f.client(), cfg, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(plan.Actions[0].Details, "|"); got != "secrets: ~TOKEN=fi**************ue -> se***************ue -PIN=*****" {
+		t.Errorf("update details = %q", got)
+	}
+	shown += show(plan)
+	for _, raw := range []string{first, second, "1234"} {
+		if strings.Contains(shown, raw) {
+			t.Errorf("the plan shows the secret %q:\n%s", raw, shown)
+		}
 	}
 }

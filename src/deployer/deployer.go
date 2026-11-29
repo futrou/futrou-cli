@@ -137,6 +137,9 @@ func BuildPlan(client *services.ApiClient, cfg *config.Config, destroy bool) (*P
 			applyRegion(desired, regionID)
 		}
 		if spec.resource == "serverlet" {
+			if err := applyProjectVariables(desired, cfg.Env, cfg.Secrets); err != nil {
+				return nil, err
+			}
 			// Create what others wait for first; delete it last.
 			desired = orderByNeeds(desired, destroy)
 		}

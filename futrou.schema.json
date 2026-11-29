@@ -416,6 +416,18 @@
         }
       ]
     },
+    "env": {
+      "additionalProperties": {
+        "maxLength": 1024,
+        "type": "string"
+      },
+      "description": "Environment variables of every serverlet in the project, name to value. A serverlet's own env and secrets are merged on top (its value wins).",
+      "propertyNames": {
+        "maxLength": 255,
+        "pattern": "^[a-zA-Z0-9_-]+$"
+      },
+      "type": "object"
+    },
     "installCommand": {
       "description": "Shell command that installs what the build needs (for example `npm ci`). It runs in the folder of this file, once on a device before the first `futrou deploy` or `futrou statico up`, and again only when the command changes."
     },
@@ -824,6 +836,18 @@
       "minLength": 1,
       "type": "string"
     },
+    "secrets": {
+      "additionalProperties": {
+        "maxLength": 1024,
+        "type": "string"
+      },
+      "description": "Secret environment variables of every serverlet in the project, name to value. Like env, but Cloud never returns the value (only a mask). A serverlet's own secrets are merged on top; a serverlet with its own value for a name (env or secret) replaces it.",
+      "propertyNames": {
+        "maxLength": 255,
+        "pattern": "^[a-zA-Z0-9_-]+$"
+      },
+      "type": "object"
+    },
     "serverlets": {
       "description": "Serverlets to create or update in this project.",
       "oneOf": [
@@ -864,7 +888,16 @@
                 "description": "Command or path that replaces the image's default start command, as one command line. An array of strings is accepted and joined with spaces, quoting items that need it."
               },
               "env": {
-                "description": "Environment variables, name to value. Stored as variables of the serverlet: the ones listed here are exact, others of the serverlet are deleted."
+                "additionalProperties": {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                "description": "Environment variables, name to value. Stored as variables of the serverlet: the ones listed here are exact, others of the serverlet are deleted.",
+                "propertyNames": {
+                  "maxLength": 255,
+                  "pattern": "^[a-zA-Z0-9_-]+$"
+                },
+                "type": "object"
               },
               "healthcheck": {
                 "description": "Healthcheck command or URL.",
@@ -974,7 +1007,16 @@
                 "description": "Scaling settings, name to number."
               },
               "secrets": {
-                "description": "Secret environment variables, name to value. Like env, but Cloud never returns the value (only a mask), so a secret is compared by that mask."
+                "additionalProperties": {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                "description": "Secret environment variables, name to value. Like env, but Cloud never returns the value (only a mask), so a secret is compared by that mask.",
+                "propertyNames": {
+                  "maxLength": 255,
+                  "pattern": "^[a-zA-Z0-9_-]+$"
+                },
+                "type": "object"
               },
               "startTimeout": {
                 "description": "Seconds to wait for an instance to start.",
@@ -1051,7 +1093,16 @@
                 "description": "Command or path that replaces the image's default start command, as one command line. An array of strings is accepted and joined with spaces, quoting items that need it."
               },
               "env": {
-                "description": "Environment variables, name to value. Stored as variables of the serverlet: the ones listed here are exact, others of the serverlet are deleted."
+                "additionalProperties": {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                "description": "Environment variables, name to value. Stored as variables of the serverlet: the ones listed here are exact, others of the serverlet are deleted.",
+                "propertyNames": {
+                  "maxLength": 255,
+                  "pattern": "^[a-zA-Z0-9_-]+$"
+                },
+                "type": "object"
               },
               "healthcheck": {
                 "description": "Healthcheck command or URL.",
@@ -1161,7 +1212,16 @@
                 "description": "Scaling settings, name to number."
               },
               "secrets": {
-                "description": "Secret environment variables, name to value. Like env, but Cloud never returns the value (only a mask), so a secret is compared by that mask."
+                "additionalProperties": {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                "description": "Secret environment variables, name to value. Like env, but Cloud never returns the value (only a mask), so a secret is compared by that mask.",
+                "propertyNames": {
+                  "maxLength": 255,
+                  "pattern": "^[a-zA-Z0-9_-]+$"
+                },
+                "type": "object"
               },
               "startTimeout": {
                 "description": "Seconds to wait for an instance to start.",

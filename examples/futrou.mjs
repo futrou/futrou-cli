@@ -13,6 +13,13 @@ export default {
   "installCommand": "npm ci",
   "buildCommand": "npx astro build",
   "region": region,
+  "env": {
+    "TZ": "UTC",
+    "LOG_LEVEL": "info"
+  },
+  "secrets": {
+    "SENTRY_DSN": "https://key@sentry.example.com/1"
+  },
   "networks": {
     "backend": {
       "ipv4": "10.20.0.0/24",
