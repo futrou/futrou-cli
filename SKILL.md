@@ -28,7 +28,9 @@ npx futrou --help
 ```bash
 futrou login                      # opens the browser to sign in
 futrou login --workspace acme     # also select the default workspace
-futrou whoami                     # show the user (or API key) you are logged in as, and the workspace
+futrou whoami                     # show the logged in user/API token and the current workspace
+futrou switch                     # choose the default workspace from a list (arrow keys, Enter)
+futrou switch acme                # or name it (a workspace ID works too)
 futrou logout
 
 # Or use env vars / flags instead of stored credentials
@@ -73,7 +75,11 @@ futrou --log-level debug          # debug, info, warn, error; also FUTROU_LOG_LE
 futrou login
 futrou logout
 futrou whoami
+futrou switch                     # choose the default workspace from a list
+futrou switch acme                # set it by name or ID
 ```
+
+`futrou switch` changes the default workspace stored for the API URL; it lists every workspace your login or API token can access and marks the default. The list needs an interactive terminal, so pass the workspace in scripts and CI. `--workspace` and the `workspace` of a project config still win over the default.
 
 ### Deploy (declarative)
 
@@ -152,6 +158,9 @@ Describe the project in `futrou.json`, `futrou.js`/`.cjs`/`.mjs`/`.ts` or `futro
         "NODE_ENV": "production",
         "PORT": "8080"
       },
+      "secrets": {
+        "DATABASE_URL": "postgres://user:password@db:5432/app"
+      },
       "mounts": {
         "/data": "<storage-id>"
       },
@@ -181,9 +190,7 @@ Describe the project in `futrou.json`, `futrou.js`/`.cjs`/`.mjs`/`.ts` or `futro
       "scaling": {
         "cpu": 70
       },
-      "strategy": {
-        "type": "rolling"
-      }
+      "strategy": "rolling"
     }
   },
   "proxies": {
@@ -318,6 +325,8 @@ serverlets:
     env: # values must be strings, so quote numbers
       NODE_ENV: production
       PORT: "8080"
+    secrets: # like env, but Cloud never returns the values (only a mask)
+      DATABASE_URL: postgres://user:password@db:5432/app
     mounts: # mount path -> storage ID
       /data: <storage-id>
     ports:
@@ -339,8 +348,7 @@ serverlets:
     maxInstances: 3
     scaling:
       cpu: 70
-    strategy:
-      type: rolling
+    strategy: rolling # rolling or replace
 
 proxies:
   www.example.com: # the key is the domain
@@ -467,6 +475,9 @@ export default {
         "NODE_ENV": "production",
         "PORT": "8080"
       },
+      "secrets": {
+        "DATABASE_URL": "postgres://user:password@db:5432/app"
+      },
       "mounts": {
         "/data": "<storage-id>"
       },
@@ -496,9 +507,7 @@ export default {
       "scaling": {
         "cpu": 70
       },
-      "strategy": {
-        "type": "rolling"
-      }
+      "strategy": "rolling"
     }
   },
   "proxies": {
@@ -582,34 +591,42 @@ futrou down -y                    # delete everything and the project
 
 Top-level `region` (a region name or ID) is the default region of every network, serverlet, proxy, storage and cron in the project; a resource that sets its own `regionId` keeps it. An unknown region fails the deploy before anything is changed.
 
-Serverlet fields: `name`, `image`, optional `cpu` (cores, a number or a string such as `"0.5"`), `ram` (a number of MB, or a string with a binary unit: `"512M"`, `"512MiB"`, `"1.5GB"`), `regionId`, `env`, `ports`, `mounts` (mount path to storage ID), `networks`, `entrypoint` (one string, for example `node server.js`; it is sent as written, and quotes keep an argument together as in `bash -c "a && b"`; an array is accepted and joined with spaces, quoting items that need it), `cwd`, `user`, `needs` (serverlets to wait for: `db`, `db:started` or `db:healthy`; they must be declared, and cycles are rejected), `healthcheck*`, `startTimeout`, `stopTimeout`, `minInstances`, `maxInstances`, `scaling`, `strategy`. Storages take an optional `size` in GB (decimals allowed). `cpu` and `size` take at most 3 decimals. Plans no longer exist: `serverletPlanId`, `storagePlanId` and `proxyPlanId` are validation errors.
+Serverlet fields: `name`, `image`, optional `cpu` (cores, a number or a string such as `"0.5"`), `ram` (a number of MB, or a string with a binary unit: `"512M"`, `"512MiB"`, `"1.5GB"`), `regionId`, `env` and `secrets` (both name to value; Cloud keeps them as variables of the serverlet, which a deploy makes exact: listed ones are created or updated, others of that kind deleted; a secret's value is never returned by the API, so a deploy compares its mask and `futrou serverlet env set --secret` always rewrites it), `ports`, `mounts` (mount path to storage ID), `networks`, `entrypoint` (one string, for example `node server.js`; it is sent as written, and quotes keep an argument together as in `bash -c "a && b"`; an array is accepted and joined with spaces, quoting items that need it), `cwd`, `user`, `needs` (serverlets to wait for: `db`, `db:started` or `db:healthy`; they must be declared, and cycles are rejected), `healthcheck*`, `startTimeout`, `stopTimeout`, `minInstances`, `maxInstances`, `scaling`, `strategy` (how a new version replaces the running one: `rolling`, the default, or `replace`, which stops all old instances and then starts the new ones). Storages take an optional `size` in GB (decimals allowed). `cpu` and `size` take at most 3 decimals. Plans no longer exist: `serverletPlanId`, `storagePlanId` and `proxyPlanId` are validation errors.
+
+`--workspace`/`-w` and `--project`/`-p` (names or IDs) work on every command that takes them (on `deploy`, `down` and `config`, `-p` is `--project-name`, the config file). Listings cover all projects of the default workspace, and `--project` narrows them; `create` puts resources in the project `default` (created when missing) or in `--project`. `create`, `update`, `rm`, `show` and `metrics` take several names or IDs: `futrou serverlet create 1 2`, `futrou serverlet update 1 2 --cpu 1`, `futrou storage rm 1 2`; `create` gives all the same configuration.
 
 Commands use singular names with `ls`/`rm`. The older plural names (`serverlets`, `proxies`, ...) and `list`/`delete` still work as hidden aliases. Flags can be written before or after the values (`futrou serverlet update <id> --cpu 1`). Everything after `--` is read as a value, and `exec` passes on its command unchanged, so put the flags of `exec` before the command.
 
 ### Serverlets
 
 ```bash
-futrou serverlet ls
-futrou serverlet show <id>                     # also: get, inspect
-futrou serverlet create --name my-app --image nginx:latest --cpu 0.5 --ram 512M   # --ram: MB, or 512MiB, 2G, ...
-futrou serverlet update <id> --image nginx:1.25
-futrou serverlet update <id> --cpu 1 --ram 2GiB
-futrou serverlet rm <id>
-futrou serverlet start <id>
-futrou serverlet stop <id>
-futrou serverlet restart <id>
-futrou serverlet wake <id>                     # wake a sleeping serverlet
-futrou serverlet logs <id>
-futrou serverlet metrics <id>
-futrou serverlet instance <id>                 # same as: instance ls <id>
-futrou serverlet instance ls <id>
-futrou serverlet instance start <id> <instance-id>
-futrou serverlet instance stop <id> <instance-id>
-futrou serverlet instance restart <id> <instance-id>
-futrou serverlet instance logs <id> <instance-id>
-futrou serverlet instance metrics <id> <instance-id>
-futrou serverlet shell <id>
-futrou serverlet exec <id> -- ls -la
+futrou serverlet ls                            # all projects of the default workspace; --project <name> narrows it
+futrou serverlet show <name|id>                     # also: get, inspect
+futrou serverlet create my-app                 # only the name: Cloud sets the image, size and the rest
+futrou serverlet create my-app --image nginx:latest --cpu 0.5 --ram 512M   # --ram: MB, or 512MiB, 2G, ...
+futrou serverlet update <name|id> --image nginx:1.25
+futrou serverlet update <name|id> --cpu 1 --ram 2GiB
+futrou serverlet rm <name|id>
+futrou serverlet start <name|id>
+futrou serverlet stop <name|id>
+futrou serverlet restart <name|id>
+futrou serverlet wake <name|id>                     # wake a sleeping serverlet
+futrou serverlet logs <name|id>
+futrou serverlet metrics <name|id>
+futrou serverlet instance <name|id>                 # same as: instance ls <name|id>
+futrou serverlet instance ls <name|id>
+futrou serverlet instance start <name|id> <instance-id>
+futrou serverlet instance stop <name|id> <instance-id>
+futrou serverlet instance restart <name|id> <instance-id>
+futrou serverlet instance logs <name|id> <instance-id>
+futrou serverlet instance metrics <name|id> <instance-id>
+futrou serverlet env ls <name|id>                   # variables of the serverlet; a secret shows only as a mask
+futrou serverlet env set <name|id> PORT=8080 NODE_ENV=production
+futrou serverlet env set <name|id> --secret API_KEY=abc123   # a secret: the API never returns the value
+futrou serverlet env rm <name|id> PORT
+futrou serverlet env replace <name|id> PORT=8080 --secret API_KEY=abc123   # exactly these; none removes all
+futrou serverlet shell <name|id>
+futrou serverlet exec <name|id> -- ls -la
 ```
 
 ### Logs
@@ -736,19 +753,13 @@ futrou project rm <id>
 
 ### Workspaces
 
+There are no `workspace` commands: the workspaces are managed in the web app. `futrou switch` chooses the default one, `futrou limits` shows its resource limits.
+
 ```bash
-futrou workspace ls
-futrou workspace show <id>
-futrou workspace update <id> --display-name "Acme"
-futrou workspace rm <id>
-futrou workspace limit
-futrou workspace contact show
-futrou workspace contact update --company Acme --email billing@acme.example
-futrou workspace user ls
-futrou workspace user show <workspace-user-id>
-futrou workspace user add --user-id <user-id> --role developer
-futrou workspace user update <workspace-user-id> --role administrator
-futrou workspace user rm <workspace-user-id>
+futrou switch                     # choose the default workspace from a list
+futrou switch acme                # or by name or ID
+futrou limits                     # resource limits of the default workspace
+futrou limits -w acme             # of another workspace
 ```
 
 ### Servers
@@ -800,13 +811,15 @@ Generated by `make build-docs`; do not edit by hand. `[...]` is optional and `<.
 `LOG-OPTIONS` is `[--offset <int>] [--limit <int>] [--search <string>] [--start-at <string>] [--end-at <string>] [--tail] [--live]`.
 
 ```bash
-# global options: --api-url <string>, --api-token|--api-key <string>, --log-level <string>, --local, --dev, --debug
+# global options: --api-url <string>, --api-token|--api-key <string>, --log-format <text|json> (default text), --log-level <string>, --local, --dev, --debug
 
 futrou deploy|up [--file|-f <string>] [--project-name|-p <string>] [--yes|-y] [--dry-run] [--destroy]  # Deploy or upgrade resources based on futrou.json|yaml config
 futrou down [--file|-f <string>] [--project-name|-p <string>] [--yes|-y] [--dry-run]  # Deprovision every resource in the project and delete the project
-futrou login [--workspace <string>]                                                   # Log in to Futrou Cloud on this machine
+futrou login [--workspace|-w <string>]                                                # Log in to Futrou Cloud on this machine
 futrou logout                                                                         # Log out from Futrou Cloud: destroys the token at the API and removes it from this machine
-futrou whoami                                                                         # Display the logged in user (or API key) and workspace (checks that the API token is still valid)
+futrou whoami                                                                         # Show the logged in user/API token and the current workspace
+futrou limits [--workspace|-w <string>]                                               # Show the resource limits of the current workspace (or --workspace)
+futrou switch [workspace]                                                             # Switch the current workspace
 
 futrou config [--file|-f <string>] [--project-name|-p <string>]            # Display the loaded Futrou project configuration as JSON
 futrou config init [--file|-f <string>] [--project <string>]               # Create a new Futrou project config with the default project name
@@ -818,114 +831,105 @@ futrou init mcp                                                               # 
 futrou init skills                                                            # Configure Futrou Skills for AI coding agents
 futrou init config [--file|-f <string>] [--name <string>] [--image <string>]  # Configure a futrou.json|yaml config file for this project
 
-futrou workspace ls                                                                      # List all workspaces
-futrou workspace show <id>                                                               # Show a workspace by ID
-futrou workspace update <id> [--name <string>] [--display-name <string>]                 # Update a workspace
-futrou workspace rm <id>                                                                 # Delete a workspace
-futrou workspace limit [--workspace <string>]                                            # Get resource limits for a workspace
-futrou workspace contact show [--workspace <string>]                                     # Show the workspace billing contact
-futrou workspace contact update [--workspace <string>] [--first-name <string>] [--last-name <string>] [--company <string>] [--email <string>] [--phone <string>] [--street-address <string>] [--city <string>] [--postal-code <string>] [--country <string>]  # Update the workspace billing contact
-futrou workspace user ls [--workspace <string>]                                          # List users in a workspace
-futrou workspace user show <workspace-user-id> [--workspace <string>]                    # Show a user in a workspace
-futrou workspace user add [--workspace <string>] --user-id <string> [--role <string>]    # Add a user to a workspace
-futrou workspace user update <workspace-user-id> [--workspace <string>] --role <string>  # Update a user's role in a workspace
-futrou workspace user rm <workspace-user-id> [--workspace <string>]                      # Remove a user from a workspace
-
-futrou project ls [--workspace <string>]                                                # List the projects of a workspace (defaults to futrou.json|yaml, then the login workspace)
-futrou project show <id>                                                                # Show a project by ID
-futrou project create --name <string> [--display-name <string>] [--workspace <string>]  # Create a project
-futrou project update <id> [--name <string>] [--display-name <string>]                  # Update a project
-futrou project rm <id>                                                                  # Delete a project
+futrou project ls [--workspace|-w <string>]                                                # List projects
+futrou project show <name|id>... [--workspace|-w <string>]                                 # Show a project by name or ID
+futrou project create --name <string> [--display-name <string>] [--workspace|-w <string>]  # Create a project
+futrou project update <id> [--name <string>] [--display-name <string>]                     # Update a project
+futrou project rm <name|id>... [--workspace|-w <string>]                                   # Delete a project
 
 futrou server shell <id>                                                                       # Open an interactive shell on a server (exit or Ctrl+C twice to disconnect)
 futrou server exec <id> -- <command>                                                           # Run a command on a server and wait for it to exit
-futrou server ls [--workspace <string>] [--region <string>]                                    # List the servers of a workspace (defaults to futrou.json|yaml, then the login workspace)
-futrou server show <id>                                                                        # Show a server by ID
-futrou server create --name <string> [--region <string>] [--workspace <string>]                # Create a server in the workspace
-futrou server update <id> [--name <string>] [--ipv4 <string>] [--ipv6 <string>] [--api-port <string>]  # Update a server
-futrou server rm <id>                                                                          # Delete a server
-futrou server metrics <id>                                                                     # Show server metrics
+futrou server ls [--workspace|-w <string>] [--region <string>]                                 # List servers
+futrou server show <name|id>... [--workspace|-w <string>]                                      # Show a server by name or ID
+futrou server create --name <string> [--region <string>] [--workspace|-w <string>]             # Create a server in the workspace
+futrou server update <name|id>... [--name <string>] [--ipv4 <string>] [--ipv6 <string>] [--api-port <string>] [--workspace|-w <string>]  # Update a server
+futrou server rm <name|id>... [--workspace|-w <string>]                                        # Delete a server
+futrou server metrics <name|id>... [--workspace|-w <string>]                                   # Show server metrics
 futrou server logs <id> [--type <string>] [--id <string>] [--instance <string>] [LOG-OPTIONS]  # View server logs
 
-futrou serverlet ls [--workspace <string>] [--project <string>]                                      # List serverlets in a project (defaults to futrou.json|yaml, then the login workspace's "default" project)
-futrou serverlet show <id>                                                                           # Show a serverlet by ID
-futrou serverlet create --name <string> --image <string> [--cpu <string>] [--ram <string>] [--workspace <string>] [--project <string>]  # Create a new serverlet (defaults to futrou.json|yaml, then the login workspace's "default" project)
-futrou serverlet update <id> [--name <string>] [--image <string>] [--cpu <string>] [--ram <string>]  # Update a serverlet
-futrou serverlet rm <id>                                                                             # Delete a serverlet
-futrou serverlet start <id>                                                                          # Start a serverlet
-futrou serverlet stop <id>                                                                           # Stop a serverlet
-futrou serverlet restart <id>                                                                        # Restart a serverlet
-futrou serverlet wake <id>                                                                           # Wake a sleeping serverlet
-futrou serverlet logs <id> [LOG-OPTIONS]                                                             # View serverlet logs
-futrou serverlet metrics <id>                                                                        # Show serverlet metrics
-futrou serverlet instance <id>                                                                       # Manage serverlet instances
-futrou serverlet instance ls <id>                                                                    # List serverlet instances
-futrou serverlet instance start <id> <instance-id>                                                   # Start a serverlet instance
-futrou serverlet instance stop <id> <instance-id>                                                    # Stop a serverlet instance
-futrou serverlet instance restart <id> <instance-id>                                                 # Restart a serverlet instance
-futrou serverlet instance logs <id> <instance-id> [LOG-OPTIONS]                                      # View logs of a serverlet instance
-futrou serverlet instance metrics <id> <instance-id>                                                 # Show metrics of a serverlet instance
-futrou serverlet shell <id> [--instance <string>]                                                    # Open an interactive shell in a serverlet (exit or Ctrl+C twice to disconnect)
-futrou serverlet exec [--instance <string>] <id> -- <command>                                        # Run a command in a serverlet and wait for it to exit
+futrou serverlet ls [--workspace|-w <string>] [--project|-p <string>]                            # List serverlets (--project: only one project)
+futrou serverlet show <name|id>... [--workspace|-w <string>] [--project|-p <string>]             # Show a serverlet by name or ID
+futrou serverlet create <name>... [--name <string>] [--image <string>] [--cpu <string>] [--ram <string>] [--workspace|-w <string>] [--project|-p <string>]  # Create serverlets in the default project, or in --project
+futrou serverlet update <name|id>... [--name <string>] [--image <string>] [--cpu <string>] [--ram <string>] [--workspace|-w <string>] [--project|-p <string>]  # Update a serverlet
+futrou serverlet rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]               # Delete a serverlet
+futrou serverlet start <name|id> [--workspace|-w <string>] [--project|-p <string>]               # Start a serverlet
+futrou serverlet stop <name|id> [--workspace|-w <string>] [--project|-p <string>]                # Stop a serverlet
+futrou serverlet restart <name|id> [--workspace|-w <string>] [--project|-p <string>]             # Restart a serverlet
+futrou serverlet wake <name|id> [--workspace|-w <string>] [--project|-p <string>]                # Wake a sleeping serverlet
+futrou serverlet logs <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]  # View serverlet logs
+futrou serverlet metrics <name|id>... [--workspace|-w <string>] [--project|-p <string>]          # Show serverlet metrics
+futrou serverlet instance <name|id>                                                              # Manage serverlet instances
+futrou serverlet instance ls <name|id> [--workspace|-w <string>] [--project|-p <string>]         # List serverlet instances
+futrou serverlet instance start <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>]  # Start a serverlet instance
+futrou serverlet instance stop <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>]  # Stop a serverlet instance
+futrou serverlet instance restart <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>]  # Restart a serverlet instance
+futrou serverlet instance logs <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]  # View logs of a serverlet instance
+futrou serverlet instance metrics <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>]  # Show metrics of a serverlet instance
+futrou serverlet env ls <name|id> [--workspace|-w <string>] [--project|-p <string>]              # List the variables of a serverlet (a secret is shown only as a mask)
+futrou serverlet env set <name|id> <KEY=VALUE>... [--secret] [--workspace|-w <string>] [--project|-p <string>]  # Create or update variables of a serverlet, keeping the others
+futrou serverlet env rm <name|id> <KEY>... [--workspace|-w <string>] [--project|-p <string>]     # Remove variables of a serverlet
+futrou serverlet env replace <name|id> [KEY=VALUE]... [--secret KEY=VALUE]... [--secret <string>...] [--workspace|-w <string>] [--project|-p <string>]  # Replace all variables of a serverlet with the given ones (none: removes them all)
+futrou serverlet shell <name|id> [--instance <string>] [--workspace|-w <string>] [--project|-p <string>]  # Open an interactive shell in a serverlet (exit or Ctrl+C twice to disconnect)
+futrou serverlet exec [--instance <string>] [--workspace|-w <string>] [--project|-p <string>] <name|id> -- <command>  # Run a command in a serverlet and wait for it to exit
 
-futrou network ls [--workspace <string>] [--project <string>]                                  # List networks in a project (defaults to futrou.json|yaml, then the login workspace's "default" project)
-futrou network show <id>                                                                       # Show a network by ID
-futrou network create --name <string> [--ipv4 <string>] [--ipv6 <string>] [--internal] [--region <string>] [--workspace <string>] [--project <string>]  # Create a network (defaults to futrou.json|yaml, then the login workspace's "default" project)
-futrou network update <id> [--name <string>] [--ipv4 <string>] [--ipv6 <string>] [--internal]  # Update a network
-futrou network rm <id>                                                                         # Delete a network
-futrou network devices <id>                                                                    # List devices attached to a network
-futrou network metrics <id>                                                                    # Show network metrics
+futrou network ls [--workspace|-w <string>] [--project|-p <string>]                    # List networks (--project: only one project)
+futrou network show <name|id>... [--workspace|-w <string>] [--project|-p <string>]     # Show a network by name or ID
+futrou network create <name>... [--name <string>] [--ipv4 <string>] [--ipv6 <string>] [--internal] [--region <string>] [--workspace|-w <string>] [--project|-p <string>]  # Create networks in the default project, or in --project
+futrou network update <name|id>... [--name <string>] [--ipv4 <string>] [--ipv6 <string>] [--internal] [--workspace|-w <string>] [--project|-p <string>]  # Update a network
+futrou network rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]       # Delete a network
+futrou network devices <id>                                                            # List devices attached to a network
+futrou network metrics <name|id>... [--workspace|-w <string>] [--project|-p <string>]  # Show network metrics
 
-futrou proxy ls [--workspace <string>] [--project <string>]  # List proxies in a project (defaults to futrou.json|yaml, then the login workspace's "default" project)
-futrou proxy show <id>                                       # Show a proxy by ID
-futrou proxy create [--workspace <string>] [--project <string>] --domain <string> --target <string> [--port <int>] [--type <string>] [--strategy <string>] [--https]  # Create a new proxy (defaults to futrou.json|yaml, then the login workspace's "default" project)
-futrou proxy update <id> [--domain <string>] [--target <string>] [--port <int>] [--type <string>] [--https]  # Update a proxy
-futrou proxy rm <id>                                         # Delete a proxy
-futrou proxy purge <id>                                      # Purge cached responses for a proxy
-futrou proxy metrics <id>                                    # Get metrics for a proxy
-futrou proxy logs <id> [LOG-OPTIONS]                         # View logs for a proxy
-futrou proxy logs tail <id> [LOG-OPTIONS]                    # View recent logs for a proxy
+futrou proxy ls [--workspace|-w <string>] [--project|-p <string>]                    # List proxies (--project: only one project)
+futrou proxy show <name|id>... [--workspace|-w <string>] [--project|-p <string>]     # Show a proxy by name or ID
+futrou proxy create <domain>... [--workspace|-w <string>] [--project|-p <string>] [--domain <string>] --target <string> [--port <int>] [--type <string>] [--strategy <string>] [--https]  # Create proxies in the default project, or in --project
+futrou proxy update <name|id>... [--domain <string>] [--target <string>] [--port <int>] [--type <string>] [--https] [--workspace|-w <string>] [--project|-p <string>]  # Update a proxy
+futrou proxy rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]       # Delete a proxy
+futrou proxy purge <id>                                                              # Purge cached responses for a proxy
+futrou proxy metrics <name|id>... [--workspace|-w <string>] [--project|-p <string>]  # Get metrics for a proxy
+futrou proxy logs <id> [LOG-OPTIONS]                                                 # View logs for a proxy
+futrou proxy logs tail <id> [LOG-OPTIONS]                                            # View recent logs for a proxy
 
-futrou dns ls [--workspace <string>] [--project <string>]                      # List DNS zones in a project (defaults to futrou.json|yaml, then the login workspace's "default" project)
-futrou dns show <id>                                                           # Show a DNS zone by ID
-futrou dns create --name <string> [--workspace <string>] [--project <string>]  # Create a DNS zone (defaults to futrou.json|yaml, then the login workspace's "default" project)
-futrou dns update <id> [--name <string>]                                       # Update a DNS zone
-futrou dns rm <id>                                                             # Delete a DNS zone
-futrou dns metrics <id>                                                        # Get metrics for a DNS zone
-futrou dns logs <id> [LOG-OPTIONS]                                             # View logs for a DNS zone
-futrou dns logs tail <id> [LOG-OPTIONS]                                        # View recent logs for a DNS zone
-futrou dns record ls <zone-id>                                                 # List records in a DNS zone
-futrou dns record show <zone-id> <record-id>                                   # Show a DNS record
+futrou dns ls [--workspace|-w <string>] [--project|-p <string>]                                     # List DNS zones (--project: only one project)
+futrou dns show <name|id>... [--workspace|-w <string>] [--project|-p <string>]                      # Show a DNS zone by name or ID
+futrou dns create <domain>... [--name <string>] [--workspace|-w <string>] [--project|-p <string>]   # Create DNS zones in the default project, or in --project
+futrou dns update <name|id>... [--name <string>] [--workspace|-w <string>] [--project|-p <string>]  # Update a DNS zone
+futrou dns rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]                        # Delete a DNS zone
+futrou dns metrics <name|id>... [--workspace|-w <string>] [--project|-p <string>]                   # Get metrics for a DNS zone
+futrou dns logs <id> [LOG-OPTIONS]                                                                  # View logs for a DNS zone
+futrou dns logs tail <id> [LOG-OPTIONS]                                                             # View recent logs for a DNS zone
+futrou dns record ls <zone-id>                                                                      # List records in a DNS zone
+futrou dns record show <zone-id> <record-id>                                                        # Show a DNS record
 futrou dns record create <zone-id> --name <string> --type <string> --value <string> [--ttl <int>] [--priority <int>]  # Create a DNS record
 futrou dns record update <zone-id> <record-id> [--name <string>] [--type <string>] [--value <string>] [--ttl <int>] [--priority <int>]  # Update a DNS record
-futrou dns record rm <zone-id> <record-id>                                     # Delete a DNS record
+futrou dns record rm <zone-id> <record-id>                                                          # Delete a DNS record
 
-futrou storage ls [--workspace <string>] [--project <string>]                                        # List storages in a project (defaults to futrou.json|yaml, then the login workspace's "default" project)
-futrou storage show <id>                                                                             # Show a storage by ID
-futrou storage create --name <string> [--size <number>] [--workspace <string>] [--project <string>]  # Create a storage (defaults to futrou.json|yaml, then the login workspace's "default" project)
-futrou storage update <id> [--name <string>] [--size <number>]                                       # Update a storage
-futrou storage rm <id>                                                                               # Delete a storage
-futrou storage instance <id>                                                                         # Manage storage instances
-futrou storage instance ls <id>                                                                      # List storage instances
-futrou storage metrics <id>                                                                          # Get storage metrics
-futrou storage logs <id> [LOG-OPTIONS]                                                               # View storage logs
-futrou storage file ls <storage-id> [path-or-glob] [--query <string>]                                # List or search files in a storage; the path may be a glob (e.g. images/*, **/*.log)
-futrou storage file info <storage-id> <path>                                                         # Inspect file or folder metadata
-futrou storage file download <storage-id> <remote-path-or-glob> <local-path>                         # Download a file, folder, or glob match from a storage
-futrou storage file upload <storage-id> <local-path-or-glob> <remote-path>                           # Upload a file, folder, or glob match to a storage
-futrou storage file mkdir <storage-id> <path>                                                        # Create a folder in a storage
-futrou storage file move <storage-id> <path> <destination>                                           # Move or rename a file or folder in a storage
-futrou storage file rm <storage-id> <path-or-glob> [--recursive]                                     # Delete a file, folder, or glob match in a storage
-futrou storage sync <storage-id> [remote-path] [local-dir] [--dry-run]                               # Two-way sync between a local directory and a storage path by modification time
+futrou storage ls [--workspace|-w <string>] [--project|-p <string>]                    # List storages (--project: only one project)
+futrou storage show <name|id>... [--workspace|-w <string>] [--project|-p <string>]     # Show a storage by name or ID
+futrou storage create <name>... [--name <string>] [--size <string>] [--workspace|-w <string>] [--project|-p <string>]  # Create storages in the default project, or in --project
+futrou storage update <name|id>... [--name <string>] [--size <string>] [--workspace|-w <string>] [--project|-p <string>]  # Update a storage
+futrou storage rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]       # Delete a storage
+futrou storage instance <id>                                                           # Manage storage instances
+futrou storage instance ls <id>                                                        # List storage instances
+futrou storage metrics <name|id>... [--workspace|-w <string>] [--project|-p <string>]  # Get storage metrics
+futrou storage logs <id> [LOG-OPTIONS]                                                 # View storage logs
+futrou storage file ls <storage-id> [path-or-glob] [--query <string>]                  # List or search files in a storage; the path may be a glob (e.g. images/*, **/*.log)
+futrou storage file info <storage-id> <path>                                           # Inspect file or folder metadata
+futrou storage file download <storage-id> <remote-path-or-glob> <local-path>           # Download a file, folder, or glob match from a storage
+futrou storage file upload <storage-id> <local-path-or-glob> <remote-path>             # Upload a file, folder, or glob match to a storage
+futrou storage file mkdir <storage-id> <path>                                          # Create a folder in a storage
+futrou storage file move <storage-id> <path> <destination>                             # Move or rename a file or folder in a storage
+futrou storage file rm <storage-id> <path-or-glob> [--recursive]                       # Delete a file, folder, or glob match in a storage
+futrou storage sync <storage-id> [remote-path] [local-dir] [--dry-run]                 # Two-way sync between a local directory and a storage path by modification time
 
-futrou statico ls [--workspace <string>] [--project <string>]                                       # List statico websites (defaults to all you can see; --workspace/--project or futrou.json narrow it)
-futrou statico show <name|id> [--workspace <string>] [--project <string>]                           # Show a statico website by name or ID, with its versions
-futrou statico rm <name|id> [--workspace <string>] [--project <string>]                             # Delete a statico website with all its versions and files
-futrou statico deploy|up [name|id] [--workspace <string>] [--project <string>] [--include|-i <string>...] [--exclude|-e <string>...] [--version <string>] [--empty] [--activate=false] [--html-to-folders=false] [--default-file <string>] [--default-status <int>] [--fallback-file <string>] [--fallback-status <int>] [--dry-run] [--region <string>] [--public=false]  # Upload files as a new version of a statico website and serve it (the first deploy creates the website; the name defaults to the folder)
-futrou statico version [name|id] [--workspace <string>] [--project <string>]                        # List and serve the versions of a statico website
-futrou statico version ls [name|id] [--workspace <string>] [--project <string>]                     # List all the versions of a statico website, newest first
-futrou statico version activate [name|id] [--workspace <string>] [--project <string>] --version <string>  # Serve a version of a statico website (an older one is a rollback)
-futrou statico download [name|id] [--workspace <string>] [--project <string>] [--version <string>]  # Download a version of a statico website (the served one by default) as <name>-<version>.tar.gz
+futrou statico ls [--workspace|-w <string>] [--project|-p <string>]                    # List statico websites (--project: only one project)
+futrou statico show <name|id> [--workspace|-w <string>] [--project|-p <string>]        # Show a statico website by name or ID, with its versions
+futrou statico rm <name|id> [--workspace|-w <string>] [--project|-p <string>]          # Delete a statico website with all its versions and files
+futrou statico deploy|up [name|id] [--workspace|-w <string>] [--project|-p <string>] [--include|-i <string>...] [--exclude|-e <string>...] [--version <string>] [--empty] [--activate=false] [--html-to-folders=false] [--default-file <string>] [--default-status <int>] [--fallback-file <string>] [--fallback-status <int>] [--dry-run] [--region <string>] [--public=false]  # Upload files as a new version of a statico website and serve it (the first deploy creates the website; the name defaults to the folder)
+futrou statico version [name|id] [--workspace|-w <string>] [--project|-p <string>]     # List and serve the versions of a statico website
+futrou statico version ls [name|id] [--workspace|-w <string>] [--project|-p <string>]  # List all the versions of a statico website, newest first
+futrou statico version activate [name|id] [--workspace|-w <string>] [--project|-p <string>] --version <string>  # Serve a version of a statico website (an older one is a rollback)
+futrou statico download [name|id] [--workspace|-w <string>] [--project|-p <string>] [--version <string>]  # Download a version of a statico website (the served one by default) as <name>-<version>.tar.gz
 
 futrou logs <name-or-id> [--type|-t <string>] [--instance <string>] [--ls] [LOG-OPTIONS]  # Browse logs of all services
 futrou upgrade [version]                                                                  # Upgrade Futrou CLI to the latest or a specific version

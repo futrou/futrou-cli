@@ -90,10 +90,10 @@ func TestResourceCommandsRefreshTheLocalProjectConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	ts, cloud := newCloudServer(t)
-	cloud.add("/v2/networks", map[string]any{"id": "net-1", "name": "backend", "projectId": "proj-1"})
+	cloud.add("/v2/networks", map[string]any{"id": "00000000-0000-4000-8000-200000000001", "name": "backend", "projectId": "proj-1"})
 
 	// any mutation through a resource command pulls the project into the file
-	out, err := runArgs(t, ts, "network", "update", "--name", "backend", "net-1")
+	out, err := runArgs(t, ts, "network", "update", "--name", "backend", "00000000-0000-4000-8000-200000000001")
 	assertNoError(t, err)
 	_ = out
 	saved, _ := os.ReadFile(path)
@@ -108,17 +108,17 @@ func TestResourceCommandsRefreshTheLocalProjectConfig(t *testing.T) {
 
 	// a failing refresh warns but the command still succeeds
 	cloud.fail("GET", "/v2/storages", 500)
-	out, err = runArgs(t, ts, "network", "update", "--name", "backend", "net-1")
+	out, err = runArgs(t, ts, "network", "update", "--name", "backend", "00000000-0000-4000-8000-200000000001")
 	assertNoError(t, err)
 	assertContains(t, out, "local Futrou config was not refreshed")
 }
 
 func TestResourceCommandsLeaveJavaScriptConfigsAndConfiglessDirsAlone(t *testing.T) {
 	ts, cloud := newCloudServer(t)
-	cloud.add("/v2/networks", map[string]any{"id": "net-1", "name": "backend"})
+	cloud.add("/v2/networks", map[string]any{"id": "00000000-0000-4000-8000-200000000001", "name": "backend"})
 
 	withWorkingDirectory(t, t.TempDir()) // no config at all
-	if _, err := runArgs(t, ts, "network", "update", "--name", "backend", "net-1"); err != nil {
+	if _, err := runArgs(t, ts, "network", "update", "--name", "backend", "00000000-0000-4000-8000-200000000001"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -128,7 +128,7 @@ func TestResourceCommandsLeaveJavaScriptConfigsAndConfiglessDirsAlone(t *testing
 	path := filepath.Join(dir, "futrou.mjs")
 	os.WriteFile(path, []byte(source), 0644)
 	if _, err := exec.LookPath("node"); err == nil {
-		if _, err := runArgs(t, ts, "network", "update", "--name", "backend", "net-1"); err != nil {
+		if _, err := runArgs(t, ts, "network", "update", "--name", "backend", "00000000-0000-4000-8000-200000000001"); err != nil {
 			t.Fatal(err)
 		}
 		if after, _ := os.ReadFile(path); string(after) != source {
@@ -140,7 +140,7 @@ func TestResourceCommandsLeaveJavaScriptConfigsAndConfiglessDirsAlone(t *testing
 	dir = t.TempDir()
 	withWorkingDirectory(t, dir)
 	os.WriteFile(filepath.Join(dir, "futrou.json"), []byte(`{"networks":[{"name":"x"}]}`), 0644)
-	if _, err := runArgs(t, ts, "network", "update", "--name", "backend", "net-1"); err != nil {
+	if _, err := runArgs(t, ts, "network", "update", "--name", "backend", "00000000-0000-4000-8000-200000000001"); err != nil {
 		t.Fatal(err)
 	}
 	if after, _ := os.ReadFile(filepath.Join(dir, "futrou.json")); string(after) != `{"networks":[{"name":"x"}]}` {

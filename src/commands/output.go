@@ -3,9 +3,14 @@ package commands
 import (
 	"encoding/json"
 	"fmt"
+	"futrou-cli/src/utils"
 	"io"
+	"math"
 	"net/url"
+	"sort"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -83,50 +88,96 @@ func writeJSONError(w io.Writer, status int, body interface{}) {
 	fmt.Fprintln(w, string(out))
 }
 
-// metricsAction returns the Action for "<resource> metrics <id>", which
-// prints GET <collection>/<id>/metrics.
+// metricsAction returns the Action for "<resource> metrics <name|id>...", which
+// prints GET <collection>/<id>/metrics of every resource named.
 func metricsAction(label, collection string) cli.ActionFunc {
-	return func(c *cli.Context) error {
-		id := c.Args().First()
-		if id == "" {
-			return fmt.Errorf("%s ID required", label)
-		}
-		return getJSON(c, collection+"/"+id+"/metrics")
-	}
+	return getEachAction(specFor(label, collection), "/metrics")
 }
 
-// showAction returns the Action for "<resource> show <id>", which prints
-// GET <collection>/<id>.
+// showAction returns the Action for "<resource> show <name|id>...", which prints
+// GET <collection>/<id> of every resource named.
 func showAction(label, collection string) cli.ActionFunc {
-	return func(c *cli.Context) error {
-		id := c.Args().First()
-		if id == "" {
-			return fmt.Errorf("%s ID required", label)
-		}
-		return getJSON(c, collection+"/"+id)
-	}
+	return getEachAction(specFor(label, collection), "")
 }
 
-// rmAction returns the Action for "<resource> rm <id>", which sends
-// DELETE <collection>/<id>.
-func rmAction(label, collection string) cli.ActionFunc {
+// getEachAction prints GET <collection>/<id><suffix>: the answer itself for one
+// resource, a list of answers for several.
+func getEachAction(spec refSpec, suffix string) cli.ActionFunc {
 	return func(c *cli.Context) error {
-		id := c.Args().First()
-		if id == "" {
-			return fmt.Errorf("%s ID required", label)
-		}
-		client, err := requireAuth(c)
+		client, targets, err := targetsOf(c, spec)
 		if err != nil {
 			return err
 		}
-		if _, err := client.RequestInto("DELETE", collection+"/"+id, nil, nil); err != nil {
+		verb := "Loading"
+		if suffix == "/metrics" {
+			verb = "Loading metrics of"
+		}
+		spin := startProgress(c, workMessage(spec, verb, len(targets), 0, targets[0]))
+		defer spin.done()
+		out, err := each(targets, func(i int, t target) { spin.update(workMessage(spec, verb, len(targets), i, t)) }, func(t target) (interface{}, error) {
+			var result interface{}
+			_, err := client.RequestInto("GET", spec.collection+"/"+url.PathEscape(t.ID)+suffix, nil, &result)
+			return result, err
+		})
+		spin.done()
+		if err != nil {
 			return err
 		}
-		if isJSON(c) {
-			return printJSON(map[string]string{"status": "deleted"})
+		printResults := func() error {
+			if isJSON(c) {
+				if len(targets) == 1 {
+					return printJSON(out.results[0])
+				}
+				return printJSON(out.results)
+			}
+			for i, result := range out.results {
+				if i > 0 {
+					fmt.Println()
+				}
+				if object, ok := result.(map[string]interface{}); ok && spec.tidy != nil {
+					spec.tidy(object)
+				}
+				printDetails(result)
+			}
+			return nil
 		}
-		fmt.Printf("✓ %s deleted\n", upperFirst(label))
-		return nil
+		if len(out.failures) == 0 {
+			return printResults()
+		}
+		if err := printResults(); err != nil {
+			return err
+		}
+		return fmt.Errorf("%d of %d %s could not be read:\n  %s", len(out.failures), len(targets), spec.plural(len(targets)), strings.Join(out.failures, "\n  "))
+	}
+}
+
+// rmAction returns the Action for "<resource> rm <name|id>...", which sends
+// DELETE <collection>/<id> for every resource named.
+func rmAction(label, collection string) cli.ActionFunc {
+	spec := specFor(label, collection)
+	return func(c *cli.Context) error {
+		client, targets, err := targetsOf(c, spec)
+		if err != nil {
+			return err
+		}
+		spin := startProgress(c, workMessage(spec, "Deleting", len(targets), 0, targets[0]))
+		defer spin.done()
+		out, err := each(targets, func(i int, t target) { spin.update(workMessage(spec, "Deleting", len(targets), i, t)) }, func(t target) (interface{}, error) {
+			_, err := client.RequestInto("DELETE", spec.collection+"/"+url.PathEscape(t.ID), nil, nil)
+			return map[string]string{"id": t.ID, "status": "deleted"}, err
+		})
+		spin.done()
+		if err != nil {
+			return err
+		}
+		if len(targets) == 1 {
+			if isJSON(c) {
+				return printJSON(map[string]string{"status": "deleted"})
+			}
+			fmt.Printf("✓ %s deleted: %s\n", upperFirst(spec.label), targets[0])
+			return nil
+		}
+		return reportEach(c, spec, "deleted", len(targets), out)
 	}
 }
 
@@ -141,6 +192,8 @@ func upperFirst(s string) string {
 }
 
 // printTable prints a slice of maps as an aligned table with the given columns.
+// Headers are words in capitals (createdAt is CREATED AT), and cells are written
+// for people (see tableCell). Rows are not padded after the last column.
 func printTable(data interface{}, cols []string) {
 	raw, err := json.Marshal(data)
 	if err != nil {
@@ -166,51 +219,170 @@ func printTable(data interface{}, cols []string) {
 		return
 	}
 
-	// calculate column widths
+	cols = idLast(cols)
+	headers := make([]string, len(cols))
 	widths := make([]int, len(cols))
+	cells := make([][]string, len(rows))
 	for i, col := range cols {
-		widths[i] = len(col)
+		headers[i] = tableHeader(col)
+		widths[i] = utf8.RuneCountInString(headers[i])
 	}
-	for _, row := range rows {
+	for r, row := range rows {
+		cells[r] = make([]string, len(cols))
 		for i, col := range cols {
-			v := fmt.Sprintf("%v", row[col])
-			if len(v) > widths[i] {
-				widths[i] = len(v)
-			}
+			cells[r][i] = tableCell(col, row)
+			widths[i] = max(widths[i], utf8.RuneCountInString(cells[r][i]))
 		}
 	}
-
-	// header
-	for i, col := range cols {
-		if i > 0 {
-			fmt.Print("  ")
-		}
-		fmt.Print(strings.ToUpper(col))
-		fmt.Print(strings.Repeat(" ", widths[i]-len(col)))
-	}
-	fmt.Println()
-
-	// separator
-	for i := range cols {
-		if i > 0 {
-			fmt.Print("  ")
-		}
-		fmt.Print(strings.Repeat("-", widths[i]))
-	}
-	fmt.Println()
-
-	// rows
-	for _, row := range rows {
-		for i, col := range cols {
+	line := func(values []string) {
+		var b strings.Builder
+		for i, v := range values {
 			if i > 0 {
-				fmt.Print("  ")
+				b.WriteString("  ")
 			}
-			v := fmt.Sprintf("%v", row[col])
-			fmt.Print(v)
-			fmt.Print(strings.Repeat(" ", widths[i]-len(v)))
+			b.WriteString(v)
+			if i < len(values)-1 {
+				b.WriteString(strings.Repeat(" ", widths[i]-utf8.RuneCountInString(v)))
+			}
 		}
-		fmt.Println()
+		fmt.Println(b.String())
 	}
+	line(headers)
+	separator := make([]string, len(cols))
+	for i := range cols {
+		separator[i] = strings.Repeat("-", widths[i])
+	}
+	line(separator)
+	for _, row := range cells {
+		line(row)
+	}
+}
+
+// tableAcronyms are written in capitals in a header.
+var tableAcronyms = map[string]bool{"id": true, "ip": true, "ipv4": true, "ipv6": true, "dns": true, "ttl": true, "cpu": true, "ram": true, "api": true, "url": true, "tls": true}
+
+// tableHeaders are headers that are not made from the field name.
+var tableHeaders = map[string]string{"minMaxInstances": "INSTA", "mountList": "MOUNTS", "networkList": "NETWORKS"}
+
+// tableHeader turns a field name into its header: createdAt is CREATED AT, regionId REGION ID.
+func tableHeader(col string) string {
+	if header, ok := tableHeaders[col]; ok {
+		return header
+	}
+	var words []string
+	start := 0
+	runes := []rune(col)
+	for i := 1; i <= len(runes); i++ {
+		if i == len(runes) || unicode.IsUpper(runes[i]) {
+			words = append(words, strings.ToUpper(string(runes[start:i])))
+			start = i
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+// maxCell is the longest a cell is written; a longer value is cut with "…".
+const maxCell = 48
+
+// tableCell is the value of a column of a row for people: nothing is "-", a
+// boolean "yes" or "no", whole numbers have no decimals, a time (a field ending in
+// At) is "2026-11-28 12:11" in the local time zone, memory is in MB or GB, a
+// storage size in GB, a file size in bytes with a unit, and a long value is cut.
+func tableCell(col string, row map[string]interface{}) string {
+	return cellText(col, row, true)
+}
+
+// cellText is tableCell; cut says whether a long value is shortened.
+func cellText(col string, row map[string]interface{}, cut bool) string {
+	shorten := func(text string) string {
+		if col == "image" {
+			text = shortenDigest(text)
+		}
+		if cut {
+			return shortenText(text, columnLimit(col))
+		}
+		return text
+	}
+	value := row[col]
+	switch v := value.(type) {
+	case nil:
+		return "-"
+	case bool:
+		if v {
+			return "yes"
+		}
+		return "no"
+	case float64:
+		text := strconv.FormatFloat(v, 'f', -1, 64)
+		switch {
+		case col == "ram" && v >= 1024:
+			return trimFloat(v/1024) + " GiB"
+		case col == "ram":
+			return text + " MiB"
+		case col == "size" && isFileRow(row):
+			return utils.HumanBytes(int64(v))
+		case col == "size":
+			return text + " GiB"
+		}
+		return text
+	case string:
+		if v == "" {
+			return "-"
+		}
+		if strings.HasSuffix(col, "At") {
+			if t, err := time.Parse(time.RFC3339, v); err == nil {
+				return t.Local().Format("2006-01-02 15:04")
+			}
+		}
+		return shorten(v)
+	case []interface{}, map[string]interface{}:
+		data, _ := json.Marshal(v)
+		return shorten(string(data))
+	}
+	return shorten(fmt.Sprint(value))
+}
+
+// isFileRow tells a file or website version, whose size is in bytes, from a
+// storage, whose size is in GB.
+func isFileRow(row map[string]interface{}) bool {
+	for _, key := range []string{"path", "number", "files", "isDir"} {
+		if _, ok := row[key]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func trimFloat(v float64) string {
+	return strconv.FormatFloat(math.Round(v*100)/100, 'f', -1, 64)
+}
+
+// columnLimits are the columns that are cut shorter than maxCell.
+var columnLimits = map[string]int{"image": 32}
+
+func columnLimit(col string) int {
+	if limit, ok := columnLimits[col]; ok {
+		return limit
+	}
+	return maxCell
+}
+
+// shortenText cuts text longer than limit and ends it with "…".
+func shortenText(text string, limit int) string {
+	if utf8.RuneCountInString(text) <= limit {
+		return text
+	}
+	return string([]rune(text)[:limit-1]) + "…"
+}
+
+// shortenDigest writes the digest of an image ("node:22@sha256:f92a4668ece0...") as
+// its first seven characters, as `docker images` does.
+func shortenDigest(image string) string {
+	name, digest, ok := strings.Cut(image, "@sha256:")
+	if !ok || len(digest) <= 7 {
+		return image
+	}
+	return name + "@" + digest[:7]
 }
 
 func getJSON(c *cli.Context, path string) error {
@@ -224,4 +396,134 @@ func getJSON(c *cli.Context, path string) error {
 		return err
 	}
 	return printJSON(result)
+}
+
+// detailFirst are the fields a detail view starts with, in this order.
+var detailFirst = []string{"name", "domain", "id", "image", "status", "type", "target", "port", "cpu", "ram", "size"}
+
+// printDetails prints one resource as aligned "Name:  value" lines, like
+// `docker inspect` made readable: fields without a value are left out, times and
+// sizes are written for people, and a nested object is indented below its name.
+func printDetails(value interface{}) {
+	object, ok := value.(map[string]interface{})
+	if !ok {
+		data, _ := json.MarshalIndent(value, "", "  ")
+		fmt.Println(string(data))
+		return
+	}
+	fmt.Print(detailsText(object))
+}
+
+func detailsText(object map[string]interface{}) string {
+	keys := make([]string, 0, len(object))
+	for key, value := range object {
+		if hasNoValue(value) || strings.HasSuffix(key, "Unix") {
+			continue
+		}
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		a, b := detailRank(keys[i]), detailRank(keys[j])
+		if a != b {
+			return a < b
+		}
+		return keys[i] < keys[j]
+	})
+	width := 0
+	for _, key := range keys {
+		width = max(width, utf8.RuneCountInString(detailLabel(key)))
+	}
+	var b strings.Builder
+	for _, key := range keys {
+		label := detailLabel(key) + ":"
+		switch v := object[key].(type) {
+		case map[string]interface{}:
+			fmt.Fprintf(&b, "%s\n", label)
+			names := make([]string, 0, len(v))
+			inner := 0
+			for name, item := range v {
+				if !hasNoValue(item) {
+					names = append(names, name)
+					inner = max(inner, utf8.RuneCountInString(name))
+				}
+			}
+			sort.Strings(names)
+			for _, name := range names {
+				fmt.Fprintf(&b, "  %-*s  %s\n", inner+1, name+":", cellText(name, v, false))
+			}
+		case []interface{}:
+			parts := make([]string, len(v))
+			for i, item := range v {
+				if text, ok := item.(string); ok {
+					parts[i] = text
+				} else {
+					data, _ := json.Marshal(item)
+					parts[i] = string(data)
+				}
+			}
+			fmt.Fprintf(&b, "%-*s  %s\n", width+1, label, strings.Join(parts, ", "))
+		default:
+			fmt.Fprintf(&b, "%-*s  %s\n", width+1, label, cellText(key, object, false))
+		}
+	}
+	return b.String()
+}
+
+// hasNoValue is a field a detail view leaves out: null, empty text, an empty list or object.
+func hasNoValue(value interface{}) bool {
+	switch v := value.(type) {
+	case nil:
+		return true
+	case string:
+		return v == ""
+	case []interface{}:
+		return len(v) == 0
+	case map[string]interface{}:
+		return len(v) == 0
+	}
+	return false
+}
+
+func detailRank(key string) int {
+	for i, first := range detailFirst {
+		if key == first {
+			return i
+		}
+	}
+	return len(detailFirst)
+}
+
+// detailLabel is a field name as a label: createdAt is "Created at", regionId "Region ID".
+func detailLabel(key string) string {
+	words := strings.Fields(strings.ToLower(tableHeader(key)))
+	for i, word := range words {
+		switch {
+		case word == "ipv4" || word == "ipv6":
+			words[i] = "IP" + "v" + word[len(word)-1:]
+		case tableAcronyms[word]:
+			words[i] = strings.ToUpper(word)
+		}
+	}
+	if len(words) > 0 && !tableAcronyms[strings.ToLower(words[0])] {
+		words[0] = upperFirst(words[0])
+	}
+	return strings.Join(words, " ")
+}
+
+// idLast moves the "id" column to the end: the name of a resource is what people
+// read, and the ID is what they copy, so it sits at the right edge.
+func idLast(cols []string) []string {
+	ordered := make([]string, 0, len(cols))
+	hasID := false
+	for _, col := range cols {
+		if col == "id" {
+			hasID = true
+			continue
+		}
+		ordered = append(ordered, col)
+	}
+	if hasID {
+		ordered = append(ordered, "id")
+	}
+	return ordered
 }

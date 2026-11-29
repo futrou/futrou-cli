@@ -9,7 +9,6 @@ var legacyNames = map[string][]string{
 	"serverlet": {"serverlets"},
 	"proxy":     {"proxies"},
 	"project":   {"projects"},
-	"workspace": {"workspaces"},
 	"storage":   {"storages"},
 	"statico":   {"staticos"},
 	"network":   {"networks"},

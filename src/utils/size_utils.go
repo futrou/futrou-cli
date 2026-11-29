@@ -56,3 +56,32 @@ func ParseCPU(text string) (float64, error) {
 	}
 	return value, nil
 }
+
+// ParseStorageGB reads a storage size as gigabytes. A number without a unit is
+// GB and may have decimals ("1", "0.5"); with a unit (B, K, M, G or T, optionally
+// followed by B or iB, in any case) it is converted ("1GB", "512M", "1.5 GiB").
+// Units are binary, as for memory. Cloud keeps three decimals, so more are
+// rounded; the result must be at least 0.001.
+func ParseStorageGB(text string) (float64, error) {
+	invalid := fmt.Errorf("%q is not a storage size: use GB (1, 0.5) or a unit (512M, 1GB, 1.5GiB)", text)
+	match := sizePattern.FindStringSubmatch(strings.ToLower(strings.TrimSpace(text)))
+	if match == nil {
+		return 0, invalid
+	}
+	value, err := strconv.ParseFloat(match[1], 64)
+	if err != nil {
+		return 0, invalid
+	}
+	if unit := match[2]; unit != "" {
+		factor, ok := memoryUnits[unit]
+		if !ok {
+			return 0, invalid
+		}
+		value = value * factor / 1024
+	}
+	value = math.Round(value*1000) / 1000
+	if value < 0.001 || math.IsInf(value, 0) {
+		return 0, fmt.Errorf("%q: a storage is at least 0.001 GB", text)
+	}
+	return value, nil
+}

@@ -33,3 +33,22 @@ func TestParseCPU(t *testing.T) {
 		}
 	}
 }
+
+func TestParseStorageGB(t *testing.T) {
+	for text, want := range map[string]float64{
+		"1": 1, "10": 10, "0.5": 0.5, " 2 ": 2,
+		"1GB": 1, "1gb": 1, "1G": 1, "1GiB": 1, "1.5 GB": 1.5,
+		"512M": 0.5, "512MB": 0.5, "1024MiB": 1, "1T": 1024,
+		"1048576K": 1, "0.0015": 0.002, "1MB": 0.001,
+	} {
+		got, err := ParseStorageGB(text)
+		if err != nil || got != want {
+			t.Errorf("ParseStorageGB(%q) = %v, %v; want %v", text, got, err, want)
+		}
+	}
+	for _, text := range []string{"", "abc", "-1", "0", "0GB", "1XB", "1 2", "1e3", "0.0001", "1B"} {
+		if got, err := ParseStorageGB(text); err == nil {
+			t.Errorf("ParseStorageGB(%q) = %v, want an error", text, got)
+		}
+	}
+}

@@ -192,6 +192,14 @@ func BuildPlan(client *services.ApiClient, cfg *config.Config, destroy bool) (*P
 				continue
 			}
 			payload := writablePayload(item)
+			var variables *serverletVariables
+			if spec.resource == "serverlet" {
+				// env and secrets are variables of the serverlet, not fields of it
+				var err error
+				if variables, err = takeVariables(payload, name, remoteConfig); err != nil {
+					return nil, err
+				}
+			}
 			if match == nil && remoteConfig != nil {
 				addScope(payload, remoteConfig)
 			}
@@ -200,6 +208,9 @@ func BuildPlan(client *services.ApiClient, cfg *config.Config, destroy bool) (*P
 			}
 			if match == nil {
 				action := Action{Type: Create, Resource: spec.resource, Name: name, Payload: payload, Path: spec.path}
+				if variables != nil {
+					variables.planCreate(&action)
+				}
 				if spec.resource == "statico" {
 					if err := planStatico(client, cfg, workspace, item, false, &action); err != nil {
 						return nil, err
@@ -219,8 +230,14 @@ func BuildPlan(client *services.ApiClient, cfg *config.Config, destroy bool) (*P
 				}
 				continue
 			}
-			if len(changes) > 0 {
-				plan.Actions = append(plan.Actions, Action{Type: Update, Resource: spec.resource, Name: name, RemoteName: itemName(match, spec.nameKey), ID: stringValue(match["id"]), Changes: changes, Previous: previousFields(changes, match), Path: spec.path})
+			action := Action{Type: Update, Resource: spec.resource, Name: name, RemoteName: itemName(match, spec.nameKey), ID: stringValue(match["id"]), Changes: changes, Previous: previousFields(changes, match), Path: spec.path}
+			if variables != nil {
+				if err := variables.planUpdate(client, &action); err != nil {
+					return nil, err
+				}
+			}
+			if len(changes) > 0 || action.after != nil {
+				plan.Actions = append(plan.Actions, action)
 			}
 			if spec.resource == "dns zone" {
 				zoneID, err := resolveDNSZoneID(client, item)

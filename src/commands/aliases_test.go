@@ -22,25 +22,25 @@ func TestSingularNamesAndHiddenPlurals(t *testing.T) {
 
 func TestShowIsCanonicalWithGetAndInspectAliases(t *testing.T) {
 	ts := newTestServer(t)
-	ts.on("GET", "/v2/serverlets/sl-1", respond(200, map[string]any{"id": "sl-1", "name": "web-detail"}))
-	ts.on("GET", "/v2/networks/net-1", respond(200, map[string]any{"id": "net-1", "name": "net-detail"}))
-	ts.on("GET", "/v2/servers/srv-1", respond(200, map[string]any{"id": "srv-1", "name": "srv-detail"}))
-	ts.on("GET", "/v2/dns/dz-1/records/r-1", respond(200, map[string]any{"id": "r-1", "name": "rec-detail"}))
+	ts.on("GET", "/v2/serverlets/00000000-0000-4000-8000-100000000001", respond(200, map[string]any{"id": "00000000-0000-4000-8000-100000000001", "name": "web-detail"}))
+	ts.on("GET", "/v2/networks/00000000-0000-4000-8000-200000000001", respond(200, map[string]any{"id": "00000000-0000-4000-8000-200000000001", "name": "net-detail"}))
+	ts.on("GET", "/v2/servers/00000000-0000-4000-8000-600000000001", respond(200, map[string]any{"id": "00000000-0000-4000-8000-600000000001", "name": "srv-detail"}))
+	ts.on("GET", "/v2/dns/00000000-0000-4000-8000-300000000099/records/r-1", respond(200, map[string]any{"id": "r-1", "name": "rec-detail"}))
 
 	for _, c := range []struct {
 		args []string
 		want string
 	}{
-		{[]string{"serverlet", "show", "sl-1"}, "web-detail"},
-		{[]string{"serverlet", "inspect", "sl-1"}, "web-detail"},
-		{[]string{"serverlet", "get", "sl-1"}, "web-detail"},
-		{[]string{"serverlets", "inspect", "sl-1"}, "web-detail"},
-		{[]string{"network", "show", "net-1"}, "net-detail"},
-		{[]string{"network", "inspect", "net-1"}, "net-detail"},
-		{[]string{"server", "show", "srv-1"}, "srv-detail"},
-		{[]string{"server", "inspect", "srv-1"}, "srv-detail"},
-		{[]string{"dns", "record", "show", "dz-1", "r-1"}, "rec-detail"},
-		{[]string{"dns", "record", "inspect", "dz-1", "r-1"}, "rec-detail"},
+		{[]string{"serverlet", "show", "00000000-0000-4000-8000-100000000001"}, "web-detail"},
+		{[]string{"serverlet", "inspect", "00000000-0000-4000-8000-100000000001"}, "web-detail"},
+		{[]string{"serverlet", "get", "00000000-0000-4000-8000-100000000001"}, "web-detail"},
+		{[]string{"serverlets", "inspect", "00000000-0000-4000-8000-100000000001"}, "web-detail"},
+		{[]string{"network", "show", "00000000-0000-4000-8000-200000000001"}, "net-detail"},
+		{[]string{"network", "inspect", "00000000-0000-4000-8000-200000000001"}, "net-detail"},
+		{[]string{"server", "show", "00000000-0000-4000-8000-600000000001"}, "srv-detail"},
+		{[]string{"server", "inspect", "00000000-0000-4000-8000-600000000001"}, "srv-detail"},
+		{[]string{"dns", "record", "show", "00000000-0000-4000-8000-300000000099", "r-1"}, "rec-detail"},
+		{[]string{"dns", "record", "inspect", "00000000-0000-4000-8000-300000000099", "r-1"}, "rec-detail"},
 	} {
 		out, err := runArgs(t, ts, c.args...)
 		if err != nil {

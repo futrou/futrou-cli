@@ -625,7 +625,7 @@ type fakeAPI struct {
 	*httptest.Server
 }
 
-var fakeCollections = []string{"/v2/networks", "/v2/serverlets", "/v2/dns", "/v2/proxies", "/v2/storages", "/v2/crons", "/v2/staticos", "/v2/regions", "/v2/workspaces", "/v2/projects"}
+var fakeCollections = []string{"/v2/networks", "/v2/serverlets", "/v2/dns", "/v2/proxies", "/v2/storages", "/v2/crons", "/v2/staticos", "/v2/regions", "/v2/workspaces", "/v2/projects", "/v2/variables"}
 
 func newFakeAPI(t *testing.T) *fakeAPI {
 	f := &fakeAPI{t: t, collections: map[string][]map[string]interface{}{}, records: map[string][]map[string]interface{}{}, failOn: map[string]int{}}
@@ -718,6 +718,11 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 			}
+			if want := r.URL.Query().Get("serverletId"); want != "" {
+				if got, ok := item["serverletId"].(string); ok && got != want {
+					continue
+				}
+			}
 			if want := r.URL.Query().Get("workspaceId"); want != "" {
 				if got, ok := item["workspaceId"].(string); ok && got != want {
 					continue
@@ -731,6 +736,7 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		json.NewDecoder(r.Body).Decode(&body)
 		f.nextID++
 		body["id"] = fmt.Sprintf("id-%d", f.nextID)
+		maskVariable(base, body)
 		f.collections[base] = append(f.collections[base], body)
 		f.reply(w, 201, body)
 	case len(parts) == 3 && r.Method == "GET":
@@ -749,6 +755,7 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 				for k, v := range body {
 					item[k] = v
 				}
+				maskVariable(base, item)
 				f.reply(w, 200, item)
 				return
 			}
@@ -958,7 +965,8 @@ func TestBuildPlanUpdatesChangedResourceAndKeepsUnchangedOnes(t *testing.T) {
 
 func TestBuildPlanDeletesRemoteResourcesRemovedFromTheConfig(t *testing.T) {
 	f := projectFake(t)
-	f.seed("/v2/serverlets", map[string]interface{}{"id": "sl-keep", "name": "web", "image": "nginx:1", "regionId": "reg-eu", "cpu": 0.5, "env": map[string]interface{}{"A": "1"}})
+	f.seed("/v2/serverlets", map[string]interface{}{"id": "sl-keep", "name": "web", "image": "nginx:1", "regionId": "reg-eu", "cpu": 0.5})
+	f.seed("/v2/variables", map[string]interface{}{"id": "var-a", "key": "A", "maskedValue": "1", "serverletId": "sl-keep", "projectId": "proj-1"})
 	f.seed("/v2/serverlets", map[string]interface{}{"id": "sl-old", "name": "old", "image": "x"})
 	f.seed("/v2/networks", map[string]interface{}{"id": "net-old", "name": "legacy"})
 	cfg := &config.Config{Workspace: "acme", Project: "demo", Region: "europe",
@@ -1674,5 +1682,20 @@ func TestSizingIsNotSentWhenUnset(t *testing.T) {
 	again, err := BuildPlan(f.client(), cfg, false)
 	if err != nil || len(again.Actions) != 0 {
 		t.Fatalf("a second plan must be empty: %v %v", err, again.Actions)
+	}
+}
+
+// maskVariable does what Cloud does with a variable: the value is kept only as
+// what is shown, a mask for a secret.
+func maskVariable(base string, item map[string]interface{}) {
+	if base != "/v2/variables" {
+		return
+	}
+	if value, ok := item["value"].(string); ok {
+		delete(item, "value")
+		if secret, _ := item["isSecret"].(bool); secret {
+			value = MaskSecret(value)
+		}
+		item["maskedValue"] = value
 	}
 }

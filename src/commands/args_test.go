@@ -105,7 +105,7 @@ func TestLogFlagsAfterTheValueReachTheAPI(t *testing.T) {
 func TestFlagWithoutItsValueAfterTheValueIsAnError(t *testing.T) {
 	ts := newTestServer(t) // any request fails the test
 	_, err := runArgs(t, ts, "serverlet", "update", argsTestID, "--cpu")
-	if err == nil || !strings.Contains(err.Error(), "flag needs an argument") {
+	if err == nil || !strings.Contains(err.Error(), "--cpu needs a value") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -113,7 +113,7 @@ func TestFlagWithoutItsValueAfterTheValueIsAnError(t *testing.T) {
 func TestUnknownFlagAfterTheValueIsAnError(t *testing.T) {
 	ts := newTestServer(t) // any request fails the test
 	_, err := runArgs(t, ts, "serverlet", "rm", argsTestID, "--bogus")
-	if err == nil || !strings.Contains(err.Error(), "flag provided but not defined") {
+	if err == nil || !strings.Contains(err.Error(), "unknown option --bogus") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -122,7 +122,7 @@ func TestUnknownFlagAfterTheValueIsAnError(t *testing.T) {
 // reference must show the flags of exec in front of it.
 func TestReferenceShowsExecFlagsBeforeTheCommand(t *testing.T) {
 	reference := ReferenceMarkdown()
-	want := "futrou serverlet exec [--instance <string>] <id> -- <command>"
+	want := "futrou serverlet exec [--instance <string>] [--workspace|-w <string>] [--project|-p <string>] <name|id> -- <command>"
 	if !strings.Contains(reference, want) {
 		t.Errorf("reference lacks %q", want)
 	}

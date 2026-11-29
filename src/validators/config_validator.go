@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"futrou-cli/src/utils"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -229,6 +230,32 @@ func stringMap(value interface{}) error {
 	return nil
 }
 
+var variableKey = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+
+// variableMap accepts an object of string values whose names Cloud accepts as a
+// variable: letters, digits, "_" and "-", at most 255 characters, a value of at
+// most 1024. Names are upper-cased by Cloud, so two that differ only in case clash.
+func variableMap(value interface{}) error {
+	if err := stringMap(value); err != nil {
+		return err
+	}
+	seen := map[string]string{}
+	for key, item := range value.(map[string]interface{}) {
+		if !variableKey.MatchString(key) || len(key) > 255 {
+			return fmt.Errorf("%q is not a valid variable name (letters, digits, _ and -)", key)
+		}
+		if len(item.(string)) > 1024 {
+			return fmt.Errorf("%s is longer than 1024 characters", key)
+		}
+		upper := strings.ToUpper(key)
+		if other, clash := seen[upper]; clash {
+			return fmt.Errorf("%s and %s are the same variable (names are upper-cased)", other, key)
+		}
+		seen[upper] = key
+	}
+	return nil
+}
+
 // numberMap accepts an object whose values are all numbers.
 func numberMap(value interface{}) error {
 	object, ok := value.(map[string]interface{})
@@ -377,7 +404,8 @@ func initServerletValidator() *Validator {
 	v.Field("projectId").Optional().String().MinLength(1).MaxLength(255)
 	v.Field("regionId").Optional().String().MinLength(1).MaxLength(255)
 	v.Field("arch").Optional()
-	v.Field("env").Description("Environment variables, name to value.").Optional().Custom(stringMap)
+	v.Field("env").Description("Environment variables, name to value. Stored as variables of the serverlet: the ones listed here are exact, others of the serverlet are deleted.").Optional().Custom(variableMap)
+	v.Field("secrets").Description("Secret environment variables, name to value. Like env, but Cloud never returns the value (only a mask), so a secret is compared by that mask.").Optional().Custom(variableMap)
 	v.Field("mounts").Description("Storage mounts, keyed by mount path to storage ID.").Optional().Custom(stringMap)
 	v.Field("ports").Description("Ports the serverlet listens on.").Optional().Array(initPortValidator())
 	v.Field("networks").Description("Networks (names or IDs) the serverlet is attached to.").Optional().Array().Custom(stringList)
@@ -391,7 +419,7 @@ func initServerletValidator() *Validator {
 	v.Field("healthcheckRetries").Description("Failed healthchecks before the instance is unhealthy.").Optional().Integer().Min(0)
 	v.Field("startTimeout").Description("Seconds to wait for an instance to start.").Optional().Number().Min(0)
 	v.Field("stopTimeout").Description("Seconds to wait for an instance to stop.").Optional().Number().Min(0)
-	v.Field("strategy").Description("Rollout strategy settings.").Optional().Custom(isObject)
+	v.Field("strategy").Description("How a new version replaces the running one: rolling (default) or replace (stop all old instances, then start the new ones).").Optional().String().Enum("rolling", "replace")
 	v.Field("scaling").Description("Scaling settings, name to number.").Optional().Custom(numberMap)
 	v.Field("entrypoint").Description("Command or path that replaces the image's default start command, as one command line. An array of strings is accepted and joined with spaces, quoting items that need it.").Optional().Custom(commandString)
 	v.Field("cwd").Description("Working directory for the entrypoint.").Optional().String()

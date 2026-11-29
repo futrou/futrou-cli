@@ -57,7 +57,21 @@ type ApiClient struct {
 	apiUrl        string
 	apiToken      string
 	afterMutation func() error
+	busy          func() (done func())
 	ctx           context.Context
+}
+
+// SetBusyHook installs a function called when a JSON request starts; it returns
+// the function to call when that request is finished. A command uses it to show
+// that it is waiting for the API.
+func (ac *ApiClient) SetBusyHook(hook func() (done func())) { ac.busy = hook }
+
+// working marks the start of a request and returns the function that marks its end.
+func (ac *ApiClient) working() func() {
+	if ac.busy == nil {
+		return func() {}
+	}
+	return ac.busy()
 }
 
 // SetAfterMutation installs a callback run after a successful write request.
@@ -127,6 +141,7 @@ func NewApiClientWithToken(apiUrl, apiToken string) *ApiClient {
 // Request makes a JSON request and returns (body, statusCode, error).
 // On HTTP 4xx/5xx it returns an *api.APIError.
 func (ac *ApiClient) Request(method, path string, body interface{}) (interface{}, int, error) {
+	defer ac.working()()
 	resp, err := ac.do(ac.context(), method, path, body)
 	if err != nil {
 		return nil, 0, err
@@ -172,6 +187,7 @@ func (ac *ApiClient) Request(method, path string, body interface{}) (interface{}
 
 // RequestInto makes a JSON request and unmarshals the response body into v.
 func (ac *ApiClient) RequestInto(method, path string, body interface{}, v interface{}) (int, error) {
+	defer ac.working()()
 	resp, err := ac.do(ac.context(), method, path, body)
 	if err != nil {
 		return 0, err

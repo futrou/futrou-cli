@@ -47,15 +47,21 @@ var staticoCommand = &cli.Command{
 	Subcommands: []*cli.Command{
 		{
 			Name:  "ls",
-			Usage: "List statico websites (defaults to all you can see; --workspace/--project or futrou.json narrow it)",
+			Usage: "List statico websites (--project: only one project)",
 			Flags: []cli.Flag{workspaceFlag, projectFlag},
 			Action: func(c *cli.Context) error {
-				client, scope, err := staticoSession(c)
+				query, err := listQuery(c)
 				if err != nil {
 					return err
 				}
+				client, err := requireAuth(c)
+				if err != nil {
+					return err
+				}
+				spin := startProgress(c, "Listing statico websites...")
+				defer spin.done()
 				var staticos []map[string]interface{}
-				if status, err := client.RequestInto("GET", "/v2/staticos"+scopeQuery(scope), nil, &staticos); err != nil {
+				if status, err := client.RequestInto("GET", "/v2/staticos"+query, nil, &staticos); err != nil {
 					return err
 				} else if status >= 400 {
 					return fmt.Errorf("request failed with status %d", status)
@@ -63,7 +69,9 @@ var staticoCommand = &cli.Command{
 				if isJSON(c) {
 					return printJSON(staticos)
 				}
-				printTable(staticos, []string{"id", "name", "projectId", "regionId", "public", "createdAt"})
+				withProjectNames(client, query, staticos)
+				spin.done()
+				printTable(staticos, []string{"id", "name", "project", "public", "createdAt"})
 				return nil
 			},
 		},
@@ -83,10 +91,19 @@ var staticoCommand = &cli.Command{
 				} else if status >= 400 {
 					return fmt.Errorf("request failed with status %d", status)
 				}
-				if versions, err := statico.ListStaticoVersions(client, *st); err == nil {
-					detail["versions"] = versions
+				versions, versionsErr := statico.ListStaticoVersions(client, *st)
+				if isJSON(c) {
+					if versionsErr == nil {
+						detail["versions"] = versions
+					}
+					return printJSON(detail)
 				}
-				return printJSON(detail)
+				printDetails(detail)
+				if versionsErr == nil && len(versions) > 0 {
+					fmt.Println("\nVersions:")
+					printTable(versions, []string{"name", "number", "status", "files", "size", "error"})
+				}
+				return nil
 			},
 		},
 		{

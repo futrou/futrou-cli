@@ -533,7 +533,7 @@ func TestExamplesUseEveryServerletOption(t *testing.T) {
 	}
 	for _, key := range []string{"name", "image", "cpu", "ram", "regionId", "env", "mounts", "ports", "networks", "entrypoint", "cwd",
 		"user", "needs", "healthcheck", "healthcheckInterval", "healthcheckTimeout", "healthcheckRetries", "startTimeout", "stopTimeout",
-		"minInstances", "maxInstances", "scaling", "strategy"} {
+		"minInstances", "maxInstances", "scaling", "strategy", "secrets"} {
 		if _, ok := serverlet[key]; !ok {
 			t.Errorf("examples/futrou.json should set serverlet option %q", key)
 		}
@@ -868,7 +868,7 @@ func TestConfigSaveYAMLKeepsAllServerletRuntimeOptions(t *testing.T) {
 		t.Fatalf("saving the full example as YAML changed it:\n got %v\nwant %v", got, want)
 	}
 	web := reloaded.Serverlets[1]
-	if web.Entrypoint != "node server.js" || web.MinInstances != 1 || web.HealthcheckRetries != 3 || web.Strategy["type"] != "rolling" || web.Needs[0] != "db:healthy" {
+	if web.Entrypoint != "node server.js" || web.MinInstances != 1 || web.HealthcheckRetries != 3 || web.Strategy != "rolling" || web.Needs[0] != "db:healthy" {
 		t.Fatalf("serverlet options were lost: %#v", web)
 	}
 }
@@ -1849,5 +1849,26 @@ func TestCpuAndMemoryUnmarshalErrors(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(`null`), &memory); err != nil || memory != 0 {
 		t.Errorf("null leaves the default: %v %v", err, memory)
+	}
+}
+
+func TestServerletStrategyIsAStringFromAndToTheAPI(t *testing.T) {
+	var serverlet ServerletConfig
+	if err := json.Unmarshal([]byte(`{"name":"web","strategy":"replace"}`), &serverlet); err != nil {
+		t.Fatal(err)
+	}
+	if serverlet.Strategy != "replace" {
+		t.Fatalf("strategy = %q", serverlet.Strategy)
+	}
+	data, err := json.Marshal(serverlet)
+	if err != nil || !strings.Contains(string(data), `"strategy":"replace"`) {
+		t.Fatalf("encoded = %s, %v", data, err)
+	}
+	var unset ServerletConfig
+	if err := json.Unmarshal([]byte(`{"name":"web","strategy":null}`), &unset); err != nil {
+		t.Fatal(err)
+	}
+	if data, err = json.Marshal(unset); err != nil || strings.Contains(string(data), "strategy") {
+		t.Fatalf("an unset strategy must not be sent: %s, %v", data, err)
 	}
 }

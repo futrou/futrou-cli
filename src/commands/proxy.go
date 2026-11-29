@@ -12,10 +12,10 @@ var proxyCommand = &cli.Command{
 	Subcommands: []*cli.Command{
 		{
 			Name:  "ls",
-			Usage: "List proxies in a project (defaults to futrou.json|yaml, then the login workspace's \"default\" project)",
+			Usage: "List proxies (--project: only one project)",
 			Flags: []cli.Flag{workspaceFlag, projectFlag},
 			Action: func(c *cli.Context) error {
-				query, err := projectQuery(c)
+				query, err := listQuery(c)
 				if err != nil {
 					return err
 				}
@@ -23,6 +23,8 @@ var proxyCommand = &cli.Command{
 				if err != nil {
 					return err
 				}
+				spin := startProgress(c, "Listing proxies...")
+				defer spin.done()
 				var result interface{}
 				_, err = client.RequestInto("GET", "/v2/proxies"+query, nil, &result)
 				if err != nil {
@@ -31,64 +33,48 @@ var proxyCommand = &cli.Command{
 				if isJSON(c) {
 					return printJSON(result)
 				}
-				printTable(result, []string{"id", "domain", "type", "target", "port", "status", "createdAt"})
+				if rows, ok := result.([]interface{}); ok {
+					for _, row := range rows {
+						if proxy, ok := row.(map[string]interface{}); ok {
+							tidyProxy(proxy)
+						}
+					}
+				}
+				withProjectNames(client, query, result)
+				spin.done()
+				printTable(result, []string{"id", "domain", "project", "type", "target", "proxyPort", "createdAt"})
 				return nil
 			},
 		},
 		{
 			Name:      "show",
-			Usage:     "Show a proxy by ID",
+			Usage:     "Show a proxy by name or ID",
 			ArgsUsage: "<id>",
 			Action:    showAction("proxy", "/v2/proxies"),
 		},
 		{
 			Name:  "create",
-			Usage: "Create a new proxy (defaults to futrou.json|yaml, then the login workspace's \"default\" project)",
+			Usage: "Create proxies in the default project, or in --project",
 			Flags: []cli.Flag{
 				workspaceFlag,
 				projectFlag,
-				&cli.StringFlag{Name: "domain", Required: true, Usage: "Domain name"},
+				&cli.StringFlag{Name: "domain", Usage: "Domain name (or give one or more as arguments)"},
 				&cli.StringFlag{Name: "target", Required: true, Usage: "Target host"},
 				&cli.IntFlag{Name: "port", Value: 80, Usage: "Target port"},
 				&cli.StringFlag{Name: "type", Value: "http", Usage: "Proxy type (http, tcp, udp)"},
 				&cli.StringFlag{Name: "strategy", Usage: "Load balancing strategy"},
 				&cli.BoolFlag{Name: "https", Usage: "Enforce HTTPS"},
 			},
-			Action: func(c *cli.Context) error {
-				workspaceID, projectID, err := resolveScope(c)
-				if err != nil {
-					return err
-				}
-				client, err := requireAuth(c)
-				if err != nil {
-					return err
-				}
-				body := map[string]interface{}{
-					"domain":      c.String("domain"),
-					"target":      c.String("target"),
-					"port":        c.Int("port"),
-					"type":        c.String("type"),
-					"workspaceId": workspaceID,
-					"projectId":   projectID,
-				}
+			Action: createAction(specFor("proxy", "/v2/proxies"), "domain", "domain", func(c *cli.Context) (map[string]interface{}, error) {
+				body := map[string]interface{}{"target": c.String("target"), "port": c.Int("port"), "type": c.String("type")}
 				if c.Bool("https") {
 					body["enforceHttps"] = true
 				}
 				if s := c.String("strategy"); s != "" {
 					body["strategy"] = s
 				}
-				var result interface{}
-				_, err = client.RequestInto("POST", "/v2/proxies", body, &result)
-				if err != nil {
-					return err
-				}
-				if isJSON(c) {
-					return printJSON(result)
-				}
-				fmt.Println("✓ Proxy created")
-				printJSON(result)
-				return nil
-			},
+				return body, nil
+			}),
 		},
 		{
 			Name:      "update",
@@ -101,45 +87,21 @@ var proxyCommand = &cli.Command{
 				&cli.StringFlag{Name: "type", Usage: "Proxy type"},
 				&cli.BoolFlag{Name: "https", Usage: "Enforce HTTPS"},
 			},
-			Action: func(c *cli.Context) error {
-				id := c.Args().First()
-				if id == "" {
-					return fmt.Errorf("proxy ID required")
-				}
-				client, err := requireAuth(c)
-				if err != nil {
-					return err
-				}
+			Action: updateAction(specFor("proxy", "/v2/proxies"), []string{"domain"}, func(c *cli.Context) (map[string]interface{}, error) {
 				body := map[string]interface{}{}
-				if v := c.String("domain"); v != "" {
-					body["domain"] = v
-				}
-				if v := c.String("target"); v != "" {
-					body["target"] = v
+				for _, key := range []string{"domain", "target", "type"} {
+					if v := c.String(key); v != "" {
+						body[key] = v
+					}
 				}
 				if c.IsSet("port") {
 					body["port"] = c.Int("port")
 				}
-				if v := c.String("type"); v != "" {
-					body["type"] = v
-				}
 				if c.IsSet("https") {
 					body["enforceHttps"] = c.Bool("https")
 				}
-				if len(body) == 0 {
-					return fmt.Errorf("no fields to update")
-				}
-				var result interface{}
-				_, err = client.RequestInto("PATCH", "/v2/proxies/"+id, body, &result)
-				if err != nil {
-					return err
-				}
-				if isJSON(c) {
-					return printJSON(result)
-				}
-				fmt.Println("✓ Proxy updated")
-				return nil
-			},
+				return body, nil
+			}),
 		},
 		{
 			Name:      "rm",
@@ -175,22 +137,7 @@ var proxyCommand = &cli.Command{
 			Name:      "metrics",
 			Usage:     "Get metrics for a proxy",
 			ArgsUsage: "<id>",
-			Action: func(c *cli.Context) error {
-				id := c.Args().First()
-				if id == "" {
-					return fmt.Errorf("proxy ID required")
-				}
-				client, err := requireAuth(c)
-				if err != nil {
-					return err
-				}
-				var result interface{}
-				_, err = client.RequestInto("GET", "/v2/proxies/"+id+"/metrics", nil, &result)
-				if err != nil {
-					return err
-				}
-				return printJSON(result)
-			},
+			Action:    metricsAction("proxy", "/v2/proxies"),
 		},
 		{
 			Name:      "logs",
@@ -209,4 +156,19 @@ var proxyCommand = &cli.Command{
 			},
 		},
 	},
+}
+
+// tidyProxy prepares a proxy for the text output only (JSON is untouched): the
+// status is left out, an http proxy has no port to show (it listens on the usual
+// web ports), and the port of a tcp or udp proxy is shown as its proxy port.
+func tidyProxy(proxy map[string]interface{}) {
+	delete(proxy, "status")
+	if kind, _ := proxy["type"].(string); kind == "" || kind == "http" {
+		delete(proxy, "port")
+		return
+	}
+	if port, ok := proxy["port"]; ok {
+		proxy["proxyPort"] = port
+		delete(proxy, "port")
+	}
 }

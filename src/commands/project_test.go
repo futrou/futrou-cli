@@ -11,7 +11,7 @@ func TestProjectsList(t *testing.T) {
 
 	out, err := runArgs(t, ts, "projects", "list", "--workspace", "11111111-1111-1111-1111-111111111111")
 	assertNoError(t, err)
-	assertContains(t, out, "proj-abc")
+	assertContains(t, out, "00000000-0000-4000-8000-900000000001")
 	assertContains(t, out, "my-project")
 }
 
@@ -23,11 +23,11 @@ func TestProjectsList_requiresAuth(t *testing.T) {
 
 func TestProjectsGet(t *testing.T) {
 	ts := newTestServer(t)
-	ts.on("GET", "/v2/projects/proj-abc", respond(200, fixtureProject()))
+	ts.on("GET", "/v2/projects/00000000-0000-4000-8000-900000000001", respond(200, fixtureProject()))
 
-	out, err := runArgs(t, ts, "projects", "get", "proj-abc")
+	out, err := runArgs(t, ts, "projects", "get", "00000000-0000-4000-8000-900000000001")
 	assertNoError(t, err)
-	assertContains(t, out, "proj-abc")
+	assertContains(t, out, "00000000-0000-4000-8000-900000000001")
 	assertContains(t, out, "My Project")
 }
 
@@ -39,9 +39,9 @@ func TestProjectsGet_missingID(t *testing.T) {
 
 func TestProjectsGet_apiError(t *testing.T) {
 	ts := newTestServer(t)
-	ts.on("GET", "/v2/projects/bad-id", respond(404, fixtureAPIError("not found")))
+	ts.on("GET", "/v2/projects/00000000-0000-4000-8000-800000000001", respond(404, fixtureAPIError("not found")))
 
-	_, err := runArgs(t, ts, "projects", "get", "bad-id")
+	_, err := runArgs(t, ts, "projects", "get", "00000000-0000-4000-8000-800000000001")
 	assertError(t, err)
 }
 
@@ -116,12 +116,12 @@ func TestProjectsCreate_requiresAuth(t *testing.T) {
 func TestProjectsUpdate(t *testing.T) {
 	ts := newTestServer(t)
 	var received map[string]interface{}
-	ts.on("PATCH", "/v2/projects/proj-abc", func(w http.ResponseWriter, r *http.Request) {
+	ts.on("PATCH", "/v2/projects/00000000-0000-4000-8000-900000000001", func(w http.ResponseWriter, r *http.Request) {
 		decodeBody(r, &received)
 		respond(200, fixtureProject())(w, r)
 	})
 
-	out, err := runArgs(t, ts, "projects", "update", "--name", "new-name", "proj-abc")
+	out, err := runArgs(t, ts, "projects", "update", "--name", "new-name", "00000000-0000-4000-8000-900000000001")
 	assertNoError(t, err)
 	assertContains(t, out, "updated")
 	if received["name"] != "new-name" {
@@ -137,19 +137,19 @@ func TestProjectsUpdate_missingID(t *testing.T) {
 
 func TestProjectsUpdate_noFields(t *testing.T) {
 	ts := newTestServer(t)
-	_, err := runArgs(t, ts, "projects", "update", "proj-abc")
+	_, err := runArgs(t, ts, "projects", "update", "00000000-0000-4000-8000-900000000001")
 	assertError(t, err)
 }
 
 func TestProjectsUpdate_displayName(t *testing.T) {
 	ts := newTestServer(t)
 	var received map[string]interface{}
-	ts.on("PATCH", "/v2/projects/proj-abc", func(w http.ResponseWriter, r *http.Request) {
+	ts.on("PATCH", "/v2/projects/00000000-0000-4000-8000-900000000001", func(w http.ResponseWriter, r *http.Request) {
 		decodeBody(r, &received)
 		respond(200, fixtureProject())(w, r)
 	})
 
-	_, err := runArgs(t, ts, "projects", "update", "--display-name", "Renamed", "proj-abc")
+	_, err := runArgs(t, ts, "projects", "update", "--display-name", "Renamed", "00000000-0000-4000-8000-900000000001")
 	assertNoError(t, err)
 	if received["displayName"] != "Renamed" {
 		t.Errorf("expected displayName=Renamed, got %v", received["displayName"])
@@ -159,12 +159,12 @@ func TestProjectsUpdate_displayName(t *testing.T) {
 func TestProjectsDelete(t *testing.T) {
 	ts := newTestServer(t)
 	called := false
-	ts.on("DELETE", "/v2/projects/proj-abc", func(w http.ResponseWriter, r *http.Request) {
+	ts.on("DELETE", "/v2/projects/00000000-0000-4000-8000-900000000001", func(w http.ResponseWriter, r *http.Request) {
 		called = true
 		respondEmpty(w, r)
 	})
 
-	out, err := runArgs(t, ts, "projects", "delete", "proj-abc")
+	out, err := runArgs(t, ts, "projects", "delete", "00000000-0000-4000-8000-900000000001")
 	assertNoError(t, err)
 	assertContains(t, out, "deleted")
 	if !called {
@@ -180,8 +180,8 @@ func TestProjectsDelete_missingID(t *testing.T) {
 
 func TestProjectsDelete_apiError(t *testing.T) {
 	ts := newTestServer(t)
-	ts.on("DELETE", "/v2/projects/bad-id", respond(404, fixtureAPIError("not found")))
+	ts.on("DELETE", "/v2/projects/00000000-0000-4000-8000-800000000001", respond(404, fixtureAPIError("not found")))
 
-	_, err := runArgs(t, ts, "projects", "delete", "bad-id")
+	_, err := runArgs(t, ts, "projects", "delete", "00000000-0000-4000-8000-800000000001")
 	assertError(t, err)
 }

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"futrou-cli/src/constants"
+	"futrou-cli/src/deployer"
 	"futrou-cli/src/logger"
 	"futrou-cli/src/utils"
 
@@ -61,6 +62,18 @@ func newTestServer(t *testing.T) *testServer {
 			writeJSON(w, map[string]string{"message": "not found"})
 			return
 		}
+		if r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v2/storages/") && strings.HasSuffix(r.URL.Path, "/metrics") {
+			// the storage list reads the usage of each storage; a test that does not care gets none
+			w.WriteHeader(http.StatusNotFound)
+			writeJSON(w, map[string]string{"message": "not found"})
+			return
+		}
+		if r.Method == "GET" && r.URL.Path == "/v2/projects" {
+			// the lists look up the names of projects; a test that does not care gets none
+			w.Header().Set("Content-Type", "application/json")
+			writeJSON(w, []any{})
+			return
+		}
 		t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 		w.WriteHeader(http.StatusNotFound)
 		writeJSON(w, map[string]string{"message": "not found"})
@@ -100,7 +113,7 @@ type cloud struct {
 	nextID   int
 }
 
-var cloudCollections = []string{"/v2/workspaces", "/v2/projects", "/v2/regions", "/v2/networks", "/v2/serverlets", "/v2/dns", "/v2/proxies", "/v2/storages", "/v2/crons", "/v2/staticos"}
+var cloudCollections = []string{"/v2/workspaces", "/v2/projects", "/v2/regions", "/v2/networks", "/v2/serverlets", "/v2/dns", "/v2/proxies", "/v2/storages", "/v2/crons", "/v2/staticos", "/v2/variables"}
 
 // newCloudServer returns a test server backed by a cloud that already holds
 // the workspace "acme", its project "demo" and the region "europe".
@@ -200,6 +213,17 @@ func (c *cloud) handle(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method == "POST" || r.Method == "PATCH" {
 		decodeBody(r, &body)
 	}
+	if base == "/v2/workspaces" && len(parts) == 4 && parts[3] == "projects" && r.Method == "GET" {
+		list := []map[string]any{}
+		for _, item := range c.items["/v2/projects"] {
+			if name := r.URL.Query().Get("name"); name != "" && item["name"] != name {
+				continue
+			}
+			list = append(list, item)
+		}
+		reply(200, list)
+		return true
+	}
 	switch {
 	case len(parts) == 2 && r.Method == "GET":
 		list := []map[string]any{}
@@ -214,12 +238,23 @@ func (c *cloud) handle(w http.ResponseWriter, r *http.Request) bool {
 					continue
 				}
 			}
+			if want := r.URL.Query().Get("name"); want != "" && base != "/v2/projects" {
+				if got, ok := item["name"].(string); ok && got != want {
+					continue
+				}
+			}
+			if want := r.URL.Query().Get("serverletId"); want != "" {
+				if got, ok := item["serverletId"].(string); ok && got != want {
+					continue
+				}
+			}
 			list = append(list, item)
 		}
 		reply(200, list)
 	case len(parts) == 2 && r.Method == "POST":
 		c.nextID++
 		body["id"] = fmt.Sprintf("id-%d", c.nextID)
+		maskVariable(base, body)
 		c.items[base] = append(c.items[base], body)
 		reply(201, body)
 	case len(parts) == 3 && r.Method == "GET":
@@ -233,6 +268,7 @@ func (c *cloud) handle(w http.ResponseWriter, r *http.Request) bool {
 			for key, value := range body {
 				item[key] = value
 			}
+			maskVariable(base, item)
 			reply(200, item)
 		} else {
 			reply(404, map[string]string{"message": "not found"})
@@ -359,7 +395,7 @@ func captureRun(args []string) (string, error) {
 
 func fixtureServerlet() map[string]any {
 	return map[string]any{
-		"id":        "sl-123",
+		"id":        "00000000-0000-4000-8000-100000000123",
 		"name":      "my-app",
 		"image":     "nginx:latest",
 		"status":    "ready",
@@ -371,7 +407,7 @@ func fixtureServerlet() map[string]any {
 
 func fixtureProxy() map[string]any {
 	return map[string]any{
-		"id":        "px-456",
+		"id":        "00000000-0000-4000-8000-400000000456",
 		"domain":    "example.com",
 		"type":      "http",
 		"target":    "localhost",
@@ -383,7 +419,7 @@ func fixtureProxy() map[string]any {
 
 func fixtureDNSZone() map[string]any {
 	return map[string]any{
-		"id":        "dns-789",
+		"id":        "00000000-0000-4000-8000-300000000789",
 		"domain":    "example.com",
 		"name":      "example.com",
 		"createdAt": "2026-01-01T00:00:00Z",
@@ -393,7 +429,7 @@ func fixtureDNSZone() map[string]any {
 func fixtureDNSRecord() map[string]any {
 	return map[string]any{
 		"id":        "rec-001",
-		"dnsId":     "dns-789",
+		"dnsId":     "00000000-0000-4000-8000-300000000789",
 		"name":      "www",
 		"type":      "A",
 		"value":     "1.2.3.4",
@@ -405,7 +441,7 @@ func fixtureDNSRecord() map[string]any {
 
 func fixtureProject() map[string]any {
 	return map[string]any{
-		"id":          "proj-abc",
+		"id":          "00000000-0000-4000-8000-900000000001",
 		"name":        "my-project",
 		"displayName": "My Project",
 		"workspaceId": "ws-xyz",
@@ -424,7 +460,7 @@ func fixtureWorkspace() map[string]any {
 
 func fixtureStorage() map[string]any {
 	return map[string]any{
-		"id":        "storage-def",
+		"id":        "00000000-0000-4000-8000-700000000001",
 		"name":      "my-storage",
 		"size":      10,
 		"createdAt": "2026-01-01T00:00:00Z",
@@ -464,7 +500,7 @@ func TestGlobalFlags_apiUrl(t *testing.T) {
 
 	out, err := runArgs(t, ts, "serverlets", "list", "--workspace", "11111111-1111-1111-1111-111111111111", "--project", "22222222-2222-2222-2222-222222222222")
 	assertNoError(t, err)
-	assertContains(t, out, "sl-123")
+	assertContains(t, out, "00000000-0000-4000-8000-100000000123")
 }
 
 func TestGlobalFlags_apiToken_env(t *testing.T) {
@@ -478,7 +514,7 @@ func TestGlobalFlags_apiToken_env(t *testing.T) {
 	args := []string{"futrou", "--api-url", ts.URL, "serverlets", "list", "--workspace", "11111111-1111-1111-1111-111111111111", "--project", "22222222-2222-2222-2222-222222222222"}
 	out, err := captureRun(args)
 	assertNoError(t, err)
-	assertContains(t, out, "sl-123")
+	assertContains(t, out, "00000000-0000-4000-8000-100000000123")
 }
 
 func TestGlobalFlags_logLevel(t *testing.T) {
@@ -487,16 +523,16 @@ func TestGlobalFlags_logLevel(t *testing.T) {
 
 	out, err := runArgs(t, ts, "--log-level", "debug", "serverlets", "list", "--workspace", "11111111-1111-1111-1111-111111111111", "--project", "22222222-2222-2222-2222-222222222222")
 	assertNoError(t, err)
-	assertContains(t, out, "sl-123")
+	assertContains(t, out, "00000000-0000-4000-8000-100000000123")
 }
 
 func TestGlobalFlags_logFormat_json(t *testing.T) {
 	ts := newTestServer(t)
-	ts.on("GET", "/v2/serverlets/sl-123", respond(200, fixtureServerlet()))
+	ts.on("GET", "/v2/serverlets/00000000-0000-4000-8000-100000000123", respond(200, fixtureServerlet()))
 
-	out, err := runArgs(t, ts, "--log-format", "json", "serverlets", "get", "sl-123")
+	out, err := runArgs(t, ts, "--log-format", "json", "serverlets", "get", "00000000-0000-4000-8000-100000000123")
 	assertNoError(t, err)
-	assertContains(t, out, "sl-123")
+	assertContains(t, out, "00000000-0000-4000-8000-100000000123")
 }
 
 func TestGlobalFlags_apiKey_alias(t *testing.T) {
@@ -510,7 +546,7 @@ func TestGlobalFlags_apiKey_alias(t *testing.T) {
 	args := []string{"futrou", "--api-url", ts.URL, "--api-token", "test-token", "serverlets", "list", "--workspace", "11111111-1111-1111-1111-111111111111", "--project", "22222222-2222-2222-2222-222222222222"}
 	out, err := captureRun(args)
 	assertNoError(t, err)
-	assertContains(t, out, "sl-123")
+	assertContains(t, out, "00000000-0000-4000-8000-100000000123")
 }
 
 // leafCommands returns the argument path and required flags of every visible
@@ -883,5 +919,20 @@ func TestCommandVariablesAreNamedAfterTheirCommand(t *testing.T) {
 	}
 	if checked < 15 {
 		t.Errorf("only %d command variables were checked: the scan is broken", checked)
+	}
+}
+
+// maskVariable does what Cloud does with a variable: the value is kept only as
+// what is shown, and a secret only as a mask.
+func maskVariable(base string, item map[string]any) {
+	if base != "/v2/variables" {
+		return
+	}
+	if value, ok := item["value"].(string); ok {
+		delete(item, "value")
+		if secret, _ := item["isSecret"].(bool); secret {
+			value = deployer.MaskSecret(value)
+		}
+		item["maskedValue"] = value
 	}
 }

@@ -68,6 +68,8 @@ serverlets:
     env: # values must be strings, so quote numbers
       NODE_ENV: production
       PORT: "8080"
+    secrets: # like env, but Cloud never returns the values (only a mask)
+      DATABASE_URL: postgres://user:password@db:5432/app
     mounts: # mount path -> storage ID
       /data: <storage-id>
     ports:
@@ -89,8 +91,7 @@ serverlets:
     maxInstances: 3
     scaling:
       cpu: 70
-    strategy:
-      type: rolling
+    strategy: rolling # rolling or replace
 
 proxies:
   www.example.com: # the key is the domain

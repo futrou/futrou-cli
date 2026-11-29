@@ -355,8 +355,10 @@ func TestConfigValidatorServerletRuntimeOptions(t *testing.T) {
 		"minInstances": float64(1), "maxInstances": float64(3), "user": "node", "needs": []interface{}{"db"},
 		"healthcheck": "curl -f localhost", "healthcheckInterval": float64(30), "healthcheckTimeout": float64(5),
 		"healthcheckRetries": float64(3), "startTimeout": float64(60), "stopTimeout": float64(30),
-		"strategy": map[string]interface{}{"type": "rolling"},
+		"strategy": "rolling",
 	}))
+	validateConfig(t, serverlet(map[string]interface{}{"strategy": "replace"}))
+	validateConfig(t, serverlet(map[string]interface{}{"strategy": ""})) // empty is unset, as for every optional string
 	for name, fields := range map[string]map[string]interface{}{
 		"negative min":        {"minInstances": float64(-1)},
 		"fractional max":      {"maxInstances": 1.5},
@@ -367,7 +369,10 @@ func TestConfigValidatorServerletRuntimeOptions(t *testing.T) {
 		"retries not integer": {"healthcheckRetries": 1.5},
 		"timeout not number":  {"startTimeout": "soon"},
 		"stop timeout bad":    {"stopTimeout": "soon"},
-		"strategy not object": {"strategy": "rolling"},
+		"strategy object":     {"strategy": map[string]interface{}{"type": "rolling"}},
+		"strategy unknown":    {"strategy": "blue-green"},
+		"strategy wrong case": {"strategy": "Rolling"},
+		"strategy number":     {"strategy": float64(1)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			assertConfigFieldError(t, serverlet(fields), "serverlets")
@@ -689,4 +694,28 @@ func TestConfigValidatorSizing(t *testing.T) {
 		t.Run(name, func(t *testing.T) { assertConfigFieldError(t, config, "storages") })
 	}
 	assertConfigFieldError(t, map[string]interface{}{"proxies": []interface{}{map[string]interface{}{"domain": "a.com", "proxyPlanId": "p"}}}, "proxies")
+}
+
+func TestConfigValidatorServerletEnvAndSecrets(t *testing.T) {
+	serverlet := func(fields map[string]interface{}) map[string]interface{} {
+		fields["name"] = "web"
+		return map[string]interface{}{"serverlets": []interface{}{fields}}
+	}
+	validateConfig(t, serverlet(map[string]interface{}{
+		"env":     map[string]interface{}{"NODE_ENV": "production", "my-var": ""},
+		"secrets": map[string]interface{}{"DATABASE_URL": "postgres://x", "API_KEY": "k"},
+	}))
+	for name, fields := range map[string]map[string]interface{}{
+		"secret not string":    {"secrets": map[string]interface{}{"A": float64(1)}},
+		"secrets not object":   {"secrets": []interface{}{"A"}},
+		"secret name has dot":  {"secrets": map[string]interface{}{"A.B": "x"}},
+		"env name has space":   {"env": map[string]interface{}{"A B": "x"}},
+		"env name empty":       {"env": map[string]interface{}{"": "x"}},
+		"env value too long":   {"env": map[string]interface{}{"A": strings.Repeat("x", 1025)}},
+		"names differ in case": {"env": map[string]interface{}{"path": "x", "PATH": "y"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assertConfigFieldError(t, serverlet(fields), "serverlets")
+		})
+	}
 }

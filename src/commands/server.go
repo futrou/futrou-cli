@@ -20,7 +20,7 @@ var serverCommand = &cli.Command{
 		serverExecCommand,
 		{
 			Name:  "ls",
-			Usage: "List the servers of a workspace (defaults to futrou.json|yaml, then the login workspace)",
+			Usage: "List servers",
 			Flags: []cli.Flag{workspaceFlag, &cli.StringFlag{Name: "region", Usage: "Only list servers in this region ID"}},
 			Action: func(c *cli.Context) error {
 				path, err := workspaceQuery(c)
@@ -49,7 +49,7 @@ var serverCommand = &cli.Command{
 		},
 		{
 			Name:      "show",
-			Usage:     "Show a server by ID",
+			Usage:     "Show a server by name or ID",
 			ArgsUsage: "<id>",
 			Action:    serverAction("GET", "", ""),
 		},
@@ -59,7 +59,7 @@ var serverCommand = &cli.Command{
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "name", Required: true, Usage: "Server name"},
 				&cli.StringFlag{Name: "region", Usage: "Region ID"},
-				&cli.StringFlag{Name: "workspace", Usage: "Workspace name or ID (defaults to futrou.json|yaml, then the workspace selected at login)"},
+				&cli.StringFlag{Name: "workspace", Aliases: []string{"w"}, Usage: "Workspace name or ID (default: the current one)"},
 			},
 			Action: func(c *cli.Context) error {
 				client, err := requireAuth(c)
@@ -100,35 +100,15 @@ var serverCommand = &cli.Command{
 				&cli.StringFlag{Name: "ipv6", Usage: "IPv6 address"},
 				&cli.StringFlag{Name: "api-port", Usage: "Server API port"},
 			},
-			Action: func(c *cli.Context) error {
-				id := c.Args().First()
-				if id == "" {
-					return fmt.Errorf("server ID required")
-				}
-				client, err := requireAuth(c)
-				if err != nil {
-					return err
-				}
+			Action: updateAction(specFor("server", "/v2/servers"), []string{"name", "ipv4", "ipv6"}, func(c *cli.Context) (map[string]interface{}, error) {
 				body := map[string]interface{}{}
 				for flag, key := range map[string]string{"name": "name", "ipv4": "ipv4", "ipv6": "ipv6", "api-port": "apiPort"} {
 					if v := c.String(flag); v != "" {
 						body[key] = v
 					}
 				}
-				if len(body) == 0 {
-					return fmt.Errorf("no fields to update")
-				}
-				var result interface{}
-				_, err = client.RequestInto("PATCH", "/v2/servers/"+id, body, &result)
-				if err != nil {
-					return err
-				}
-				if isJSON(c) {
-					return printJSON(result)
-				}
-				fmt.Println("✓ Server updated")
-				return nil
-			},
+				return body, nil
+			}),
 		},
 		{
 			Name:      "rm",
@@ -140,7 +120,7 @@ var serverCommand = &cli.Command{
 			Name:      "metrics",
 			Usage:     "Show server metrics",
 			ArgsUsage: "<id>",
-			Action:    serverAction("GET", "/metrics", ""),
+			Action:    metricsAction("server", "/v2/servers"),
 		},
 		{
 			Name:      "logs",

@@ -78,7 +78,7 @@ var expandedGroups = map[string]bool{
 var helpGroupBreaks = map[string]bool{
 	"login":     true, // account and config
 	"init":      true, // project setup
-	"workspace": true, // workspaces, projects and servers
+	"project":   true, // projects and servers
 	"serverlet": true, // services
 	"upgrade":   true, // everything else
 }
@@ -122,23 +122,21 @@ func commandLines(commands []*cli.Command) string {
 
 // commandHelpTemplate is cli.CommandHelpTemplate with the same badge header
 // as the app-level help, and no redundant Name/Usage boilerplate.
-const commandHelpTemplate = commandBadgeHeader + `{{if .Description}}
+const commandHelpTemplate = commandBadgeHeader + `{{usageLine .HelpName .ArgsUsage (gt (len .VisibleCommands) 0)}}{{if .Description}}
 Description:
    {{template "descriptionTemplate" .}}{{end}}{{if .VisibleFlagCategories}}
 Options:{{template "visibleFlagCategoryTemplate" .}}{{else if .VisibleFlags}}
-Options:{{template "visibleFlagTemplate" .}}{{end}}
-`
+Options:{{template "visibleFlagTemplate" .}}{{end}}{{examples .HelpName}}`
 
 // subcommandHelpTemplate is cli.SubcommandHelpTemplate with the same badge
 // header as the app-level help, and no redundant Name/Usage boilerplate.
-const subcommandHelpTemplate = commandBadgeHeader + `{{if .Description}}
+const subcommandHelpTemplate = commandBadgeHeader + `{{usageLine .HelpName .ArgsUsage (gt (len .VisibleCommands) 0)}}{{if .Description}}
 Description:
    {{template "descriptionTemplate" .}}{{end}}{{if .VisibleCommands}}
 Commands:{{template "visibleCommandCategoryTemplate" .}}
 {{end}}{{if .VisibleFlagCategories}}
 Options:{{template "visibleFlagCategoryTemplate" .}}{{else if .VisibleFlags}}
-Options:{{template "visibleFlagTemplate" .}}{{end}}
-`
+Options:{{template "visibleFlagTemplate" .}}{{end}}{{examples .HelpName}}`
 
 // commandBadgeHeader renders the badge in place of the default "NAME:"/
 // "USAGE:" block, with the command's one-line usage text directly beneath.
@@ -163,6 +161,8 @@ func setHelpTemplate(app *cli.App) {
 		cli.HelpPrinterCustom(&buf, templ, data, map[string]interface{}{
 			"commandBadge": commandBadge,
 			"commandLines": commandLines,
+			"examples":     examplesFor,
+			"usageLine":    usageFor,
 		})
 		io.WriteString(w, hideGlobalHelpFlag(clearBlankLines(strings.ReplaceAll(buf.String(), defaultHelpUsage, helpUsage))))
 	}

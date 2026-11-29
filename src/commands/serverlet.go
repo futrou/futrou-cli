@@ -6,11 +6,11 @@ import (
 	"futrou-cli/src/logger"
 	"futrou-cli/src/services"
 	"futrou-cli/src/utils"
-	"maps"
 	"math/rand"
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,10 +27,10 @@ var serverletCommand = &cli.Command{
 	Subcommands: []*cli.Command{
 		{
 			Name:  "ls",
-			Usage: "List serverlets in a project (defaults to futrou.json|yaml, then the login workspace's \"default\" project)",
+			Usage: "List serverlets (--project: only one project)",
 			Flags: []cli.Flag{workspaceFlag, projectFlag},
 			Action: func(c *cli.Context) error {
-				query, err := projectQuery(c)
+				query, err := listQuery(c)
 				if err != nil {
 					return err
 				}
@@ -38,6 +38,8 @@ var serverletCommand = &cli.Command{
 				if err != nil {
 					return err
 				}
+				spin := startProgress(c, "Listing serverlets...")
+				defer spin.done()
 				var result interface{}
 				_, err = client.RequestInto("GET", "/v2/serverlets"+query, nil, &result)
 				if err != nil {
@@ -46,148 +48,110 @@ var serverletCommand = &cli.Command{
 				if isJSON(c) {
 					return printJSON(result)
 				}
-				printTable(result, []string{"id", "name", "image", "status", "cpu", "ram", "createdAt"})
+				withProjectNames(client, query, result)
+				if rows, ok := result.([]interface{}); ok {
+					withServerletLinks(client, query, rows)
+				}
+				spin.done()
+				printTable(result, []string{"id", "name", "project", "image", "status", "cpu", "ram", "minMaxInstances", "mountList", "networkList", "createdAt"})
 				return nil
 			},
 		},
 		{
 			Name:      "show",
-			Usage:     "Show a serverlet by ID",
-			ArgsUsage: "<id>",
+			Usage:     "Show a serverlet by name or ID",
+			ArgsUsage: "<name|id>",
 			Action:    showAction("serverlet", "/v2/serverlets"),
 		},
 		{
-			Name:  "create",
-			Usage: "Create a new serverlet (defaults to futrou.json|yaml, then the login workspace's \"default\" project)",
+			Name:      "create",
+			Usage:     "Create serverlets in the default project, or in --project",
+			ArgsUsage: "<name>...",
 			Flags: []cli.Flag{
-				&cli.StringFlag{Name: "name", Required: true, Usage: "Serverlet name"},
-				&cli.StringFlag{Name: "image", Required: true, Usage: "Container image"},
-				&cli.StringFlag{Name: "cpu", Usage: "Optional CPU cores of every instance (for example 0.5)", DefaultText: "set by Cloud, 0.15"},
-				&cli.StringFlag{Name: "ram", Usage: "Optional memory of every instance: MB, or with a unit (512, 512M, 2GiB)", DefaultText: "set by Cloud, 256 MB"},
+				&cli.StringFlag{Name: "name", Usage: "Serverlet name (or give one or more as arguments)"},
+				&cli.StringFlag{Name: "image", Usage: "Container image", DefaultText: "set by Cloud"},
+				&cli.StringFlag{Name: "cpu", Usage: "CPU cores of every instance (0.5)", DefaultText: "set by Cloud"},
+				&cli.StringFlag{Name: "ram", Usage: "Memory of every instance (512M, 2G)", DefaultText: "set by Cloud"},
 				workspaceFlag,
 				projectFlag,
 			},
-			Action: func(c *cli.Context) error {
-				sizing, err := sizingFields(c)
+			Action: createAction(specFor("serverlet", "/v2/serverlets"), "name", "name", func(c *cli.Context) (map[string]interface{}, error) {
+				fields, err := sizingFields(c)
 				if err != nil {
-					return err
+					return nil, err
 				}
-				workspaceID, projectID, err := resolveScope(c)
-				if err != nil {
-					return err
+				if image := c.String("image"); image != "" {
+					fields["image"] = image // without one Cloud picks its default image
 				}
-				client, err := requireAuth(c)
-				if err != nil {
-					return err
-				}
-				body := map[string]interface{}{
-					"name":        c.String("name"),
-					"image":       c.String("image"),
-					"workspaceId": workspaceID,
-					"projectId":   projectID,
-				}
-				maps.Copy(body, sizing)
-				var result interface{}
-				_, err = client.RequestInto("POST", "/v2/serverlets", body, &result)
-				if err != nil {
-					return err
-				}
-				if isJSON(c) {
-					return printJSON(result)
-				}
-				fmt.Println("✓ Serverlet created")
-				printJSON(result)
-				return nil
-			},
+				return fields, nil
+			}),
 		},
 		{
 			Name:      "update",
 			Usage:     "Update a serverlet",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "name", Usage: "New name"},
 				&cli.StringFlag{Name: "image", Usage: "New image"},
-				&cli.StringFlag{Name: "cpu", Usage: "New CPU cores of every instance"},
-				&cli.StringFlag{Name: "ram", Usage: "New memory of every instance: MB, or with a unit (512M, 2GiB)"},
+				&cli.StringFlag{Name: "cpu", Usage: "New CPU cores (0.5)"},
+				&cli.StringFlag{Name: "ram", Usage: "New memory (512M, 2G)"},
 			},
-			Action: func(c *cli.Context) error {
-				id := c.Args().First()
-				if id == "" {
-					return fmt.Errorf("serverlet ID required")
-				}
-				sizing, err := sizingFields(c)
+			Action: updateAction(specFor("serverlet", "/v2/serverlets"), []string{"name"}, func(c *cli.Context) (map[string]interface{}, error) {
+				body, err := sizingFields(c)
 				if err != nil {
-					return err
+					return nil, err
 				}
-				client, err := requireAuth(c)
-				if err != nil {
-					return err
-				}
-				body := map[string]interface{}{}
 				if v := c.String("name"); v != "" {
 					body["name"] = v
 				}
 				if v := c.String("image"); v != "" {
 					body["image"] = v
 				}
-				maps.Copy(body, sizing)
-				if len(body) == 0 {
-					return fmt.Errorf("no fields to update")
-				}
-				var result interface{}
-				_, err = client.RequestInto("PATCH", "/v2/serverlets/"+id, body, &result)
-				if err != nil {
-					return err
-				}
-				if isJSON(c) {
-					return printJSON(result)
-				}
-				fmt.Println("✓ Serverlet updated")
-				return nil
-			},
+				return body, nil
+			}),
 		},
 		{
 			Name:      "rm",
 			Usage:     "Delete a serverlet",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    rmAction("serverlet", "/v2/serverlets"),
 		},
 		{
 			Name:      "start",
 			Usage:     "Start a serverlet",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    serverletAction("start"),
 		},
 		{
 			Name:      "stop",
 			Usage:     "Stop a serverlet",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    serverletAction("stop"),
 		},
 		{
 			Name:      "restart",
 			Usage:     "Restart a serverlet",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    serverletAction("restart"),
 		},
 		{
 			Name:      "wake",
 			Usage:     "Wake a sleeping serverlet",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    serverletAction("wake"),
 		},
 		{
 			Name:      "logs",
 			Usage:     "View serverlet logs",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Flags:     logFlags,
 			Action:    resourceLogsAction("serverlet", "/v2/serverlets", logOptions{}),
 		},
 		{
 			Name:      "metrics",
 			Usage:     "Show serverlet metrics",
-			ArgsUsage: "<id>",
-			Action:    serverletGet("/metrics"),
+			ArgsUsage: "<name|id>",
+			Action:    metricsAction("serverlet", "/v2/serverlets"),
 		},
 		{
 			Name:  "instance",
@@ -196,38 +160,42 @@ var serverletCommand = &cli.Command{
 				{
 					Name:      "ls",
 					Usage:     "List serverlet instances",
-					ArgsUsage: "<id>",
+					ArgsUsage: "<name|id>",
 					Action:    serverletInstancesAction,
 				},
 				{
 					Name:      "start",
 					Usage:     "Start a serverlet instance",
-					ArgsUsage: "<id> <instance-id>",
+					ArgsUsage: "<name|id> <instance-id>",
 					Action:    serverletInstanceAction("start"),
 				},
 				{
 					Name:      "stop",
 					Usage:     "Stop a serverlet instance",
-					ArgsUsage: "<id> <instance-id>",
+					ArgsUsage: "<name|id> <instance-id>",
 					Action:    serverletInstanceAction("stop"),
 				},
 				{
 					Name:      "restart",
 					Usage:     "Restart a serverlet instance",
-					ArgsUsage: "<id> <instance-id>",
+					ArgsUsage: "<name|id> <instance-id>",
 					Action:    serverletInstanceAction("restart"),
 				},
 				{
 					Name:      "logs",
 					Usage:     "View logs of a serverlet instance",
-					ArgsUsage: "<id> <instance-id>",
+					ArgsUsage: "<name|id> <instance-id>",
 					Flags:     logFlags,
 					Action: func(c *cli.Context) error {
-						id, instanceID := c.Args().Get(0), c.Args().Get(1)
-						if id == "" || instanceID == "" {
-							return fmt.Errorf("serverlet ID and instance ID required")
+						ref, instanceID := c.Args().Get(0), c.Args().Get(1)
+						if ref == "" || instanceID == "" {
+							return usageErr("give the serverlet (name or ID) and the instance ID")
 						}
 						client, err := requireAuth(c)
+						if err != nil {
+							return err
+						}
+						id, err := resolveOne(c, client, serverletSpec, ref)
 						if err != nil {
 							return err
 						}
@@ -237,14 +205,15 @@ var serverletCommand = &cli.Command{
 				{
 					Name:      "metrics",
 					Usage:     "Show metrics of a serverlet instance",
-					ArgsUsage: "<id> <instance-id>",
+					ArgsUsage: "<name|id> <instance-id>",
 					Action:    serverletInstanceGet("/metrics"),
 				},
 			},
 			// "instance <id>" keeps working as a shorthand for "instance ls <id>".
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    serverletInstancesAction,
 		},
+		serverletEnvCommand,
 		shellCommand,
 		execCommand,
 	},
@@ -252,11 +221,15 @@ var serverletCommand = &cli.Command{
 
 func serverletAction(action string) cli.ActionFunc {
 	return func(c *cli.Context) error {
-		id := c.Args().First()
-		if id == "" {
-			return fmt.Errorf("serverlet ID required")
+		ref := c.Args().First()
+		if ref == "" {
+			return serverletSpec.missing()
 		}
 		client, err := requireAuth(c)
+		if err != nil {
+			return err
+		}
+		id, err := resolveOne(c, client, serverletSpec, ref)
 		if err != nil {
 			return err
 		}
@@ -281,16 +254,20 @@ var shellMinLife = 5 * time.Second
 var shellCommand = &cli.Command{
 	Name:      "shell",
 	Usage:     "Open an interactive shell in a serverlet (exit or Ctrl+C twice to disconnect)",
-	ArgsUsage: "<id>",
+	ArgsUsage: "<name|id>",
 	Flags: []cli.Flag{
 		&cli.StringFlag{Name: "instance", Usage: "Connect to a specific instance ID instead of a random one"},
 	},
 	Action: func(c *cli.Context) error {
-		id := c.Args().First()
-		if id == "" {
-			return fmt.Errorf("serverlet ID required")
+		ref := c.Args().First()
+		if ref == "" {
+			return serverletSpec.missing()
 		}
 		client, err := requireAuth(c)
+		if err != nil {
+			return err
+		}
+		id, err := resolveOne(c, client, serverletSpec, ref)
 		if err != nil {
 			return err
 		}
@@ -305,11 +282,15 @@ var shellCommand = &cli.Command{
 }
 
 var serverletInstancesAction = func(c *cli.Context) error {
-	id := c.Args().First()
-	if id == "" {
-		return fmt.Errorf("serverlet ID required")
+	ref := c.Args().First()
+	if ref == "" {
+		return serverletSpec.missing()
 	}
 	client, err := requireAuth(c)
+	if err != nil {
+		return err
+	}
+	id, err := resolveOne(c, client, serverletSpec, ref)
 	if err != nil {
 		return err
 	}
@@ -328,11 +309,23 @@ var serverletInstancesAction = func(c *cli.Context) error {
 // serverletGet prints the JSON response of GET /v2/serverlets/<id><suffix>.
 func serverletGet(suffix string) cli.ActionFunc {
 	return func(c *cli.Context) error {
-		id := c.Args().First()
-		if id == "" {
-			return fmt.Errorf("serverlet ID required")
+		ref := c.Args().First()
+		if ref == "" {
+			return serverletSpec.missing()
 		}
-		return getJSON(c, "/v2/serverlets/"+id+suffix)
+		client, err := requireAuth(c)
+		if err != nil {
+			return err
+		}
+		id, err := resolveOne(c, client, serverletSpec, ref)
+		if err != nil {
+			return err
+		}
+		var result interface{}
+		if _, err := client.RequestInto("GET", "/v2/serverlets/"+id+suffix, nil, &result); err != nil {
+			return err
+		}
+		return printJSON(result)
 	}
 }
 
@@ -340,22 +333,38 @@ func serverletGet(suffix string) cli.ActionFunc {
 // GET /v2/serverlets/<id>/instances/<instance-id><suffix>.
 func serverletInstanceGet(suffix string) cli.ActionFunc {
 	return func(c *cli.Context) error {
-		id, instanceID := c.Args().Get(0), c.Args().Get(1)
-		if id == "" || instanceID == "" {
-			return fmt.Errorf("serverlet ID and instance ID required")
+		ref, instanceID := c.Args().Get(0), c.Args().Get(1)
+		if ref == "" || instanceID == "" {
+			return usageErr("give the serverlet (name or ID) and the instance ID")
 		}
-		return getJSON(c, "/v2/serverlets/"+id+"/instances/"+instanceID+suffix)
+		client, err := requireAuth(c)
+		if err != nil {
+			return err
+		}
+		id, err := resolveOne(c, client, serverletSpec, ref)
+		if err != nil {
+			return err
+		}
+		var result interface{}
+		if _, err := client.RequestInto("GET", "/v2/serverlets/"+id+"/instances/"+instanceID+suffix, nil, &result); err != nil {
+			return err
+		}
+		return printJSON(result)
 	}
 }
 
 // serverletInstanceAction POSTs /v2/serverlets/<id>/instances/<instance-id>/<action>.
 func serverletInstanceAction(action string) cli.ActionFunc {
 	return func(c *cli.Context) error {
-		id, instanceID := c.Args().Get(0), c.Args().Get(1)
-		if id == "" || instanceID == "" {
-			return fmt.Errorf("serverlet ID and instance ID required")
+		ref, instanceID := c.Args().Get(0), c.Args().Get(1)
+		if ref == "" || instanceID == "" {
+			return usageErr("give the serverlet (name or ID) and the instance ID")
 		}
 		client, err := requireAuth(c)
+		if err != nil {
+			return err
+		}
+		id, err := resolveOne(c, client, serverletSpec, ref)
 		if err != nil {
 			return err
 		}
@@ -817,14 +826,14 @@ func pumpShellConn(conn *websocket.Conn, keys *shellKeys, modes *utils.TermModes
 var execCommand = &cli.Command{
 	Name:      "exec",
 	Usage:     "Run a command in a serverlet and wait for it to exit",
-	ArgsUsage: "<id> -- <command>",
+	ArgsUsage: "<name|id> -- <command>",
 	Flags: []cli.Flag{
 		&cli.StringFlag{Name: "instance", Usage: "Run in a specific instance ID instead of a random one"},
 	},
 	Action: func(c *cli.Context) error {
-		id := c.Args().First()
-		if id == "" {
-			return fmt.Errorf("serverlet ID required")
+		ref := c.Args().First()
+		if ref == "" {
+			return serverletSpec.missing()
 		}
 		args := c.Args().Tail()
 		if len(args) > 0 && args[0] == "--" {
@@ -832,10 +841,14 @@ var execCommand = &cli.Command{
 		}
 		command := strings.Join(args, " ")
 		if command == "" {
-			return fmt.Errorf("command required, e.g. futrou serverlets exec <id> -- <command>")
+			return usageErr("give the command to run after --")
 		}
 
 		client, err := requireAuth(c)
+		if err != nil {
+			return err
+		}
+		id, err := resolveOne(c, client, serverletSpec, ref)
 		if err != nil {
 			return err
 		}
@@ -971,4 +984,67 @@ func sizingFields(c *cli.Context) (map[string]interface{}, error) {
 		fields["ram"] = ram
 	}
 	return fields, nil
+}
+
+// withServerletLinks prepares the rows of a serverlet listing for the text output
+// only (JSON is untouched): the smallest and largest number of instances are one
+// value, "1/3"; the mounts are "storage:/path" and the networks are names, each
+// comma separated. The API gives IDs, so the names of the storages and networks are
+// looked up (only when a serverlet has any); an ID that has no name stays as it is.
+func withServerletLinks(client *services.ApiClient, query string, rows []interface{}) {
+	var storages, networks map[string]string
+	names := func(path string) map[string]string {
+		var items []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		}
+		found := map[string]string{}
+		if _, err := client.RequestInto("GET", path+query, nil, &items); err == nil {
+			for _, item := range items {
+				found[item.ID] = item.Name
+			}
+		}
+		return found
+	}
+	for _, row := range rows {
+		serverlet, ok := row.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		low, lowOK := serverlet["minInstances"].(float64)
+		high, highOK := serverlet["maxInstances"].(float64)
+		if lowOK && highOK {
+			serverlet["minMaxInstances"] = fmt.Sprintf("%g/%g", low, high)
+		}
+		if mounts, _ := serverlet["mounts"].(map[string]interface{}); len(mounts) > 0 {
+			if storages == nil {
+				storages = names("/v2/storages")
+			}
+			var parts []string
+			for id, path := range mounts {
+				name := storages[id]
+				if name == "" {
+					name = id
+				}
+				parts = append(parts, fmt.Sprintf("%s:%v", name, path))
+			}
+			sort.Strings(parts)
+			serverlet["mountList"] = strings.Join(parts, ", ")
+		}
+		if list, _ := serverlet["networks"].([]interface{}); len(list) > 0 {
+			if networks == nil {
+				networks = names("/v2/networks")
+			}
+			var parts []string
+			for _, entry := range list {
+				id := fmt.Sprint(entry)
+				if name := networks[id]; name != "" {
+					id = name
+				}
+				parts = append(parts, id)
+			}
+			sort.Strings(parts)
+			serverlet["networkList"] = strings.Join(parts, ", ")
+		}
+	}
 }

@@ -864,7 +864,7 @@
                 "description": "Command or path that replaces the image's default start command, as one command line. An array of strings is accepted and joined with spaces, quoting items that need it."
               },
               "env": {
-                "description": "Environment variables, name to value."
+                "description": "Environment variables, name to value. Stored as variables of the serverlet: the ones listed here are exact, others of the serverlet are deleted."
               },
               "healthcheck": {
                 "description": "Healthcheck command or URL.",
@@ -973,6 +973,9 @@
               "scaling": {
                 "description": "Scaling settings, name to number."
               },
+              "secrets": {
+                "description": "Secret environment variables, name to value. Like env, but Cloud never returns the value (only a mask), so a secret is compared by that mask."
+              },
               "startTimeout": {
                 "description": "Seconds to wait for an instance to start.",
                 "minimum": 0,
@@ -987,7 +990,12 @@
                 "type": "number"
               },
               "strategy": {
-                "description": "Rollout strategy settings."
+                "description": "How a new version replaces the running one: rolling (default) or replace (stop all old instances, then start the new ones).",
+                "enum": [
+                  "rolling",
+                  "replace"
+                ],
+                "type": "string"
               },
               "updatedAt": {
                 "type": "string"
@@ -1043,7 +1051,7 @@
                 "description": "Command or path that replaces the image's default start command, as one command line. An array of strings is accepted and joined with spaces, quoting items that need it."
               },
               "env": {
-                "description": "Environment variables, name to value."
+                "description": "Environment variables, name to value. Stored as variables of the serverlet: the ones listed here are exact, others of the serverlet are deleted."
               },
               "healthcheck": {
                 "description": "Healthcheck command or URL.",
@@ -1152,6 +1160,9 @@
               "scaling": {
                 "description": "Scaling settings, name to number."
               },
+              "secrets": {
+                "description": "Secret environment variables, name to value. Like env, but Cloud never returns the value (only a mask), so a secret is compared by that mask."
+              },
               "startTimeout": {
                 "description": "Seconds to wait for an instance to start.",
                 "minimum": 0,
@@ -1166,7 +1177,12 @@
                 "type": "number"
               },
               "strategy": {
-                "description": "Rollout strategy settings."
+                "description": "How a new version replaces the running one: rolling (default) or replace (stop all old instances, then start the new ones).",
+                "enum": [
+                  "rolling",
+                  "replace"
+                ],
+                "type": "string"
               },
               "updatedAt": {
                 "type": "string"

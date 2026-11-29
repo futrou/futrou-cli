@@ -60,9 +60,9 @@ func TestTopLevelHelpGroupsCommands(t *testing.T) {
 	}
 	want := [][]string{
 		{"up", "down"}, // "up (deploy)" in the help
-		{"login", "logout", "whoami", "config"},
+		{"login", "logout", "whoami", "limits", "switch", "config"},
 		{"init mcp", "init skills", "init config"},
-		{"workspace", "project", "server"},
+		{"project", "server"},
 		{"serverlet", "network", "proxy", "dns", "storage", "statico", "logs"},
 		{"upgrade", "schema", "version", "license", "help"},
 	}

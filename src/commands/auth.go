@@ -53,6 +53,7 @@ func requireAuth(c *cli.Context) (*services.ApiClient, error) {
 	}
 
 	client := services.NewApiClientWithToken(apiUrl, token)
+	installBusyHook(c, client)
 	client.SetAfterMutation(func() error {
 		if err := syncLocalProjectConfig(client); err != nil {
 			logger.Warn("resource changed but local Futrou config was not refreshed: %v", err)

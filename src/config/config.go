@@ -129,10 +129,17 @@ type ServerletConfig struct {
 	WorkspaceId string            `json:"workspaceId,omitempty"`
 	ProjectId   string            `json:"projectId,omitempty"`
 	Env         map[string]string `json:"env,omitempty"`
-	Ports       []ServerletPort   `json:"ports,omitempty"`
+	// Secrets are environment variables whose values Cloud never returns: they
+	// are written, shown only as a mask, and compared by that mask.
+	Secrets map[string]string `json:"secrets,omitempty"`
+	Ports   []ServerletPort   `json:"ports,omitempty"`
 	// Cpu and Ram shadow the API fields so a file may also write them as text.
 	Cpu CPU    `json:"cpu,omitempty"`
 	Ram Memory `json:"ram,omitempty"`
+	// Strategy is how a new version replaces the running one: rolling or
+	// replace. It shadows the API field, so it is a string whatever the
+	// generated type of the API says.
+	Strategy string `json:"strategy,omitempty"`
 	// Entrypoint and Cwd override the image's start command and working
 	// directory, so an official image can run without building a new one.
 	Entrypoint Entrypoint `json:"entrypoint,omitempty"`
@@ -143,32 +150,33 @@ type ServerletConfig struct {
 // identity and image are emitted before sizing and generated API fields.
 func (s ServerletConfig) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
-		Name                string                 `json:"name,omitempty"`
-		Image               string                 `json:"image,omitempty"`
-		Cpu                 CPU                    `json:"cpu,omitempty"`
-		Ram                 Memory                 `json:"ram,omitempty"`
-		WorkspaceId         string                 `json:"workspaceId,omitempty"`
-		ProjectId           string                 `json:"projectId,omitempty"`
-		RegionId            string                 `json:"regionId,omitempty"`
-		Env                 map[string]string      `json:"env,omitempty"`
-		Mounts              map[string]string      `json:"mounts,omitempty"`
-		Scaling             map[string]float64     `json:"scaling,omitempty"`
-		MinInstances        float64                `json:"minInstances,omitempty"`
-		MaxInstances        float64                `json:"maxInstances,omitempty"`
-		Ports               []ServerletPort        `json:"ports,omitempty"`
-		Entrypoint          Entrypoint             `json:"entrypoint,omitempty"`
-		Cwd                 string                 `json:"cwd,omitempty"`
-		User                string                 `json:"user,omitempty"`
-		Networks            []string               `json:"networks,omitempty"`
-		Needs               []string               `json:"needs,omitempty"`
-		Healthcheck         string                 `json:"healthcheck,omitempty"`
-		HealthcheckInterval float64                `json:"healthcheckInterval,omitempty"`
-		HealthcheckTimeout  float64                `json:"healthcheckTimeout,omitempty"`
-		HealthcheckRetries  float64                `json:"healthcheckRetries,omitempty"`
-		StartTimeout        float64                `json:"startTimeout,omitempty"`
-		StopTimeout         float64                `json:"stopTimeout,omitempty"`
-		Strategy            map[string]interface{} `json:"strategy,omitempty"`
-	}{s.Name, s.Image, s.Cpu, s.Ram, s.WorkspaceId, s.ProjectId, s.RegionId, s.Env, s.Mounts, s.Scaling, s.MinInstances, s.MaxInstances, s.Ports, s.Entrypoint, s.Cwd, s.User, s.Networks, s.Needs, s.Healthcheck, s.HealthcheckInterval, s.HealthcheckTimeout, s.HealthcheckRetries, s.StartTimeout, s.StopTimeout, s.Strategy})
+		Name                string             `json:"name,omitempty"`
+		Image               string             `json:"image,omitempty"`
+		Cpu                 CPU                `json:"cpu,omitempty"`
+		Ram                 Memory             `json:"ram,omitempty"`
+		WorkspaceId         string             `json:"workspaceId,omitempty"`
+		ProjectId           string             `json:"projectId,omitempty"`
+		RegionId            string             `json:"regionId,omitempty"`
+		Env                 map[string]string  `json:"env,omitempty"`
+		Secrets             map[string]string  `json:"secrets,omitempty"`
+		Mounts              map[string]string  `json:"mounts,omitempty"`
+		Scaling             map[string]float64 `json:"scaling,omitempty"`
+		MinInstances        float64            `json:"minInstances,omitempty"`
+		MaxInstances        float64            `json:"maxInstances,omitempty"`
+		Ports               []ServerletPort    `json:"ports,omitempty"`
+		Entrypoint          Entrypoint         `json:"entrypoint,omitempty"`
+		Cwd                 string             `json:"cwd,omitempty"`
+		User                string             `json:"user,omitempty"`
+		Networks            []string           `json:"networks,omitempty"`
+		Needs               []string           `json:"needs,omitempty"`
+		Healthcheck         string             `json:"healthcheck,omitempty"`
+		HealthcheckInterval float64            `json:"healthcheckInterval,omitempty"`
+		HealthcheckTimeout  float64            `json:"healthcheckTimeout,omitempty"`
+		HealthcheckRetries  float64            `json:"healthcheckRetries,omitempty"`
+		StartTimeout        float64            `json:"startTimeout,omitempty"`
+		StopTimeout         float64            `json:"stopTimeout,omitempty"`
+		Strategy            string             `json:"strategy,omitempty"`
+	}{s.Name, s.Image, s.Cpu, s.Ram, s.WorkspaceId, s.ProjectId, s.RegionId, s.Env, s.Secrets, s.Mounts, s.Scaling, s.MinInstances, s.MaxInstances, s.Ports, s.Entrypoint, s.Cwd, s.User, s.Networks, s.Needs, s.Healthcheck, s.HealthcheckInterval, s.HealthcheckTimeout, s.HealthcheckRetries, s.StartTimeout, s.StopTimeout, s.Strategy})
 }
 
 // CPU is the CPU cores of a serverlet instance: a number or a string ("0.5").

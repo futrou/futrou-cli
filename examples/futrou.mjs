@@ -72,6 +72,9 @@ export default {
         "NODE_ENV": "production",
         "PORT": "8080"
       },
+      "secrets": {
+        "DATABASE_URL": "postgres://user:password@db:5432/app"
+      },
       "mounts": {
         "/data": "<storage-id>"
       },
@@ -101,9 +104,7 @@ export default {
       "scaling": {
         "cpu": 70
       },
-      "strategy": {
-        "type": "rolling"
-      }
+      "strategy": "rolling"
     }
   },
   "proxies": {

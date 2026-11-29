@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -154,3 +155,47 @@ func cancelOnInterrupt(client *services.ApiClient) (stop func()) {
 	var once sync.Once
 	return func() { once.Do(func() { close(finished); cancel() }) }
 }
+
+// progress is the spinner of a command that works through several resources: it
+// says what is going on ("Deleting 3 serverlets (2/3)...") and does nothing at all
+// outside an interactive terminal or in JSON mode.
+type progress struct {
+	on      bool
+	stop    func()
+	message string
+}
+
+// startProgress shows message with a spinner when the output is a terminal.
+func startProgress(c *cli.Context, message string) *progress {
+	if !loaderEnabled(c) {
+		return &progress{stop: func() {}}
+	}
+	explicitProgress.Add(1)
+	stop := startLoader(c, message)
+	var once sync.Once
+	return &progress{on: true, message: message, stop: func() {
+		once.Do(func() {
+			stop()
+			explicitProgress.Add(-1)
+		})
+	}}
+}
+
+// update changes the message of a spinner that is running.
+func (p *progress) update(message string) {
+	if p != nil && p.on && message != p.message {
+		p.message = message
+		logger.UpdateLoader(message)
+	}
+}
+
+// done removes the spinner; calling it more than once is fine.
+func (p *progress) done() {
+	if p != nil {
+		p.stop()
+	}
+}
+
+// explicitProgress counts the spinners a command started itself, with its own
+// message; while there is one, the spinner of the API client stays away.
+var explicitProgress atomic.Int32

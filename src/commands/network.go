@@ -12,10 +12,10 @@ var networkCommand = &cli.Command{
 	Subcommands: []*cli.Command{
 		{
 			Name:  "ls",
-			Usage: "List networks in a project (defaults to futrou.json|yaml, then the login workspace's \"default\" project)",
+			Usage: "List networks (--project: only one project)",
 			Flags: []cli.Flag{workspaceFlag, projectFlag},
 			Action: func(c *cli.Context) error {
-				query, err := projectQuery(c)
+				query, err := listQuery(c)
 				if err != nil {
 					return err
 				}
@@ -23,6 +23,8 @@ var networkCommand = &cli.Command{
 				if err != nil {
 					return err
 				}
+				spin := startProgress(c, "Listing networks...")
+				defer spin.done()
 				var result interface{}
 				_, err = client.RequestInto("GET", "/v2/networks"+query, nil, &result)
 				if err != nil {
@@ -31,23 +33,30 @@ var networkCommand = &cli.Command{
 				if isJSON(c) {
 					return printJSON(result)
 				}
-				printTable(result, []string{"id", "name", "ipv4", "ipv6", "internal", "regionId", "createdAt"})
+				if rows, ok := result.([]interface{}); ok {
+					for _, row := range rows {
+						if network, ok := row.(map[string]interface{}); ok {
+							tidyNetwork(network)
+						}
+					}
+				}
+				withProjectNames(client, query, result)
+				spin.done()
+				printTable(result, []string{"id", "name", "project", "ipv4Subnet", "ipv6Subnet", "internal", "createdAt"})
 				return nil
 			},
 		},
 		{
 			Name:      "show",
-			Usage:     "Show a network by ID",
-			ArgsUsage: "<id>",
-			Action: func(c *cli.Context) error {
-				return networkRequest(c, "GET", "/v2/networks/%s", nil)
-			},
+			Usage:     "Show a network by name or ID",
+			ArgsUsage: "<name|id>...",
+			Action:    showAction("network", "/v2/networks"),
 		},
 		{
 			Name:  "create",
-			Usage: "Create a network (defaults to futrou.json|yaml, then the login workspace's \"default\" project)",
+			Usage: "Create networks in the default project, or in --project",
 			Flags: []cli.Flag{
-				&cli.StringFlag{Name: "name", Required: true, Usage: "Network name"},
+				&cli.StringFlag{Name: "name", Usage: "Network name (or give one or more as arguments)"},
 				&cli.StringFlag{Name: "ipv4", Usage: "IPv4 CIDR"},
 				&cli.StringFlag{Name: "ipv6", Usage: "IPv6 CIDR"},
 				&cli.BoolFlag{Name: "internal", Usage: "Internal-only network (no outbound access)"},
@@ -55,25 +64,12 @@ var networkCommand = &cli.Command{
 				workspaceFlag,
 				projectFlag,
 			},
-			Action: func(c *cli.Context) error {
-				workspaceID, projectID, err := resolveScope(c)
-				if err != nil {
-					return err
-				}
-				client, err := requireAuth(c)
-				if err != nil {
-					return err
-				}
-				body := map[string]interface{}{
-					"name":        c.String("name"),
-					"workspaceId": workspaceID,
-					"projectId":   projectID,
-				}
-				if v := c.String("ipv4"); v != "" {
-					body["ipv4"] = v
-				}
-				if v := c.String("ipv6"); v != "" {
-					body["ipv6"] = v
+			Action: createAction(specFor("network", "/v2/networks"), "name", "name", func(c *cli.Context) (map[string]interface{}, error) {
+				body := map[string]interface{}{}
+				for _, key := range []string{"ipv4", "ipv6"} {
+					if v := c.String(key); v != "" {
+						body[key] = v
+					}
 				}
 				if c.IsSet("internal") {
 					body["internal"] = fmt.Sprint(c.Bool("internal"))
@@ -81,18 +77,8 @@ var networkCommand = &cli.Command{
 				if v := c.String("region"); v != "" {
 					body["regionId"] = v
 				}
-				var result interface{}
-				_, err = client.RequestInto("POST", "/v2/networks", body, &result)
-				if err != nil {
-					return err
-				}
-				if isJSON(c) {
-					return printJSON(result)
-				}
-				fmt.Println("✓ Network created")
-				printJSON(result)
-				return nil
-			},
+				return body, nil
+			}),
 		},
 		{
 			Name:      "update",
@@ -104,38 +90,18 @@ var networkCommand = &cli.Command{
 				&cli.StringFlag{Name: "ipv6", Usage: "IPv6 CIDR"},
 				&cli.BoolFlag{Name: "internal", Usage: "Internal-only network"},
 			},
-			Action: func(c *cli.Context) error {
-				id := c.Args().First()
-				if id == "" {
-					return fmt.Errorf("network ID required")
-				}
-				client, err := requireAuth(c)
-				if err != nil {
-					return err
-				}
+			Action: updateAction(specFor("network", "/v2/networks"), []string{"name"}, func(c *cli.Context) (map[string]interface{}, error) {
 				body := map[string]interface{}{}
-				for _, k := range []string{"name", "ipv4", "ipv6"} {
-					if v := c.String(k); v != "" {
-						body[k] = v
+				for _, key := range []string{"name", "ipv4", "ipv6"} {
+					if v := c.String(key); v != "" {
+						body[key] = v
 					}
 				}
 				if c.IsSet("internal") {
 					body["internal"] = fmt.Sprint(c.Bool("internal"))
 				}
-				if len(body) == 0 {
-					return fmt.Errorf("no fields to update")
-				}
-				var result interface{}
-				_, err = client.RequestInto("PATCH", "/v2/networks/"+id, body, &result)
-				if err != nil {
-					return err
-				}
-				if isJSON(c) {
-					return printJSON(result)
-				}
-				fmt.Println("✓ Network updated")
-				return nil
-			},
+				return body, nil
+			}),
 		},
 		{
 			Name:      "rm",
@@ -155,9 +121,7 @@ var networkCommand = &cli.Command{
 			Name:      "metrics",
 			Usage:     "Show network metrics",
 			ArgsUsage: "<id>",
-			Action: func(c *cli.Context) error {
-				return networkRequest(c, "GET", "/v2/networks/%s/metrics", nil)
-			},
+			Action:    metricsAction("network", "/v2/networks"),
 		},
 	},
 }
@@ -178,5 +142,21 @@ func networkRequest(c *cli.Context, method, pathFmt string, body interface{}) er
 	if err != nil {
 		return err
 	}
-	return printJSON(result)
+	if isJSON(c) || method != "GET" {
+		return printJSON(result)
+	}
+	printDetails(result)
+	return nil
+}
+
+// tidyNetwork prepares a network for the text output only (JSON is untouched):
+// its ranges are subnets, shown as the IPv4 and IPv6 subnet, and the region is not shown.
+func tidyNetwork(network map[string]interface{}) {
+	delete(network, "regionId")
+	for _, family := range []string{"ipv4", "ipv6"} {
+		if value, ok := network[family]; ok {
+			network[family+"Subnet"] = value
+			delete(network, family)
+		}
+	}
 }

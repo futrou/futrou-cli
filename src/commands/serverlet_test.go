@@ -22,7 +22,7 @@ func TestServerletsList(t *testing.T) {
 
 	out, err := runArgs(t, ts, "serverlets", "list", "--workspace", "11111111-1111-1111-1111-111111111111", "--project", "22222222-2222-2222-2222-222222222222")
 	assertNoError(t, err)
-	assertContains(t, out, "sl-123")
+	assertContains(t, out, "00000000-0000-4000-8000-100000000123")
 	assertContains(t, out, "my-app")
 }
 
@@ -43,11 +43,11 @@ func TestServerletsList_requiresAuth(t *testing.T) {
 
 func TestServerletsGet(t *testing.T) {
 	ts := newTestServer(t)
-	ts.on("GET", "/v2/serverlets/sl-123", respond(200, fixtureServerlet()))
+	ts.on("GET", "/v2/serverlets/00000000-0000-4000-8000-100000000123", respond(200, fixtureServerlet()))
 
-	out, err := runArgs(t, ts, "serverlets", "get", "sl-123")
+	out, err := runArgs(t, ts, "serverlets", "get", "00000000-0000-4000-8000-100000000123")
 	assertNoError(t, err)
-	assertContains(t, out, "sl-123")
+	assertContains(t, out, "00000000-0000-4000-8000-100000000123")
 	assertContains(t, out, "nginx:latest")
 }
 
@@ -59,9 +59,9 @@ func TestServerletsGet_missingID(t *testing.T) {
 
 func TestServerletsGet_apiError(t *testing.T) {
 	ts := newTestServer(t)
-	ts.on("GET", "/v2/serverlets/bad-id", respond(404, fixtureAPIError("not found")))
+	ts.on("GET", "/v2/serverlets/00000000-0000-4000-8000-800000000001", respond(404, fixtureAPIError("not found")))
 
-	_, err := runArgs(t, ts, "serverlets", "get", "bad-id")
+	_, err := runArgs(t, ts, "serverlets", "get", "00000000-0000-4000-8000-800000000001")
 	assertError(t, err)
 }
 
@@ -125,12 +125,12 @@ func TestServerletsCreate_requiresAuth(t *testing.T) {
 func TestServerletsUpdate(t *testing.T) {
 	ts := newTestServer(t)
 	var received map[string]interface{}
-	ts.on("PATCH", "/v2/serverlets/sl-123", func(w http.ResponseWriter, r *http.Request) {
+	ts.on("PATCH", "/v2/serverlets/00000000-0000-4000-8000-100000000123", func(w http.ResponseWriter, r *http.Request) {
 		decodeBody(r, &received)
 		respond(200, fixtureServerlet())(w, r)
 	})
 
-	out, err := runArgs(t, ts, "serverlets", "update", "--name", "new-name", "sl-123")
+	out, err := runArgs(t, ts, "serverlets", "update", "--name", "new-name", "00000000-0000-4000-8000-100000000123")
 	assertNoError(t, err)
 	assertContains(t, out, "updated")
 
@@ -147,19 +147,19 @@ func TestServerletsUpdate_missingID(t *testing.T) {
 
 func TestServerletsUpdate_noFields(t *testing.T) {
 	ts := newTestServer(t)
-	_, err := runArgs(t, ts, "serverlets", "update", "sl-123")
+	_, err := runArgs(t, ts, "serverlets", "update", "00000000-0000-4000-8000-100000000123")
 	assertError(t, err)
 }
 
 func TestServerletsUpdate_image(t *testing.T) {
 	ts := newTestServer(t)
 	var received map[string]interface{}
-	ts.on("PATCH", "/v2/serverlets/sl-123", func(w http.ResponseWriter, r *http.Request) {
+	ts.on("PATCH", "/v2/serverlets/00000000-0000-4000-8000-100000000123", func(w http.ResponseWriter, r *http.Request) {
 		decodeBody(r, &received)
 		respond(200, fixtureServerlet())(w, r)
 	})
 
-	_, err := runArgs(t, ts, "serverlets", "update", "--image", "alpine:3", "sl-123")
+	_, err := runArgs(t, ts, "serverlets", "update", "--image", "alpine:3", "00000000-0000-4000-8000-100000000123")
 	assertNoError(t, err)
 	if received["image"] != "alpine:3" {
 		t.Errorf("expected image=alpine:3, got %v", received["image"])
@@ -169,12 +169,12 @@ func TestServerletsUpdate_image(t *testing.T) {
 func TestServerletsDelete(t *testing.T) {
 	ts := newTestServer(t)
 	called := false
-	ts.on("DELETE", "/v2/serverlets/sl-123", func(w http.ResponseWriter, r *http.Request) {
+	ts.on("DELETE", "/v2/serverlets/00000000-0000-4000-8000-100000000123", func(w http.ResponseWriter, r *http.Request) {
 		called = true
 		respondEmpty(w, r)
 	})
 
-	out, err := runArgs(t, ts, "serverlets", "delete", "sl-123")
+	out, err := runArgs(t, ts, "serverlets", "delete", "00000000-0000-4000-8000-100000000123")
 	assertNoError(t, err)
 	assertContains(t, out, "deleted")
 	if !called {
@@ -190,21 +190,21 @@ func TestServerletsDelete_missingID(t *testing.T) {
 
 func TestServerletsDelete_apiError(t *testing.T) {
 	ts := newTestServer(t)
-	ts.on("DELETE", "/v2/serverlets/bad-id", respond(404, fixtureAPIError("not found")))
+	ts.on("DELETE", "/v2/serverlets/00000000-0000-4000-8000-800000000001", respond(404, fixtureAPIError("not found")))
 
-	_, err := runArgs(t, ts, "serverlets", "delete", "bad-id")
+	_, err := runArgs(t, ts, "serverlets", "delete", "00000000-0000-4000-8000-800000000001")
 	assertError(t, err)
 }
 
 func TestServerletsStart(t *testing.T) {
 	ts := newTestServer(t)
 	called := false
-	ts.on("POST", "/v2/serverlets/sl-123/start", func(w http.ResponseWriter, r *http.Request) {
+	ts.on("POST", "/v2/serverlets/00000000-0000-4000-8000-100000000123/start", func(w http.ResponseWriter, r *http.Request) {
 		called = true
 		respondEmpty(w, r)
 	})
 
-	out, err := runArgs(t, ts, "serverlets", "start", "sl-123")
+	out, err := runArgs(t, ts, "serverlets", "start", "00000000-0000-4000-8000-100000000123")
 	assertNoError(t, err)
 	assertContains(t, out, "start")
 	if !called {
@@ -214,40 +214,40 @@ func TestServerletsStart(t *testing.T) {
 
 func TestServerletsStop(t *testing.T) {
 	ts := newTestServer(t)
-	ts.on("POST", "/v2/serverlets/sl-123/stop", respondEmpty)
+	ts.on("POST", "/v2/serverlets/00000000-0000-4000-8000-100000000123/stop", respondEmpty)
 
-	out, err := runArgs(t, ts, "serverlets", "stop", "sl-123")
+	out, err := runArgs(t, ts, "serverlets", "stop", "00000000-0000-4000-8000-100000000123")
 	assertNoError(t, err)
 	assertContains(t, out, "stop")
 }
 
 func TestServerletsRestart(t *testing.T) {
 	ts := newTestServer(t)
-	ts.on("POST", "/v2/serverlets/sl-123/restart", respondEmpty)
+	ts.on("POST", "/v2/serverlets/00000000-0000-4000-8000-100000000123/restart", respondEmpty)
 
-	out, err := runArgs(t, ts, "serverlets", "restart", "sl-123")
+	out, err := runArgs(t, ts, "serverlets", "restart", "00000000-0000-4000-8000-100000000123")
 	assertNoError(t, err)
 	assertContains(t, out, "restart")
 }
 
 func TestServerletsLogs(t *testing.T) {
 	ts := newTestServer(t)
-	ts.on("GET", "/v2/serverlets/sl-123/logs", respond(200, []interface{}{
+	ts.on("GET", "/v2/serverlets/00000000-0000-4000-8000-100000000123/logs", respond(200, []interface{}{
 		map[string]interface{}{"ts": "2026-01-01T00:00:00Z", "msg": "started"},
 	}))
 
-	out, err := runArgs(t, ts, "serverlets", "logs", "--live=false", "sl-123")
+	out, err := runArgs(t, ts, "serverlets", "logs", "--live=false", "00000000-0000-4000-8000-100000000123")
 	assertNoError(t, err)
 	assertContains(t, out, "started")
 }
 
 func TestServerletsInstances(t *testing.T) {
 	ts := newTestServer(t)
-	ts.on("GET", "/v2/serverlets/sl-123/instances", respond(200, []interface{}{
+	ts.on("GET", "/v2/serverlets/00000000-0000-4000-8000-100000000123/instances", respond(200, []interface{}{
 		map[string]interface{}{"id": "inst-1", "state": "running", "cpu": 0.1, "ram": 128},
 	}))
 
-	out, err := runArgs(t, ts, "serverlets", "instances", "sl-123")
+	out, err := runArgs(t, ts, "serverlets", "instances", "00000000-0000-4000-8000-100000000123")
 	assertNoError(t, err)
 	assertContains(t, out, "inst-1")
 }
@@ -260,26 +260,26 @@ func TestServerletsStart_missingID(t *testing.T) {
 
 func TestServerletsLogsAndMetrics(t *testing.T) {
 	ts := newTestServer(t)
-	ts.on("GET", "/v2/serverlets/sl-1/logs", func(w http.ResponseWriter, r *http.Request) {
+	ts.on("GET", "/v2/serverlets/00000000-0000-4000-8000-100000000001/logs", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("limit") != "5" {
 			t.Errorf("expected limit=5, got %q", r.URL.RawQuery)
 		}
 		respond(200, []interface{}{map[string]interface{}{"message": "hello-log"}})(w, r)
 	})
-	ts.on("GET", "/v2/serverlets/sl-1/metrics", respond(200, map[string]interface{}{"cpu": "metric-value"}))
-	ts.on("GET", "/v2/serverlets/sl-1/instances/i-1/logs", respond(200, []interface{}{map[string]interface{}{"message": "inst-log"}}))
-	ts.on("GET", "/v2/serverlets/sl-1/instances/i-1/metrics", respond(200, map[string]interface{}{"cpu": "inst-metric"}))
+	ts.on("GET", "/v2/serverlets/00000000-0000-4000-8000-100000000001/metrics", respond(200, map[string]interface{}{"cpu": "metric-value"}))
+	ts.on("GET", "/v2/serverlets/00000000-0000-4000-8000-100000000001/instances/i-1/logs", respond(200, []interface{}{map[string]interface{}{"message": "inst-log"}}))
+	ts.on("GET", "/v2/serverlets/00000000-0000-4000-8000-100000000001/instances/i-1/metrics", respond(200, map[string]interface{}{"cpu": "inst-metric"}))
 
-	out, err := runArgs(t, ts, "serverlet", "logs", "--live=false", "--limit", "5", "sl-1")
+	out, err := runArgs(t, ts, "serverlet", "logs", "--live=false", "--limit", "5", "00000000-0000-4000-8000-100000000001")
 	assertNoError(t, err)
 	assertContains(t, out, "hello-log")
-	out, err = runArgs(t, ts, "serverlet", "metrics", "sl-1")
+	out, err = runArgs(t, ts, "serverlet", "metrics", "00000000-0000-4000-8000-100000000001")
 	assertNoError(t, err)
 	assertContains(t, out, "metric-value")
-	out, err = runArgs(t, ts, "serverlet", "instance", "logs", "--live=false", "sl-1", "i-1")
+	out, err = runArgs(t, ts, "serverlet", "instance", "logs", "--live=false", "00000000-0000-4000-8000-100000000001", "i-1")
 	assertNoError(t, err)
 	assertContains(t, out, "inst-log")
-	out, err = runArgs(t, ts, "serverlet", "instance", "metrics", "sl-1", "i-1")
+	out, err = runArgs(t, ts, "serverlet", "instance", "metrics", "00000000-0000-4000-8000-100000000001", "i-1")
 	assertNoError(t, err)
 	assertContains(t, out, "inst-metric")
 }
@@ -287,14 +287,14 @@ func TestServerletsLogsAndMetrics(t *testing.T) {
 func TestServerletsLifecycle(t *testing.T) {
 	ts := newTestServer(t)
 	for _, action := range []string{"start", "stop", "restart", "wake"} {
-		ts.on("POST", "/v2/serverlets/sl-1/"+action, respondEmpty)
-		out, err := runArgs(t, ts, "serverlet", action, "sl-1")
+		ts.on("POST", "/v2/serverlets/00000000-0000-4000-8000-100000000001/"+action, respondEmpty)
+		out, err := runArgs(t, ts, "serverlet", action, "00000000-0000-4000-8000-100000000001")
 		assertNoError(t, err)
 		assertContains(t, out, action)
 	}
 	for _, action := range []string{"start", "stop", "restart"} {
-		ts.on("POST", "/v2/serverlets/sl-1/instances/i-1/"+action, respondEmpty)
-		out, err := runArgs(t, ts, "serverlet", "instance", action, "sl-1", "i-1")
+		ts.on("POST", "/v2/serverlets/00000000-0000-4000-8000-100000000001/instances/i-1/"+action, respondEmpty)
+		out, err := runArgs(t, ts, "serverlet", "instance", action, "00000000-0000-4000-8000-100000000001", "i-1")
 		assertNoError(t, err)
 		assertContains(t, out, action)
 	}
@@ -303,8 +303,8 @@ func TestServerletsLifecycle(t *testing.T) {
 func TestServerletInstanceCommandsRequireIDs(t *testing.T) {
 	ts := newTestServer(t)
 	for _, args := range [][]string{
-		{"serverlet", "instance", "ls"}, {"serverlet", "instance"}, {"serverlet", "instance", "logs", "sl-1"},
-		{"serverlet", "instance", "metrics", "sl-1"}, {"serverlet", "instance", "start", "sl-1"},
+		{"serverlet", "instance", "ls"}, {"serverlet", "instance"}, {"serverlet", "instance", "logs", "00000000-0000-4000-8000-100000000001"},
+		{"serverlet", "instance", "metrics", "00000000-0000-4000-8000-100000000001"}, {"serverlet", "instance", "start", "00000000-0000-4000-8000-100000000001"},
 		{"serverlet", "logs"}, {"serverlet", "metrics"}, {"serverlet", "wake"},
 	} {
 		_, err := runArgs(t, ts, args...)
@@ -314,18 +314,18 @@ func TestServerletInstanceCommandsRequireIDs(t *testing.T) {
 
 func TestServerletInstanceLsAndErrors(t *testing.T) {
 	ts := newTestServer(t)
-	ts.on("GET", "/v2/serverlets/sl-1/instances", respond(200, []any{map[string]any{"id": "inst-9", "status": "running"}}))
-	for _, args := range [][]string{{"serverlet", "instance", "ls", "sl-1"}, {"serverlet", "instance", "sl-1"}} {
+	ts.on("GET", "/v2/serverlets/00000000-0000-4000-8000-100000000001/instances", respond(200, []any{map[string]any{"id": "inst-9", "status": "running"}}))
+	for _, args := range [][]string{{"serverlet", "instance", "ls", "00000000-0000-4000-8000-100000000001"}, {"serverlet", "instance", "00000000-0000-4000-8000-100000000001"}} {
 		out, err := runArgs(t, ts, args...)
 		assertNoError(t, err)
 		assertContains(t, out, "inst-9")
 	}
 
-	ts.on("POST", "/v2/serverlets/sl-1/instances/i-1/stop", respond(404, fixtureAPIError("gone")))
-	ts.on("GET", "/v2/serverlets/sl-1/metrics", respond(500, fixtureAPIError("boom")))
-	ts.on("POST", "/v2/serverlets/sl-1/start", respond(409, fixtureAPIError("busy")))
+	ts.on("POST", "/v2/serverlets/00000000-0000-4000-8000-100000000001/instances/i-1/stop", respond(404, fixtureAPIError("gone")))
+	ts.on("GET", "/v2/serverlets/00000000-0000-4000-8000-100000000001/metrics", respond(500, fixtureAPIError("boom")))
+	ts.on("POST", "/v2/serverlets/00000000-0000-4000-8000-100000000001/start", respond(409, fixtureAPIError("busy")))
 	for _, args := range [][]string{
-		{"serverlet", "instance", "stop", "sl-1", "i-1"}, {"serverlet", "metrics", "sl-1"}, {"serverlet", "start", "sl-1"},
+		{"serverlet", "instance", "stop", "00000000-0000-4000-8000-100000000001", "i-1"}, {"serverlet", "metrics", "00000000-0000-4000-8000-100000000001"}, {"serverlet", "start", "00000000-0000-4000-8000-100000000001"},
 	} {
 		_, err := runArgs(t, ts, args...)
 		assertError(t, err)
@@ -334,12 +334,12 @@ func TestServerletInstanceLsAndErrors(t *testing.T) {
 
 func TestServerletLifecycleJSON(t *testing.T) {
 	ts := newTestServer(t)
-	ts.on("POST", "/v2/serverlets/sl-1/restart", respondEmpty)
-	ts.on("POST", "/v2/serverlets/sl-1/instances/i-1/restart", respondEmpty)
-	out, err := runArgs(t, ts, "--log-format", "json", "serverlet", "restart", "sl-1")
+	ts.on("POST", "/v2/serverlets/00000000-0000-4000-8000-100000000001/restart", respondEmpty)
+	ts.on("POST", "/v2/serverlets/00000000-0000-4000-8000-100000000001/instances/i-1/restart", respondEmpty)
+	out, err := runArgs(t, ts, "--log-format", "json", "serverlet", "restart", "00000000-0000-4000-8000-100000000001")
 	assertNoError(t, err)
 	assertContains(t, out, "restart")
-	out, err = runArgs(t, ts, "--log-format", "json", "serverlet", "instance", "restart", "sl-1", "i-1")
+	out, err = runArgs(t, ts, "--log-format", "json", "serverlet", "instance", "restart", "00000000-0000-4000-8000-100000000001", "i-1")
 	assertNoError(t, err)
 	assertContains(t, out, "restart")
 }
@@ -374,7 +374,7 @@ func newShellServer(t *testing.T, handler func(*websocket.Conn)) *shellServer {
 }
 
 func (s *shellServer) wsURL() string {
-	return "ws" + strings.TrimPrefix(s.URL, "http") + "/v2/serverlets/sl-1/shell"
+	return "ws" + strings.TrimPrefix(s.URL, "http") + "/v2/serverlets/00000000-0000-4000-8000-100000000001/shell"
 }
 
 // captureStdout runs fn with os.Stdout redirected and returns what it wrote.
@@ -427,10 +427,10 @@ func TestShellWebsocketURL(t *testing.T) {
 
 func TestShellWebsocketURLForTargetsAnInstance(t *testing.T) {
 	client := services.NewApiClientWithToken("https://api.futrou.com", "token")
-	if got, _ := shellWebsocketURLFor(client, "sl-1", ""); got != "wss://api.futrou.com/v2/serverlets/sl-1/shell" {
+	if got, _ := shellWebsocketURLFor(client, "00000000-0000-4000-8000-100000000001", ""); got != "wss://api.futrou.com/v2/serverlets/00000000-0000-4000-8000-100000000001/shell" {
 		t.Fatalf("url = %s", got)
 	}
-	if got, _ := shellWebsocketURLFor(client, "sl-1", "i-2"); got != "wss://api.futrou.com/v2/serverlets/sl-1/instances/i-2/shell" {
+	if got, _ := shellWebsocketURLFor(client, "00000000-0000-4000-8000-100000000001", "i-2"); got != "wss://api.futrou.com/v2/serverlets/00000000-0000-4000-8000-100000000001/instances/i-2/shell" {
 		t.Fatalf("url = %s", got)
 	}
 }
@@ -594,10 +594,10 @@ func TestRunExecFailsWhenItCannotConnect(t *testing.T) {
 func TestShellAndExecCommandsValidateTheirArguments(t *testing.T) {
 	ts := newTestServer(t)
 	for args, want := range map[string]string{
-		"serverlet shell":        "serverlet ID required",
-		"serverlet exec":         "serverlet ID required",
-		"serverlet exec sl-1":    "command required",
-		"serverlet exec sl-1 --": "command required",
+		"serverlet shell": "missing the serverlet",
+		"serverlet exec":  "missing the serverlet",
+		"serverlet exec 00000000-0000-4000-8000-100000000001":    "give the command",
+		"serverlet exec 00000000-0000-4000-8000-100000000001 --": "give the command",
 	} {
 		_, err := runArgs(t, ts, strings.Fields(args)...)
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -692,16 +692,16 @@ func TestPumpShellStopsWhenTheServerCloses(t *testing.T) {
 func TestServerletsUpdate_cpuAndRam(t *testing.T) {
 	ts := newTestServer(t)
 	var received map[string]interface{}
-	ts.on("PATCH", "/v2/serverlets/sl-1", func(w http.ResponseWriter, r *http.Request) {
+	ts.on("PATCH", "/v2/serverlets/00000000-0000-4000-8000-100000000001", func(w http.ResponseWriter, r *http.Request) {
 		decodeBody(r, &received)
 		respond(200, fixtureServerlet())(w, r)
 	})
-	_, err := runArgs(t, ts, "serverlets", "update", "--cpu", "1.5", "--ram", "2048", "sl-1")
+	_, err := runArgs(t, ts, "serverlets", "update", "--cpu", "1.5", "--ram", "2048", "00000000-0000-4000-8000-100000000001")
 	assertNoError(t, err)
 	if received["cpu"] != 1.5 || received["ram"] != float64(2048) {
 		t.Errorf("body = %v", received)
 	}
-	_, err = runArgs(t, ts, "serverlets", "update", "--plan", "x", "sl-1")
+	_, err = runArgs(t, ts, "serverlets", "update", "--plan", "x", "00000000-0000-4000-8000-100000000001")
 	assertError(t, err)
 }
 
@@ -714,13 +714,13 @@ func TestServerletSizingFlagsAcceptUnits(t *testing.T) {
 			decodeBody(r, &created)
 			respond(201, fixtureServerlet())(w, r)
 		})
-		ts.on("PATCH", "/v2/serverlets/sl-1", func(w http.ResponseWriter, r *http.Request) {
+		ts.on("PATCH", "/v2/serverlets/00000000-0000-4000-8000-100000000001", func(w http.ResponseWriter, r *http.Request) {
 			decodeBody(r, &updated)
 			respond(200, fixtureServerlet())(w, r)
 		})
 		_, err := runArgs(t, ts, append([]string{"serverlet", "create", "--name", "a", "--image", "nginx", "--cpu", "0.5", "--ram", text}, scope...)...)
 		assertNoError(t, err)
-		_, err = runArgs(t, ts, "serverlet", "update", "--ram", text, "sl-1")
+		_, err = runArgs(t, ts, "serverlet", "update", "--ram", text, "00000000-0000-4000-8000-100000000001")
 		assertNoError(t, err)
 		if created["ram"] != want || created["cpu"] != 0.5 || updated["ram"] != want {
 			t.Errorf("--ram %s: created %v, updated %v, want %v", text, created, updated, want)
@@ -736,10 +736,84 @@ func TestServerletSizingFlagsRejectBadValuesBeforeAnyRequest(t *testing.T) {
 		ts := newTestServer(t) // fails the test on any request
 		_, err := runArgs(t, ts, append([]string{"serverlet", "create", "--name", "a", "--image", "nginx"}, flags...)...)
 		assertError(t, err)
-		_, err = runArgs(t, ts, append(append([]string{"serverlet", "update"}, flags...), "sl-1")...)
+		_, err = runArgs(t, ts, append(append([]string{"serverlet", "update"}, flags...), "00000000-0000-4000-8000-100000000001")...)
 		assertError(t, err)
 		if err != nil && !strings.Contains(err.Error(), flags[0]) {
 			t.Errorf("the error should name %s: %v", flags[0], err)
 		}
+	}
+}
+
+func TestServerletCreateNeedsOnlyAName(t *testing.T) {
+	const scope = "11111111-1111-1111-1111-111111111111"
+	for name, args := range map[string][]string{
+		"argument":            {"my-app"},
+		"flag":                {"--name", "my-app"},
+		"flag after the name": {"my-app", "--cpu", "1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ts := newTestServer(t)
+			var received map[string]interface{}
+			ts.on("POST", "/v2/serverlets", func(w http.ResponseWriter, r *http.Request) {
+				decodeBody(r, &received)
+				respond(201, fixtureServerlet())(w, r)
+			})
+			_, err := runArgs(t, ts, append([]string{"serverlet", "create", "--workspace", scope, "--project", "22222222-2222-2222-2222-222222222222"}, args...)...)
+			assertNoError(t, err)
+			if received["name"] != "my-app" {
+				t.Errorf("name = %v", received["name"])
+			}
+			for _, unset := range []string{"image", "ram", "entrypoint"} {
+				if _, ok := received[unset]; ok {
+					t.Errorf("%s must be left to Cloud: %v", unset, received)
+				}
+			}
+		})
+	}
+}
+
+func TestServerletCreateRejectsAMissingOrAmbiguousName(t *testing.T) {
+	for name, args := range map[string][]string{
+		"no name":   {},
+		"twice":     {"a", "A"},
+		"also flag": {"a", "--name", "a"},
+		"empty":     {"a", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ts := newTestServer(t) // any request would fail the test
+			_, err := runArgs(t, ts, append([]string{"serverlet", "create", "--workspace", "11111111-1111-1111-1111-111111111111", "--project", "22222222-2222-2222-2222-222222222222"}, args...)...)
+			assertError(t, err)
+		})
+	}
+}
+
+func TestServerletCreateSendsAnImageWhenGiven(t *testing.T) {
+	ts := newTestServer(t)
+	var received map[string]interface{}
+	ts.on("POST", "/v2/serverlets", func(w http.ResponseWriter, r *http.Request) {
+		decodeBody(r, &received)
+		respond(201, fixtureServerlet())(w, r)
+	})
+	_, err := runArgs(t, ts, "serverlet", "create", "web", "--image", "ubuntu:24.04", "--workspace", "11111111-1111-1111-1111-111111111111", "--project", "22222222-2222-2222-2222-222222222222")
+	assertNoError(t, err)
+	if received["image"] != "ubuntu:24.04" {
+		t.Errorf("image = %v", received["image"])
+	}
+}
+
+func TestServerletCreateSeveralMakesOneEachWithTheSameConfig(t *testing.T) {
+	ts := newTestServer(t)
+	var bodies []map[string]interface{}
+	ts.on("POST", "/v2/serverlets", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		decodeBody(r, &body)
+		bodies = append(bodies, body)
+		respond(201, map[string]any{"id": "x", "name": body["name"]})(w, r)
+	})
+	out, err := runArgs(t, ts, "serverlet", "create", "1", "2", "--cpu", "1", "--workspace", "11111111-1111-1111-1111-111111111111", "--project", "22222222-2222-2222-2222-222222222222")
+	assertNoError(t, err)
+	assertContains(t, out, "✓ 2 serverlets created: 1, 2")
+	if len(bodies) != 2 || bodies[0]["name"] != "1" || bodies[1]["name"] != "2" || bodies[0]["cpu"] != 1.0 || bodies[1]["cpu"] != 1.0 {
+		t.Fatalf("bodies = %v", bodies)
 	}
 }

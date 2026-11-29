@@ -24,8 +24,8 @@ func firstSet(c *cli.Context, names ...string) string {
 
 // workspaceFlag and projectFlag are shared by every command that needs to
 // resolve a workspace (and, where relevant, a project within it).
-var workspaceFlag = &cli.StringFlag{Name: "workspace", Usage: "Workspace name or ID (defaults to futrou.json|yaml, then the workspace selected at login)"}
-var projectFlag = &cli.StringFlag{Name: "project", Usage: "Project name or ID within the workspace (defaults to futrou.json|yaml, then \"default\")"}
+var workspaceFlag = &cli.StringFlag{Name: "workspace", Aliases: []string{"w"}, Usage: "Workspace name or ID (default: the current one)"}
+var projectFlag = &cli.StringFlag{Name: "project", Aliases: []string{"p"}, Usage: "Project name or ID (default: all when listing, \"default\" when creating)"}
 
 // resolveWorkspaceID resolves --workspace to a workspace ID. A UUID is used
 // directly; a name is looked up. If the flag is empty, it falls back to the
@@ -113,355 +113,6 @@ func resolveProjectID(c *cli.Context, workspaceID string) (string, error) {
 	return id, nil
 }
 
-var workspaceCommand = &cli.Command{
-	Name:  "workspace",
-	Usage: "Manage workspaces",
-	Subcommands: []*cli.Command{
-		{
-			Name:  "ls",
-			Usage: "List all workspaces",
-			Action: func(c *cli.Context) error {
-				client, err := requireAuth(c)
-				if err != nil {
-					return err
-				}
-				var result interface{}
-				_, err = client.RequestInto("GET", "/v2/workspaces", nil, &result)
-				if err != nil {
-					return err
-				}
-				if isJSON(c) {
-					return printJSON(result)
-				}
-				printTable(result, []string{"id", "name", "displayName", "currency", "createdAt"})
-				return nil
-			},
-		},
-		{
-			Name:      "show",
-			Usage:     "Show a workspace by ID",
-			ArgsUsage: "<id>",
-			Action:    showAction("workspace", "/v2/workspaces"),
-		},
-		{
-			Name:      "update",
-			Usage:     "Update a workspace",
-			ArgsUsage: "<id>",
-			Flags: []cli.Flag{
-				&cli.StringFlag{Name: "name", Usage: "Workspace name"},
-				&cli.StringFlag{Name: "display-name", Usage: "Display name"},
-			},
-			Action: func(c *cli.Context) error {
-				id := c.Args().First()
-				if id == "" {
-					return fmt.Errorf("workspace ID required")
-				}
-				client, err := requireAuth(c)
-				if err != nil {
-					return err
-				}
-				body := map[string]interface{}{}
-				if v := c.String("name"); v != "" {
-					body["name"] = v
-				}
-				if v := c.String("display-name"); v != "" {
-					body["displayName"] = v
-				}
-				if len(body) == 0 {
-					return fmt.Errorf("no fields to update")
-				}
-				var result interface{}
-				_, err = client.RequestInto("PATCH", "/v2/workspaces/"+id, body, &result)
-				if err != nil {
-					return err
-				}
-				if isJSON(c) {
-					return printJSON(result)
-				}
-				fmt.Println("✓ Workspace updated")
-				return nil
-			},
-		},
-		{
-			Name:      "rm",
-			Usage:     "Delete a workspace",
-			ArgsUsage: "<id>",
-			Action:    rmAction("workspace", "/v2/workspaces"),
-		},
-		{
-			Name:  "limit",
-			Usage: "Get resource limits for a workspace",
-			Flags: []cli.Flag{workspaceFlag},
-			Action: func(c *cli.Context) error {
-				workspaceID, err := resolveWorkspaceID(c)
-				if err != nil {
-					return err
-				}
-				client, err := requireAuth(c)
-				if err != nil {
-					return err
-				}
-				var result interface{}
-				_, err = client.RequestInto("GET", "/v2/workspaces/"+workspaceID+"/limits", nil, &result)
-				if err != nil {
-					return err
-				}
-				return printJSON(result)
-			},
-		},
-		{
-			Name:  "contact",
-			Usage: "Manage workspace billing contact",
-			Subcommands: []*cli.Command{
-				{
-					Name:  "show",
-					Usage: "Show the workspace billing contact",
-					Flags: []cli.Flag{workspaceFlag},
-					Action: func(c *cli.Context) error {
-						workspaceID, err := resolveWorkspaceID(c)
-						if err != nil {
-							return err
-						}
-						client, err := requireAuth(c)
-						if err != nil {
-							return err
-						}
-						var result interface{}
-						_, err = client.RequestInto("GET", "/v2/workspaces/"+workspaceID+"/contact", nil, &result)
-						if err != nil {
-							return err
-						}
-						return printJSON(result)
-					},
-				},
-				{
-					Name:  "update",
-					Usage: "Update the workspace billing contact",
-					Flags: []cli.Flag{
-						workspaceFlag,
-						&cli.StringFlag{Name: "first-name", Usage: "First name"},
-						&cli.StringFlag{Name: "last-name", Usage: "Last name"},
-						&cli.StringFlag{Name: "firstname", Hidden: true, Usage: "Same as --first-name"},
-						&cli.StringFlag{Name: "lastname", Hidden: true, Usage: "Same as --last-name"},
-						&cli.StringFlag{Name: "company", Usage: "Company name"},
-						&cli.StringFlag{Name: "email", Usage: "Contact email"},
-						&cli.StringFlag{Name: "phone", Usage: "Phone number"},
-						&cli.StringFlag{Name: "street-address", Usage: "Street address"},
-						&cli.StringFlag{Name: "city", Usage: "City"},
-						&cli.StringFlag{Name: "postal-code", Usage: "Postal code"},
-						&cli.StringFlag{Name: "country", Usage: "Country"},
-					},
-					Action: func(c *cli.Context) error {
-						workspaceID, err := resolveWorkspaceID(c)
-						if err != nil {
-							return err
-						}
-						client, err := requireAuth(c)
-						if err != nil {
-							return err
-						}
-						body := map[string]interface{}{}
-						if v := firstSet(c, "first-name", "firstname"); v != "" {
-							body["firstname"] = v
-						}
-						if v := firstSet(c, "last-name", "lastname"); v != "" {
-							body["lastname"] = v
-						}
-						if v := c.String("company"); v != "" {
-							body["company"] = v
-						}
-						if v := c.String("email"); v != "" {
-							body["email"] = v
-						}
-						if v := c.String("phone"); v != "" {
-							body["phone"] = v
-						}
-						if v := c.String("street-address"); v != "" {
-							body["streetAddress"] = v
-						}
-						if v := c.String("city"); v != "" {
-							body["city"] = v
-						}
-						if v := c.String("postal-code"); v != "" {
-							body["postalCode"] = v
-						}
-						if v := c.String("country"); v != "" {
-							body["country"] = v
-						}
-						if len(body) == 0 {
-							return fmt.Errorf("no fields to update")
-						}
-						var result interface{}
-						_, err = client.RequestInto("PATCH", "/v2/workspaces/"+workspaceID+"/contact", body, &result)
-						if err != nil {
-							return err
-						}
-						if isJSON(c) {
-							return printJSON(result)
-						}
-						fmt.Println("✓ Contact updated")
-						return nil
-					},
-				},
-			},
-		},
-		{
-			Name:  "user",
-			Usage: "Manage users in a workspace",
-			Subcommands: []*cli.Command{
-				{
-					Name:  "ls",
-					Usage: "List users in a workspace",
-					Flags: []cli.Flag{workspaceFlag},
-					Action: func(c *cli.Context) error {
-						workspaceID, err := resolveWorkspaceID(c)
-						if err != nil {
-							return err
-						}
-						client, err := requireAuth(c)
-						if err != nil {
-							return err
-						}
-						var result interface{}
-						_, err = client.RequestInto("GET", "/v2/workspaces/"+workspaceID+"/users", nil, &result)
-						if err != nil {
-							return err
-						}
-						if isJSON(c) {
-							return printJSON(result)
-						}
-						printTable(result, []string{"id", "userId", "role", "createdAt"})
-						return nil
-					},
-				},
-				{
-					Name:      "show",
-					Usage:     "Show a user in a workspace",
-					ArgsUsage: "<workspace-user-id>",
-					Flags:     []cli.Flag{workspaceFlag},
-					Action: func(c *cli.Context) error {
-						workspaceUserID := c.Args().First()
-						if workspaceUserID == "" {
-							return fmt.Errorf("workspace user ID required")
-						}
-						workspaceID, err := resolveWorkspaceID(c)
-						if err != nil {
-							return err
-						}
-						client, err := requireAuth(c)
-						if err != nil {
-							return err
-						}
-						var result interface{}
-						_, err = client.RequestInto("GET", "/v2/workspaces/"+workspaceID+"/users/"+workspaceUserID, nil, &result)
-						if err != nil {
-							return err
-						}
-						return printJSON(result)
-					},
-				},
-				{
-					Name:  "add",
-					Usage: "Add a user to a workspace",
-					Flags: []cli.Flag{
-						workspaceFlag,
-						&cli.StringFlag{Name: "user-id", Required: true, Usage: "User ID to add"},
-						&cli.StringFlag{Name: "role", Value: "viewer", Usage: "Role: none, viewer, developer, billing_manager, administrator, owner"},
-					},
-					Action: func(c *cli.Context) error {
-						workspaceID, err := resolveWorkspaceID(c)
-						if err != nil {
-							return err
-						}
-						client, err := requireAuth(c)
-						if err != nil {
-							return err
-						}
-						body := map[string]interface{}{
-							"userId": c.String("user-id"),
-							"role":   c.String("role"),
-						}
-						var result interface{}
-						_, err = client.RequestInto("POST", "/v2/workspaces/"+workspaceID+"/users", body, &result)
-						if err != nil {
-							return err
-						}
-						if isJSON(c) {
-							return printJSON(result)
-						}
-						fmt.Println("✓ User added to workspace")
-						printJSON(result)
-						return nil
-					},
-				},
-				{
-					Name:      "update",
-					Usage:     "Update a user's role in a workspace",
-					ArgsUsage: "<workspace-user-id>",
-					Flags: []cli.Flag{
-						workspaceFlag,
-						&cli.StringFlag{Name: "role", Required: true, Usage: "Role: none, viewer, developer, billing_manager, administrator, owner"},
-					},
-					Action: func(c *cli.Context) error {
-						workspaceUserID := c.Args().First()
-						if workspaceUserID == "" {
-							return fmt.Errorf("workspace user ID required")
-						}
-						workspaceID, err := resolveWorkspaceID(c)
-						if err != nil {
-							return err
-						}
-						client, err := requireAuth(c)
-						if err != nil {
-							return err
-						}
-						body := map[string]interface{}{"role": c.String("role")}
-						var result interface{}
-						_, err = client.RequestInto("PATCH", "/v2/workspaces/"+workspaceID+"/users/"+workspaceUserID, body, &result)
-						if err != nil {
-							return err
-						}
-						if isJSON(c) {
-							return printJSON(result)
-						}
-						fmt.Println("✓ User role updated")
-						return nil
-					},
-				},
-				{
-					Name:      "rm",
-					Usage:     "Remove a user from a workspace",
-					ArgsUsage: "<workspace-user-id>",
-					Flags:     []cli.Flag{workspaceFlag},
-					Action: func(c *cli.Context) error {
-						workspaceUserID := c.Args().First()
-						if workspaceUserID == "" {
-							return fmt.Errorf("workspace user ID required")
-						}
-						workspaceID, err := resolveWorkspaceID(c)
-						if err != nil {
-							return err
-						}
-						client, err := requireAuth(c)
-						if err != nil {
-							return err
-						}
-						_, err = client.RequestInto("DELETE", "/v2/workspaces/"+workspaceID+"/users/"+workspaceUserID, nil, nil)
-						if err != nil {
-							return err
-						}
-						if isJSON(c) {
-							return printJSON(map[string]string{"status": "removed"})
-						}
-						fmt.Println("✓ User removed from workspace")
-						return nil
-					},
-				},
-			},
-		},
-	},
-}
-
 // defaultWorkspaceFromAccount is the workspace to use when nothing names one and
 // no default is stored (a login from before defaults, or an API token): the
 // oldest workspace of the account, else the one the token belongs to. It is
@@ -498,6 +149,26 @@ func projectQuery(c *cli.Context) (string, error) {
 		return "", err
 	}
 	return "?" + url.Values{"workspaceId": {workspaceID}, "projectId": {projectID}}.Encode(), nil
+}
+
+// listQuery is the query string of a listing: every project of the workspace
+// (--workspace, else futrou.json, else the login's default workspace), narrowed
+// to one project only when --project names it. Unlike projectQuery it never falls
+// back to the project of futrou.json or to "default".
+func listQuery(c *cli.Context) (string, error) {
+	workspaceID, err := resolveWorkspaceID(c)
+	if err != nil {
+		return "", err
+	}
+	values := url.Values{"workspaceId": {workspaceID}}
+	if c.String("project") != "" {
+		projectID, err := resolveProjectID(c, workspaceID)
+		if err != nil {
+			return "", err
+		}
+		values.Set("projectId", projectID)
+	}
+	return "?" + values.Encode(), nil
 }
 
 // workspaceQuery is projectQuery for resources that belong to a workspace, not a

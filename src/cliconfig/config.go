@@ -167,3 +167,15 @@ func Save(cfg *CliConfig) error {
 
 	return os.WriteFile(path, data, 0600)
 }
+
+// SaveDefaultWorkspace stores the default workspace of apiUrl in cli.json and
+// leaves the rest of the file as it is: unlike Load followed by Save, nothing of
+// the environment (FUTROU_API_URL, FUTROU_API_TOKEN) is written.
+func SaveDefaultWorkspace(apiUrl, workspaceID string) error {
+	cfg, err := readStored()
+	if err != nil {
+		return err
+	}
+	cfg.SetDefaultWorkspace(apiUrl, workspaceID)
+	return Save(cfg)
+}

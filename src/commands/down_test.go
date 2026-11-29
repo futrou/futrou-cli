@@ -41,7 +41,7 @@ func downServer(t *testing.T) (*testServer, *[]string) {
 			respondEmpty(w, r)
 		})
 	}
-	ts.on("GET", "/v2/dns/dns-1/records", respond(http.StatusOK, []any{}))
+	ts.on("GET", "/v2/dns/00000000-0000-4000-8000-300000000001/records", respond(http.StatusOK, []any{}))
 	ts.on("GET", "/v2/workspaces/"+downWorkspaceID, respond(http.StatusOK, map[string]any{"id": downWorkspaceID, "name": "acme"}))
 	ts.on("DELETE", "/v2/projects/proj-1", func(w http.ResponseWriter, r *http.Request) {
 		deleted = append(deleted, "project")

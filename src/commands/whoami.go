@@ -17,7 +17,7 @@ var errNotLoggedIn = fmt.Errorf("you're not logged in — run 'futrou login'")
 
 var whoamiCommand = &cli.Command{
 	Name:  "whoami",
-	Usage: "Display the logged in user (or API key) and workspace (checks that the API token is still valid)",
+	Usage: "Show the logged in user/API token and the current workspace",
 	Action: func(c *cli.Context) error {
 		apiUrl := globalApiUrl(c)
 		cfg, err := cliconfig.Load()

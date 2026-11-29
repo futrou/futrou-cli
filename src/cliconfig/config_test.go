@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"futrou-cli/src/constants"
 	"futrou-cli/src/utils"
 )
 
@@ -418,4 +419,48 @@ func TestClearTokenForgetsOnlyTheToken(t *testing.T) {
 		t.Error("another API's token must stay")
 	}
 	(&CliConfig{}).ClearToken("https://x.example.com") // nothing stored: no panic
+}
+
+func TestSaveDefaultWorkspaceKeepsTheRestOfTheStoredConfig(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	cfg := &CliConfig{ApiUrl: "https://api.example.com"}
+	if err := cfg.SetToken("https://api.example.com", "stored"); err != nil {
+		t.Fatal(err)
+	}
+	cfg.SetDefaultWorkspace("https://other.example.com", "ws-other")
+	if err := Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	// values of the environment apply to one run and must not be written
+	t.Setenv("FUTROU_API_URL", "https://env.example.com")
+	t.Setenv("FUTROU_API_TOKEN", "from-env")
+
+	if err := SaveDefaultWorkspace("api.example.com", "ws-1"); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("FUTROU_API_URL", "")
+	t.Setenv("FUTROU_API_TOKEN", "")
+	got, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DefaultWorkspaceFor("https://api.example.com") != "ws-1" || got.DefaultWorkspaceFor("https://other.example.com") != "ws-other" {
+		t.Errorf("defaults = %v", got.DefaultWorkspaces)
+	}
+	if got.TokenFor("https://api.example.com") != "stored" || got.TokenFor("https://env.example.com") != "" || got.ApiUrl != "https://api.example.com" {
+		t.Errorf("config = %+v", got)
+	}
+}
+
+func TestSaveDefaultWorkspaceReportsAnUnreadableConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	// a directory where the file should be cannot be read
+	if err := os.MkdirAll(filepath.Join(home, constants.CliConfigDir, constants.CliConfigFile), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveDefaultWorkspace("https://api.example.com", "ws-1"); err == nil {
+		t.Fatal("expected an error")
+	}
 }

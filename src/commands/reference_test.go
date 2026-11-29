@@ -40,9 +40,9 @@ func TestReferenceUpToDate(t *testing.T) {
 func TestReferenceCoversCommandsAndFlags(t *testing.T) {
 	reference := ReferenceMarkdown()
 	for _, want := range []string{
-		"futrou deploy|up ", "futrou serverlet ls ", "futrou network create --name <string> ", "futrou server logs <id> ",
+		"futrou deploy|up ", "futrou serverlet ls ", "futrou network create <name>... [--name <string>] ", "futrou server logs <id> ",
 		"[--live]", "[LOG-OPTIONS]", "[--file|-f <string>]", "[--yes|-y]", "--instance <string>",
-		"futrou dns metrics <id> ", "futrou storage metrics <id> ", "futrou serverlet instance logs <id> <instance-id> [LOG-OPTIONS]",
+		"futrou dns metrics <name|id>... ", "futrou storage metrics <name|id>... ", "futrou serverlet instance logs <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]",
 		"# Deploy or upgrade resources based on futrou.json|yaml config",
 	} {
 		if !strings.Contains(reference, want) {

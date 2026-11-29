@@ -165,11 +165,16 @@ func fetchLogEntries(client *services.ApiClient, path string) (interface{}, erro
 // resourceLogsAction returns the Action for "<resource> logs <id>".
 func resourceLogsAction(label, collection string, opts logOptions) cli.ActionFunc {
 	return func(c *cli.Context) error {
-		id := c.Args().First()
-		if id == "" {
-			return fmt.Errorf("%s ID required", label)
+		spec := specFor(label, collection)
+		ref := c.Args().First()
+		if ref == "" {
+			return spec.missing()
 		}
 		client, err := requireAuth(c)
+		if err != nil {
+			return err
+		}
+		id, err := resolveOne(c, client, spec, ref)
 		if err != nil {
 			return err
 		}

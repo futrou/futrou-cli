@@ -12,7 +12,7 @@ var projectCommand = &cli.Command{
 	Subcommands: []*cli.Command{
 		{
 			Name:  "ls",
-			Usage: "List the projects of a workspace (defaults to futrou.json|yaml, then the login workspace)",
+			Usage: "List projects",
 			Flags: []cli.Flag{workspaceFlag},
 			Action: func(c *cli.Context) error {
 				query, err := workspaceQuery(c)
@@ -37,7 +37,7 @@ var projectCommand = &cli.Command{
 		},
 		{
 			Name:      "show",
-			Usage:     "Show a project by ID",
+			Usage:     "Show a project by name or ID",
 			ArgsUsage: "<id>",
 			Action:    showAction("project", "/v2/projects"),
 		},

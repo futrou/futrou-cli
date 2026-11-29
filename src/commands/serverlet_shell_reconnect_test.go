@@ -43,7 +43,7 @@ func newReconnectServer(t *testing.T, scripts ...func(conn *websocket.Conn)) *re
 }
 
 func (s *reconnectServer) url() string {
-	return "ws" + strings.TrimPrefix(s.URL, "http") + "/v2/serverlets/sl-1/shell"
+	return "ws" + strings.TrimPrefix(s.URL, "http") + "/v2/serverlets/00000000-0000-4000-8000-100000000001/shell"
 }
 
 func fastShellTimes(t *testing.T) {

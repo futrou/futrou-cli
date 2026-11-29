@@ -34,7 +34,7 @@ func TestDeployCreatesEveryDeclaredResourceWithYes(t *testing.T) {
 			t.Errorf("unexpected serverlet payload: %#v", body)
 		}
 		created = append(created, "serverlet")
-		writeJSON(w, map[string]any{"id": "sl-1"})
+		writeJSON(w, map[string]any{"id": "00000000-0000-4000-8000-100000000001"})
 	})
 	ts.on("POST", "/v2/storages", func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
@@ -64,7 +64,7 @@ func TestDeployReportsUpToDateWithoutPrompt(t *testing.T) {
 
 	ts := newTestServer(t)
 	ts.on("GET", "/v2/serverlets", respond(http.StatusOK, []any{
-		map[string]any{"id": "sl-1", "name": "web", "image": "nginx:latest", "cpu": 0.5},
+		map[string]any{"id": "00000000-0000-4000-8000-100000000001", "name": "web", "image": "nginx:latest", "cpu": 0.5},
 	}))
 
 	out, err := runArgs(t, ts, "deploy")
@@ -83,9 +83,9 @@ func TestDeployDestroyDeletesMatchingDeclaredResources(t *testing.T) {
 	}
 
 	ts := newTestServer(t)
-	ts.on("GET", "/v2/serverlets", respond(http.StatusOK, []any{map[string]any{"id": "sl-1", "name": "web"}}))
+	ts.on("GET", "/v2/serverlets", respond(http.StatusOK, []any{map[string]any{"id": "00000000-0000-4000-8000-100000000001", "name": "web"}}))
 	deleted := false
-	ts.on("DELETE", "/v2/serverlets/sl-1", func(w http.ResponseWriter, r *http.Request) {
+	ts.on("DELETE", "/v2/serverlets/00000000-0000-4000-8000-100000000001", func(w http.ResponseWriter, r *http.Request) {
 		deleted = true
 		respondEmpty(w, r)
 	})
@@ -270,10 +270,10 @@ func TestDeployShowsUpdateAndDeleteDetails(t *testing.T) {
 	}
 	ts := newTestServer(t)
 	var patched map[string]any
-	ts.on("GET", "/v2/serverlets", respond(http.StatusOK, []any{map[string]any{"id": "sl-1", "name": "web", "image": "nginx:1", "cpu": 0.5}}))
-	ts.on("PATCH", "/v2/serverlets/sl-1", func(w http.ResponseWriter, r *http.Request) {
+	ts.on("GET", "/v2/serverlets", respond(http.StatusOK, []any{map[string]any{"id": "00000000-0000-4000-8000-100000000001", "name": "web", "image": "nginx:1", "cpu": 0.5}}))
+	ts.on("PATCH", "/v2/serverlets/00000000-0000-4000-8000-100000000001", func(w http.ResponseWriter, r *http.Request) {
 		decodeBody(r, &patched)
-		respond(http.StatusOK, map[string]any{"id": "sl-1"})(w, r)
+		respond(http.StatusOK, map[string]any{"id": "00000000-0000-4000-8000-100000000001"})(w, r)
 	})
 
 	out, err := runArgs(t, ts, "deploy", "--yes")
@@ -321,12 +321,12 @@ func TestDeployReadsYAMLConfig(t *testing.T) {
 			ts.on("GET", "/v2/serverlets", respond(http.StatusOK, []any{}))
 			ts.on("POST", "/v2/networks", func(w http.ResponseWriter, r *http.Request) {
 				created = append(created, "network")
-				writeJSON(w, map[string]any{"id": "net-1"})
+				writeJSON(w, map[string]any{"id": "00000000-0000-4000-8000-200000000001"})
 			})
 			ts.on("POST", "/v2/serverlets", func(w http.ResponseWriter, r *http.Request) {
 				created = append(created, "serverlet")
 				decodeBody(r, &serverlet)
-				writeJSON(w, map[string]any{"id": "sl-1"})
+				writeJSON(w, map[string]any{"id": "00000000-0000-4000-8000-100000000001"})
 			})
 
 			out, err := runArgs(t, ts, "deploy", "--yes")
@@ -433,8 +433,8 @@ func TestDeployRefreshesTheConfigInItsOwnFormat(t *testing.T) {
 			ts.on("POST", "/v2/serverlets", func(w http.ResponseWriter, r *http.Request) {
 				created = true
 				// From now on the serverlet exists, so the refresh pulls it.
-				projectMocks(ts, []any{map[string]any{"id": "sl-1", "name": "web", "image": "nginx", "regionId": "reg-eu"}})
-				writeJSON(w, map[string]any{"id": "sl-1"})
+				projectMocks(ts, []any{map[string]any{"id": "00000000-0000-4000-8000-100000000001", "name": "web", "image": "nginx", "regionId": "reg-eu"}})
+				writeJSON(w, map[string]any{"id": "00000000-0000-4000-8000-100000000001"})
 			})
 
 			_, err := runArgs(t, ts, "deploy", "--yes")
@@ -471,7 +471,9 @@ func TestDeployDoesNotRewriteJavaScriptConfigs(t *testing.T) {
 	}
 	ts := newTestServer(t)
 	projectMocks(ts, nil)
-	ts.on("POST", "/v2/storages", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]any{"id": "st-1"}) })
+	ts.on("POST", "/v2/storages", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"id": "00000000-0000-4000-8000-500000000001"})
+	})
 	_, err := runArgs(t, ts, "deploy", "--yes")
 	assertNoError(t, err)
 	if data, _ := os.ReadFile(filepath.Join(dir, "futrou.mjs")); string(data) != source {
@@ -488,8 +490,8 @@ func TestDeployShowsDNSZoneAndRecordChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	ts := newTestServer(t)
-	ts.on("GET", "/v2/dns", respond(http.StatusOK, []any{map[string]any{"id": "dz-1", "domain": "example.com", "name": "example.com", "ttl": 0, "priority": 0}}))
-	ts.on("GET", "/v2/dns/dz-1/records", respond(http.StatusOK, []any{
+	ts.on("GET", "/v2/dns", respond(http.StatusOK, []any{map[string]any{"id": "00000000-0000-4000-8000-300000000099", "domain": "example.com", "name": "example.com", "ttl": 0, "priority": 0}}))
+	ts.on("GET", "/v2/dns/00000000-0000-4000-8000-300000000099/records", respond(http.StatusOK, []any{
 		map[string]any{"id": "r-1", "name": "www", "type": "A", "value": "192.0.2.1", "ttl": 300, "priority": 0},
 		map[string]any{"id": "r-2", "name": "old", "type": "A", "value": "192.0.2.9", "ttl": 300, "priority": 0},
 	}))
@@ -575,7 +577,7 @@ func TestDeployDockerComposeProject(t *testing.T) {
 				decodeBody(r, &body)
 				created = append(created, body["name"].(string))
 				bodies[body["name"].(string)] = body
-				writeJSON(w, map[string]any{"id": "sl-1"})
+				writeJSON(w, map[string]any{"id": "00000000-0000-4000-8000-100000000001"})
 			})
 
 			out, err := runArgs(t, ts, "deploy", "--yes")
@@ -698,7 +700,7 @@ func storageServer(t *testing.T) (*testServer, *[]string) {
 		var body map[string]any
 		decodeBody(r, &body)
 		created = append(created, body["name"].(string))
-		writeJSON(w, map[string]any{"id": "st-1"})
+		writeJSON(w, map[string]any{"id": "00000000-0000-4000-8000-500000000001"})
 	})
 	return ts, &created
 }
@@ -851,7 +853,7 @@ func TestDeployLifecycleInEveryConfigFormat(t *testing.T) {
 			assertNoError(t, err)
 			assertContains(t, out, "Applied 6 change(s).")
 			got := cloud.mutations()
-			if len(got) != 6 || got[0] != "POST /v2/networks" || got[1] != "POST /v2/serverlets" {
+			if len(got) != 7 || got[0] != "POST /v2/networks" || got[1] != "POST /v2/serverlets" {
 				t.Fatalf("mutations = %v", got)
 			}
 			if names := cloud.named("/v2/serverlets"); strings.Join(names, ",") != "db,web" {
@@ -910,9 +912,13 @@ func TestDeployUpdatesChangedResourcesAndDeletesRemovedOnes(t *testing.T) {
 		t.Fatalf("the removed cron must be deleted: %v", names)
 	}
 	for _, item := range cloud.items["/v2/serverlets"] {
-		if item["name"] == "web" && (item["image"] != "nginx:2" || item["env"].(map[string]any)["A"] != "2") {
+		if item["name"] == "web" && item["image"] != "nginx:2" {
 			t.Fatalf("web was not updated: %v", item)
 		}
+	}
+	// the env is a variable of the serverlet, not a field of it
+	if vars := cloud.items["/v2/variables"]; len(vars) != 1 || vars[0]["key"] != "A" || vars[0]["maskedValue"] != "2" {
+		t.Fatalf("the variable A must now be 2: %v", vars)
 	}
 	for _, call := range cloud.mutations()[mark:] {
 		if strings.HasPrefix(call, "POST") {

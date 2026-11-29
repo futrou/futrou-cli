@@ -12,10 +12,10 @@ var dnsCommand = &cli.Command{
 	Subcommands: []*cli.Command{
 		{
 			Name:  "ls",
-			Usage: "List DNS zones in a project (defaults to futrou.json|yaml, then the login workspace's \"default\" project)",
+			Usage: "List DNS zones (--project: only one project)",
 			Flags: []cli.Flag{workspaceFlag, projectFlag},
 			Action: func(c *cli.Context) error {
-				query, err := projectQuery(c)
+				query, err := listQuery(c)
 				if err != nil {
 					return err
 				}
@@ -23,6 +23,8 @@ var dnsCommand = &cli.Command{
 				if err != nil {
 					return err
 				}
+				spin := startProgress(c, "Listing DNS zones...")
+				defer spin.done()
 				var result interface{}
 				_, err = client.RequestInto("GET", "/v2/dns"+query, nil, &result)
 				if err != nil {
@@ -31,50 +33,29 @@ var dnsCommand = &cli.Command{
 				if isJSON(c) {
 					return printJSON(result)
 				}
-				printTable(result, []string{"id", "domain", "createdAt"})
+				withProjectNames(client, query, result)
+				spin.done()
+				printTable(result, []string{"id", "domain", "project", "createdAt"})
 				return nil
 			},
 		},
 		{
 			Name:      "show",
-			Usage:     "Show a DNS zone by ID",
+			Usage:     "Show a DNS zone by name or ID",
 			ArgsUsage: "<id>",
 			Action:    showAction("DNS zone", "/v2/dns"),
 		},
 		{
 			Name:  "create",
-			Usage: "Create a DNS zone (defaults to futrou.json|yaml, then the login workspace's \"default\" project)",
+			Usage: "Create DNS zones in the default project, or in --project",
 			Flags: []cli.Flag{
-				&cli.StringFlag{Name: "name", Required: true, Usage: "Zone domain name"},
+				&cli.StringFlag{Name: "name", Usage: "Zone domain name (or give one or more as arguments)"},
 				workspaceFlag,
 				projectFlag,
 			},
-			Action: func(c *cli.Context) error {
-				workspaceID, projectID, err := resolveScope(c)
-				if err != nil {
-					return err
-				}
-				client, err := requireAuth(c)
-				if err != nil {
-					return err
-				}
-				body := map[string]interface{}{
-					"domain":      c.String("name"),
-					"workspaceId": workspaceID,
-					"projectId":   projectID,
-				}
-				var result interface{}
-				_, err = client.RequestInto("POST", "/v2/dns", body, &result)
-				if err != nil {
-					return err
-				}
-				if isJSON(c) {
-					return printJSON(result)
-				}
-				fmt.Println("✓ DNS zone created")
-				printJSON(result)
-				return nil
-			},
+			Action: createAction(specFor("DNS zone", "/v2/dns"), "domain", "name", func(c *cli.Context) (map[string]interface{}, error) {
+				return map[string]interface{}{}, nil
+			}),
 		},
 		{
 			Name:      "update",
@@ -83,33 +64,13 @@ var dnsCommand = &cli.Command{
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "name", Usage: "Zone domain name"},
 			},
-			Action: func(c *cli.Context) error {
-				id := c.Args().First()
-				if id == "" {
-					return fmt.Errorf("DNS zone ID required")
-				}
-				client, err := requireAuth(c)
-				if err != nil {
-					return err
-				}
+			Action: updateAction(specFor("DNS zone", "/v2/dns"), []string{"name"}, func(c *cli.Context) (map[string]interface{}, error) {
 				body := map[string]interface{}{}
 				if v := c.String("name"); v != "" {
 					body["name"] = v
 				}
-				if len(body) == 0 {
-					return fmt.Errorf("no fields to update")
-				}
-				var result interface{}
-				_, err = client.RequestInto("PATCH", "/v2/dns/"+id, body, &result)
-				if err != nil {
-					return err
-				}
-				if isJSON(c) {
-					return printJSON(result)
-				}
-				fmt.Println("✓ DNS zone updated")
-				return nil
-			},
+				return body, nil
+			}),
 		},
 		{
 			Name:      "rm",

@@ -56,10 +56,10 @@ func TestStaticoLsShowAndVersions(t *testing.T) {
 
 	out, err = runArgs(t, ts, "statico", "show", "docs")
 	assertNoError(t, err)
-	assertContains(t, out, `"activeVersion": "v1"`)
-	assertContains(t, out, `"versions"`)
+	assertContains(t, out, "Active version:")
+	assertContains(t, out, "Versions:")
 
-	assertContains(t, out, `"status": "completed"`)
+	assertContains(t, out, "completed")
 }
 
 func TestStaticoHiddenPluralAlias(t *testing.T) {

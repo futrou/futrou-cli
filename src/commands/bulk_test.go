@@ -1,0 +1,384 @@
+package commands
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/urfave/cli/v2"
+)
+
+// bulkServer is a cloud with the workspace "acme", its project "demo" and two
+// storages, two serverlets and a proxy.
+func bulkServer(t *testing.T) (*testServer, *cloud) {
+	t.Helper()
+	ts, c := newCloudServer(t)
+	c.add("/v2/projects", map[string]any{"id": "proj-2", "name": "other", "workspaceId": "ws-1"})
+	c.add("/v2/storages", map[string]any{"id": "st-a", "name": "1", "size": 1.0, "projectId": "proj-1", "workspaceId": "ws-1"})
+	c.add("/v2/storages", map[string]any{"id": "st-b", "name": "2", "size": 1.0, "projectId": "proj-1", "workspaceId": "ws-1"})
+	c.add("/v2/storages", map[string]any{"id": "st-c", "name": "1", "size": 1.0, "projectId": "proj-2", "workspaceId": "ws-1"})
+	c.add("/v2/serverlets", map[string]any{"id": "sl-a", "name": "web", "projectId": "proj-1", "workspaceId": "ws-1"})
+	c.add("/v2/serverlets", map[string]any{"id": "sl-b", "name": "api", "projectId": "proj-1", "workspaceId": "ws-1"})
+	c.add("/v2/proxies", map[string]any{"id": "px-a", "domain": "www.example.com", "projectId": "proj-1", "workspaceId": "ws-1"})
+	return ts, c
+}
+
+func idsOf(c *cloud, path string) []string {
+	var ids []string
+	for _, item := range c.items[path] {
+		ids = append(ids, item["id"].(string))
+	}
+	return ids
+}
+
+func TestBulkRmByNameDeletesEach(t *testing.T) {
+	ts, c := bulkServer(t)
+	out, err := runArgs(t, ts, "serverlet", "rm", "web", "api", "--workspace", "acme")
+	assertNoError(t, err)
+	assertContains(t, out, "✓ 2 serverlets deleted: web, api")
+	if len(c.items["/v2/serverlets"]) != 0 {
+		t.Errorf("serverlets = %v", c.items["/v2/serverlets"])
+	}
+}
+
+func TestBulkRmOneKeepsTheSingleOutput(t *testing.T) {
+	ts, c := bulkServer(t)
+	out, err := runArgs(t, ts, "serverlet", "rm", "web", "--workspace", "acme")
+	assertNoError(t, err)
+	assertContains(t, out, "✓ Serverlet deleted")
+	if got := idsOf(c, "/v2/serverlets"); len(got) != 1 || got[0] != "sl-b" {
+		t.Errorf("serverlets = %v", got)
+	}
+}
+
+func TestBulkRmUnknownNameChangesNothing(t *testing.T) {
+	ts, c := bulkServer(t)
+	_, err := runArgs(t, ts, "serverlet", "rm", "web", "ghost", "--workspace", "acme")
+	assertError(t, err)
+	assertContains(t, err.Error(), `no serverlet named "ghost"`)
+	if len(c.items["/v2/serverlets"]) != 2 {
+		t.Error("nothing may be deleted when a name is unknown")
+	}
+}
+
+func TestBulkSameNameInTwoProjectsNeedsTheProject(t *testing.T) {
+	ts, c := bulkServer(t)
+	_, err := runArgs(t, ts, "storage", "rm", "1", "--workspace", "acme")
+	assertError(t, err)
+	assertContains(t, err.Error(), "more than one storage is named")
+	assertContains(t, err.Error(), "st-a")
+	assertContains(t, err.Error(), "st-c")
+	if len(c.items["/v2/storages"]) != 3 {
+		t.Error("nothing may be deleted")
+	}
+	_, err = runArgs(t, ts, "storage", "rm", "1", "2", "--workspace", "acme", "--project", "demo")
+	assertNoError(t, err)
+	if got := idsOf(c, "/v2/storages"); len(got) != 1 || got[0] != "st-c" {
+		t.Errorf("storages = %v, only the one of the other project stays", got)
+	}
+}
+
+func TestBulkNamesAndIDsMix(t *testing.T) {
+	ts, c := bulkServer(t)
+	const id = "019b1334-dabc-7000-8000-000000000001"
+	c.add("/v2/serverlets", map[string]any{"id": id, "name": "by-id", "projectId": "proj-1"})
+	_, err := runArgs(t, ts, "serverlet", "rm", id, "web", id, "--workspace", "acme")
+	assertNoError(t, err)
+	if got := idsOf(c, "/v2/serverlets"); len(got) != 1 || got[0] != "sl-b" {
+		t.Errorf("serverlets = %v (the same one twice is deleted once)", got)
+	}
+}
+
+func TestBulkRmReportsFailuresAndKeepsGoing(t *testing.T) {
+	ts, c := bulkServer(t)
+	c.fail("DELETE", "/v2/serverlets/sl-a", 500)
+	out, err := runArgs(t, ts, "serverlet", "rm", "web", "api", "--workspace", "acme")
+	assertError(t, err)
+	assertContains(t, err.Error(), "1 of 2 serverlets could not be deleted")
+	assertContains(t, err.Error(), "web:")
+	assertContains(t, out, "✓ 1 serverlet deleted: api")
+	if got := idsOf(c, "/v2/serverlets"); len(got) != 1 || got[0] != "sl-a" {
+		t.Errorf("serverlets = %v", got)
+	}
+}
+
+func TestBulkUpdateAppliesTheSameFieldsToEach(t *testing.T) {
+	ts, c := bulkServer(t)
+	out, err := runArgs(t, ts, "serverlet", "update", "web", "api", "--cpu", "1", "--workspace", "acme")
+	assertNoError(t, err)
+	assertContains(t, out, "✓ 2 serverlets updated: web, api")
+	for _, item := range c.items["/v2/serverlets"] {
+		if item["cpu"] != 1.0 {
+			t.Errorf("serverlet = %v", item)
+		}
+	}
+}
+
+func TestBulkUpdateStorageSizeWithUnits(t *testing.T) {
+	ts, c := bulkServer(t)
+	for size, want := range map[string]float64{"2": 2, "1GB": 1, "512M": 0.5, "1.5GiB": 1.5} {
+		_, err := runArgs(t, ts, "storage", "update", "1", "2", "--size", size, "--workspace", "acme", "--project", "demo")
+		assertNoError(t, err)
+		for _, item := range c.items["/v2/storages"] {
+			if item["projectId"] == "proj-1" && item["size"] != want {
+				t.Errorf("--size %s: storage = %v, want %v", size, item, want)
+			}
+		}
+	}
+	_, err := runArgs(t, ts, "storage", "update", "1", "--size", "lots", "--workspace", "acme", "--project", "demo")
+	assertError(t, err)
+	assertContains(t, err.Error(), "--size")
+}
+
+func TestBulkUpdateRefusesANewNameForSeveral(t *testing.T) {
+	ts, c := bulkServer(t)
+	before := len(c.mutations())
+	_, err := runArgs(t, ts, "serverlet", "update", "web", "api", "--name", "x", "--workspace", "acme")
+	assertError(t, err)
+	assertContains(t, err.Error(), "--name")
+	if len(c.mutations()) != before {
+		t.Error("nothing may change")
+	}
+	_, err = runArgs(t, ts, "serverlet", "update", "web", "--name", "web2", "--workspace", "acme")
+	assertNoError(t, err)
+}
+
+func TestBulkUpdateNeedsAFieldAndATarget(t *testing.T) {
+	ts, _ := bulkServer(t)
+	_, err := runArgs(t, ts, "serverlet", "update", "web", "--workspace", "acme")
+	assertError(t, err)
+	assertContains(t, err.Error(), "no fields")
+	_, err = runArgs(t, ts, "serverlet", "update", "--cpu", "1")
+	assertError(t, err)
+}
+
+func TestBulkShowAndMetricsOfSeveral(t *testing.T) {
+	ts, _ := bulkServer(t)
+	ts.on("GET", "/v2/serverlets/sl-a/metrics", respond(200, map[string]any{"cpu": 1}))
+	ts.on("GET", "/v2/serverlets/sl-b/metrics", respond(200, map[string]any{"cpu": 2}))
+	out, err := runArgs(t, ts, "--log-format", "json", "serverlet", "metrics", "web", "api", "--workspace", "acme")
+	assertNoError(t, err)
+	var line struct {
+		Msg string `json:"msg"`
+	}
+	if err := json.Unmarshal([]byte(out), &line); err != nil {
+		t.Fatal(err, out)
+	}
+	var results []map[string]float64
+	if err := json.Unmarshal([]byte(line.Msg), &results); err != nil || len(results) != 2 || results[0]["cpu"] != 1 || results[1]["cpu"] != 2 {
+		t.Errorf("results = %v, %v", results, err)
+	}
+	out, err = runArgs(t, ts, "serverlet", "show", "web", "api", "--workspace", "acme")
+	assertNoError(t, err)
+	assertContains(t, out, "sl-a")
+	assertContains(t, out, "sl-b")
+}
+
+func TestBulkProxyByDomain(t *testing.T) {
+	ts, c := bulkServer(t)
+	_, err := runArgs(t, ts, "proxy", "update", "WWW.example.com", "--target", "web:8080", "--workspace", "acme")
+	assertNoError(t, err)
+	if c.items["/v2/proxies"][0]["target"] != "web:8080" {
+		t.Errorf("proxy = %v", c.items["/v2/proxies"][0])
+	}
+}
+
+func TestBulkCreateMakesOneEachInTheDefaultProject(t *testing.T) {
+	ts, c := bulkServer(t)
+	out, err := runArgs(t, ts, "storage", "create", "a", "b", "--size", "1GB", "--workspace", "acme")
+	assertNoError(t, err)
+	assertContains(t, out, "✓ Created project default")
+	assertContains(t, out, "✓ 2 storages created: a, b")
+	var project map[string]any
+	for _, p := range c.items["/v2/projects"] {
+		if p["name"] == "default" {
+			project = p
+		}
+	}
+	if project == nil {
+		t.Fatal("the project default must be created when it does not exist")
+	}
+	created := 0
+	for _, s := range c.items["/v2/storages"] {
+		if s["name"] == "a" || s["name"] == "b" {
+			created++
+			if s["projectId"] != project["id"] || s["size"] != 1.0 {
+				t.Errorf("storage = %v", s)
+			}
+		}
+	}
+	if created != 2 {
+		t.Errorf("created %d", created)
+	}
+	// the second time the project is found, not created again
+	out, err = runArgs(t, ts, "storage", "create", "c", "--workspace", "acme")
+	assertNoError(t, err)
+	if strings.Contains(out, "Created project") {
+		t.Errorf("the project exists now: %s", out)
+	}
+	projects := 0
+	for _, p := range c.items["/v2/projects"] {
+		if p["name"] == "default" {
+			projects++
+		}
+	}
+	if projects != 1 {
+		t.Errorf("%d projects named default", projects)
+	}
+}
+
+func TestBulkCreateInTheNamedProject(t *testing.T) {
+	ts, c := bulkServer(t)
+	_, err := runArgs(t, ts, "serverlet", "create", "x", "--project", "other", "--workspace", "acme")
+	assertNoError(t, err)
+	last := c.items["/v2/serverlets"][len(c.items["/v2/serverlets"])-1]
+	if last["name"] != "x" || last["projectId"] != "proj-2" {
+		t.Errorf("serverlet = %v", last)
+	}
+	_, err = runArgs(t, ts, "serverlet", "create", "y", "--project", "brand-new", "--workspace", "acme")
+	assertNoError(t, err)
+	var created string
+	for _, p := range c.items["/v2/projects"] {
+		if p["name"] == "brand-new" {
+			created, _ = p["id"].(string)
+		}
+	}
+	last = c.items["/v2/serverlets"][len(c.items["/v2/serverlets"])-1]
+	if created == "" || last["projectId"] != created {
+		t.Errorf("a project that does not exist is created and used: %v", last)
+	}
+}
+
+func TestBulkCreateIgnoresTheProjectOfFutrouJSON(t *testing.T) {
+	dir := t.TempDir()
+	withWorkingDirectory(t, dir)
+	if err := os.WriteFile(filepath.Join(dir, "futrou.json"), []byte(`{"workspace":"acme","project":"demo"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ts, c := bulkServer(t)
+	_, err := runArgs(t, ts, "network", "create", "net")
+	assertNoError(t, err)
+	last := c.items["/v2/networks"][len(c.items["/v2/networks"])-1]
+	if last["projectId"] == "proj-1" {
+		t.Errorf("a new resource goes to the project default, not the one of futrou.json: %v", last)
+	}
+}
+
+func TestBulkCreateReportsPartialFailure(t *testing.T) {
+	ts, _ := bulkServer(t)
+	ts.routes["POST /v2/dns"] = func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		decodeBody(r, &body)
+		if body["domain"] == "bad.example.com" {
+			respond(400, map[string]string{"message": "invalid"})(w, r)
+			return
+		}
+		respond(201, map[string]any{"id": "dz-" + body["domain"].(string), "domain": body["domain"]})(w, r)
+	}
+	_, err := runArgs(t, ts, "dns", "create", "ok.example.com", "bad.example.com", "--workspace", "acme")
+	assertError(t, err)
+	assertContains(t, err.Error(), "1 of 2 DNS zones could not be created")
+	assertContains(t, err.Error(), "bad.example.com")
+}
+
+func TestShortWorkspaceAndProjectFlags(t *testing.T) {
+	ts, c := bulkServer(t)
+	out, err := runArgs(t, ts, "storage", "ls", "-w", "acme", "-p", "other")
+	assertNoError(t, err)
+	assertContains(t, out, "st-c")
+	if strings.Contains(out, "st-a") {
+		t.Errorf("-p narrows the list to the project: %s", out)
+	}
+	_, err = runArgs(t, ts, "storage", "create", "short", "-w", "acme", "-p", "other")
+	assertNoError(t, err)
+	last := c.items["/v2/storages"][len(c.items["/v2/storages"])-1]
+	if last["name"] != "short" || last["projectId"] != "proj-2" {
+		t.Errorf("storage = %v", last)
+	}
+	_, err = runArgs(t, ts, "storage", "rm", "short", "-w", "acme", "-p", "other")
+	assertNoError(t, err)
+}
+
+func TestListsShowTheProjectNameAfterTheName(t *testing.T) {
+	ts, _ := bulkServer(t)
+	for _, args := range [][]string{{"serverlet", "ls"}, {"storage", "ls"}, {"proxy", "ls"}} {
+		out, err := runArgs(t, ts, append(args, "-w", "acme")...)
+		assertNoError(t, err)
+		header := strings.Fields(strings.SplitN(out, "\n", 2)[0])
+		pos := map[string]int{}
+		for i, h := range header {
+			pos[h] = i
+		}
+		after := "NAME"
+		if args[0] == "proxy" {
+			after = "DOMAIN"
+		}
+		if pos["PROJECT"] != pos[after]+1 || pos["PROJECT"] == 0 {
+			t.Errorf("%v: PROJECT comes right after %s: %v", args, after, header)
+		}
+		if !strings.Contains(out, "demo") || strings.Contains(out, "proj-1") || strings.Contains(out, "PROJECT ID") {
+			t.Errorf("%v: rows show the project name, not its ID:\n%s", args, out)
+		}
+	}
+	out, err := runArgs(t, ts, "--log-format", "json", "serverlet", "ls", "-w", "acme")
+	assertNoError(t, err)
+	assertContains(t, out, `\"projectId\": \"proj-1\"`)
+	if strings.Contains(out, `\"project\":`) {
+		t.Errorf("JSON is the API's own answer: %s", out)
+	}
+}
+
+func TestInteractiveTerminalShowsWhatIsBeingDone(t *testing.T) {
+	enableLoader(t, true)
+	ts, _ := bulkServer(t)
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"serverlet", "ls", "-w", "acme"}, []string{"Listing serverlets..."}},
+		{[]string{"storage", "ls", "-w", "acme"}, []string{"Listing storages..."}},
+		{[]string{"proxy", "ls", "-w", "acme"}, []string{"Listing proxies..."}},
+		{[]string{"serverlet", "update", "web", "--cpu", "1", "-w", "acme"}, []string{"Updating serverlet web...", "✓ Serverlet updated: web"}},
+		{[]string{"serverlet", "update", "web", "api", "--cpu", "2", "-w", "acme"}, []string{"Updating 2 serverlets (1/2)...", "Updating 2 serverlets (2/2)...", "✓ 2 serverlets updated"}},
+		{[]string{"serverlet", "show", "web", "-w", "acme"}, []string{"Loading serverlet web..."}},
+		{[]string{"storage", "create", "x", "y", "-w", "acme", "-p", "demo"}, []string{"Creating 2 storages (1/2)...", "Creating 2 storages (2/2)...", "✓ 2 storages created"}},
+		{[]string{"serverlet", "rm", "web", "-w", "acme"}, []string{"Deleting serverlet web...", "✓ Serverlet deleted: web"}},
+	} {
+		out, err := runArgs(t, ts, tc.args...)
+		assertNoError(t, err)
+		last := -1
+		for _, want := range tc.want {
+			at := strings.Index(out, want)
+			if at < 0 || at < last {
+				t.Errorf("%v: want %q (in this order) in\n%s", tc.args, want, out)
+			}
+			last = at
+		}
+	}
+}
+
+func TestNothingIsShownAsProgressInAPipeOrInJSON(t *testing.T) {
+	enableLoader(t, false)
+	ts, _ := bulkServer(t)
+	for _, args := range [][]string{{"serverlet", "ls", "-w", "acme"}, {"serverlet", "update", "web", "--cpu", "1", "-w", "acme"}, {"serverlet", "rm", "api", "-w", "acme"}} {
+		out, err := runArgs(t, ts, args...)
+		assertNoError(t, err)
+		for _, word := range []string{"Listing", "Updating", "Deleting", "Loading", "Creating"} {
+			if strings.Contains(out, word) {
+				t.Errorf("%v: no progress outside a terminal: %s", args, out)
+			}
+		}
+	}
+	// the real check of a terminal is never true under test, and JSON mode turns it off
+	old := loaderEnabled
+	loaderEnabled = func(c *cli.Context) bool { return !isJSON(c) }
+	t.Cleanup(func() { loaderEnabled = old })
+	out, err := runArgs(t, ts, "--log-format", "json", "serverlet", "ls", "-w", "acme")
+	assertNoError(t, err)
+	if strings.Contains(out, "Listing") {
+		t.Errorf("JSON output is only JSON: %s", out)
+	}
+}

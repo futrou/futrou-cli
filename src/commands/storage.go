@@ -2,9 +2,14 @@ package commands
 
 import (
 	"fmt"
+	"math"
+	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"futrou-cli/src/services"
@@ -19,13 +24,13 @@ var storageCommand = &cli.Command{
 	Subcommands: []*cli.Command{
 		{
 			Name:  "ls",
-			Usage: "List storages in a project (defaults to futrou.json|yaml, then the login workspace's \"default\" project)",
+			Usage: "List storages (--project: only one project)",
 			Flags: []cli.Flag{
 				workspaceFlag,
 				projectFlag,
 			},
 			Action: func(c *cli.Context) error {
-				workspaceID, projectID, err := resolveScope(c)
+				query, err := listQuery(c)
 				if err != nil {
 					return err
 				}
@@ -33,61 +38,40 @@ var storageCommand = &cli.Command{
 				if err != nil {
 					return err
 				}
-				result, err := listStoragesForProject(client, workspaceID, projectID)
-				if err != nil {
+				spin := startProgress(c, "Listing storages...")
+				defer spin.done()
+				var result []interface{}
+				if _, err := client.RequestInto("GET", "/v2/storages"+query, nil, &result); err != nil {
 					return err
 				}
 				if isJSON(c) {
 					return printJSON(result)
 				}
-				printTable(result, []string{"id", "name", "projectId", "size", "regionId", "createdAt"})
+				withProjectNames(client, query, result)
+				withStorageUsage(client, result)
+				spin.done()
+				printTable(result, []string{"id", "name", "project", "size", "usage", "createdAt"})
 				return nil
 			},
 		},
 		{
 			Name:      "show",
-			Usage:     "Show a storage by ID",
+			Usage:     "Show a storage by name or ID",
 			ArgsUsage: "<id>",
 			Action:    showAction("storage", "/v2/storages"),
 		},
 		{
 			Name:  "create",
-			Usage: "Create a storage (defaults to futrou.json|yaml, then the login workspace's \"default\" project)",
+			Usage: "Create storages in the default project, or in --project",
 			Flags: []cli.Flag{
-				&cli.StringFlag{Name: "name", Required: true, Usage: "Storage name"},
-				&cli.Float64Flag{Name: "size", Usage: "Optional storage size in GB (for example 10 or 0.5)", DefaultText: "set by Cloud, 1 GB"},
+				&cli.StringFlag{Name: "name", Usage: "Storage name (or give one or more as arguments)"},
+				&cli.StringFlag{Name: "size", Usage: "Size (10, 512M, 1G)", DefaultText: "set by Cloud"},
 				workspaceFlag,
 				projectFlag,
 			},
-			Action: func(c *cli.Context) error {
-				workspaceID, projectID, err := resolveScope(c)
-				if err != nil {
-					return err
-				}
-				client, err := requireAuth(c)
-				if err != nil {
-					return err
-				}
-				body := map[string]interface{}{
-					"name":        c.String("name"),
-					"workspaceId": workspaceID,
-					"projectId":   projectID,
-				}
-				if c.IsSet("size") {
-					body["size"] = c.Float64("size")
-				}
-				var result interface{}
-				_, err = client.RequestInto("POST", "/v2/storages", body, &result)
-				if err != nil {
-					return err
-				}
-				if isJSON(c) {
-					return printJSON(result)
-				}
-				fmt.Println("✓ Storage created")
-				printJSON(result)
-				return nil
-			},
+			Action: createAction(specFor("storage", "/v2/storages"), "name", "name", func(c *cli.Context) (map[string]interface{}, error) {
+				return storageSizeField(c)
+			}),
 		},
 		{
 			Name:      "update",
@@ -95,38 +79,18 @@ var storageCommand = &cli.Command{
 			ArgsUsage: "<id>",
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "name", Usage: "New name"},
-				&cli.Float64Flag{Name: "size", Usage: "New storage size in GB"},
+				&cli.StringFlag{Name: "size", Usage: "New size (10, 512M, 1G)"},
 			},
-			Action: func(c *cli.Context) error {
-				id := c.Args().First()
-				if id == "" {
-					return fmt.Errorf("storage ID required")
-				}
-				client, err := requireAuth(c)
+			Action: updateAction(specFor("storage", "/v2/storages"), []string{"name"}, func(c *cli.Context) (map[string]interface{}, error) {
+				body, err := storageSizeField(c)
 				if err != nil {
-					return err
+					return nil, err
 				}
-				body := map[string]interface{}{}
 				if v := c.String("name"); v != "" {
 					body["name"] = v
 				}
-				if c.IsSet("size") {
-					body["size"] = c.Float64("size")
-				}
-				if len(body) == 0 {
-					return fmt.Errorf("no fields to update")
-				}
-				var result interface{}
-				_, err = client.RequestInto("PATCH", "/v2/storages/"+id, body, &result)
-				if err != nil {
-					return err
-				}
-				if isJSON(c) {
-					return printJSON(result)
-				}
-				fmt.Println("✓ Storage updated")
-				return nil
-			},
+				return body, nil
+			}),
 		},
 		{
 			Name:      "rm",
@@ -815,4 +779,94 @@ var storageInstancesAction = func(c *cli.Context) error {
 	}
 	printTable(result, []string{"id", "status", "createdAt"})
 	return nil
+}
+
+// storageSizeField is the "size" of a storage from --size: GB, or with a unit.
+func storageSizeField(c *cli.Context) (map[string]interface{}, error) {
+	fields := map[string]interface{}{}
+	if c.IsSet("size") {
+		size, err := utils.ParseStorageGB(c.String("size"))
+		if err != nil {
+			return nil, fmt.Errorf("--size: %w", err)
+		}
+		fields["size"] = size
+	}
+	return fields, nil
+}
+
+// withStorageUsage adds "usage", how much of a storage is used ("1.2 GiB (8%)"), to
+// every row of a listing. The list does not carry it: it is the latest sample in the
+// metrics of each storage, read with a few requests at a time. A storage whose
+// metrics cannot be read shows "-".
+func withStorageUsage(client *services.ApiClient, rows []interface{}) {
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 8)
+	for _, row := range rows {
+		storage, ok := row.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		id, _ := storage["id"].(string)
+		if id == "" {
+			continue
+		}
+		wg.Add(1)
+		slots <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			var metrics map[string]interface{}
+			if _, err := client.RequestInto("GET", "/v2/storages/"+url.PathEscape(id)+"/metrics", nil, &metrics); err == nil {
+				if usage, ok := storageUsage(metrics); ok {
+					storage["usage"] = usage
+				}
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+// storageUsage reads the used and total bytes of the latest sample from the
+// metrics of a storage, which are either the sample itself or one per window
+// ("sizeBytes" and "availableBytes" in each).
+func storageUsage(metrics map[string]interface{}) (string, bool) {
+	candidates := []map[string]interface{}{metrics}
+	windows := make([]string, 0, len(metrics))
+	for name := range metrics {
+		windows = append(windows, name)
+	}
+	sort.Strings(windows)
+	for _, name := range windows {
+		if window, ok := metrics[name].(map[string]interface{}); ok {
+			candidates = append(candidates, window)
+		}
+	}
+	for _, candidate := range candidates {
+		size, sizeOK := candidate["sizeBytes"].(float64)
+		available, availableOK := candidate["availableBytes"].(float64)
+		if !sizeOK || !availableOK || size <= 0 {
+			continue
+		}
+		used := max(size-available, 0)
+		return fmt.Sprintf("%s (%d%%)", sizeInGB(used), int(math.Round(used/size*100))), true
+	}
+	return "", false
+}
+
+// sizeInGB writes a number of bytes as "1.2 GiB", or in MiB below one gibibyte.
+func sizeInGB(bytes float64) string {
+	const mb, gb = 1 << 20, 1 << 30
+	switch {
+	case bytes >= gb:
+		return trimFloat1(bytes/gb) + " GiB"
+	case bytes >= mb:
+		return trimFloat1(bytes/mb) + " MiB"
+	case bytes > 0:
+		return "<1 MiB"
+	}
+	return "0 GiB"
+}
+
+func trimFloat1(v float64) string {
+	return strconv.FormatFloat(math.Round(v*10)/10, 'f', -1, 64)
 }

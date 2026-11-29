@@ -13,7 +13,8 @@ import (
 func Execute() {
 	app := newApp()
 	if err := runApp(app, os.Args); err != nil {
-		logger.Fatal("%v", explainAuthError(err))
+		printError(err)
+		os.Exit(1)
 	}
 }
 
@@ -52,10 +53,9 @@ func globalApiToken(c *cli.Context) string {
 var appLevelFlags = []cli.Flag{
 	&cli.StringFlag{
 		Name:    "log-format",
-		Usage:   "Output format: text or json",
+		Usage:   "Output format: `text|json`. text (default) is for people, json for scripts and agents",
 		Value:   constants.DefaultLogFormat,
 		EnvVars: []string{constants.EnvLogFormat},
-		Hidden:  true,
 	},
 	&cli.StringFlag{
 		Name:    "api-url",
@@ -147,6 +147,7 @@ var perCommandFlags = []cli.Flag{
 // c.Bool/c.String here always resolve to values set at or below this exact
 // context, never a shadowed ancestor value.
 func applyGlobalFlagShorthands(c *cli.Context) error {
+	rememberCommand(c)
 	// An empty FUTROU_API_URL counts as set to urfave, but it chooses nothing.
 	urlChosen := func() bool {
 		for _, ctx := range c.Lineage() {
@@ -196,6 +197,7 @@ func withGlobalFlags(command *cli.Command) *cli.Command {
 	}
 
 	cloned := *command
+	cloned.OnUsageError = onUsageError
 	cloned.Flags = append(append(append([]cli.Flag{}, perCommandFlags...), leafOverrideFlags()...), cloned.Flags...)
 
 	if len(command.Subcommands) > 0 {
@@ -242,10 +244,14 @@ func buildApp() *cli.App {
 			if c.Bool("version") {
 				return versionCommand.Action(c)
 			}
+			if c.Args().Present() {
+				return usageErr("unknown command %q: run 'futrou --help' for the list of commands", c.Args().First())
+			}
 			return cli.ShowAppHelp(c)
 		},
-		Commands: appCommands(),
-		Before:   applyGlobalFlagShorthands,
+		Commands:     appCommands(),
+		OnUsageError: onUsageError,
+		Before:       applyGlobalFlagShorthands,
 		ExitErrHandler: func(c *cli.Context, err error) {
 			if err == nil {
 				return
@@ -273,19 +279,20 @@ func appCommands() []*cli.Command {
 		loginCommand,
 		logoutCommand,
 		whoamiCommand,
+		limitsCommand,
+		switchCommand,
 		configCommand,
 
 		initCommand,
 
-		workspaceCommand,
-		projectCommand,
-		serverCommand,
+		bulkCommands(projectCommand, refSpecs["/v2/projects"], "show", "rm"),
+		bulkCommands(serverCommand, refSpecs["/v2/servers"], "show", "rm", "update", "metrics"),
 
-		serverletCommand,
-		networkCommand,
-		proxyCommand,
-		dnsCommand,
-		storageCommand,
+		scopeAll(bulkCommands(serverletCommand, refSpecs["/v2/serverlets"], "show", "rm", "update", "metrics", "create"), refSpecs["/v2/serverlets"]),
+		bulkCommands(networkCommand, refSpecs["/v2/networks"], "show", "rm", "update", "metrics", "create"),
+		bulkCommands(proxyCommand, refSpecs["/v2/proxies"], "show", "rm", "update", "metrics", "create"),
+		bulkCommands(dnsCommand, refSpecs["/v2/dns"], "show", "rm", "update", "metrics", "create"),
+		bulkCommands(storageCommand, refSpecs["/v2/storages"], "show", "rm", "update", "metrics", "create"),
 		staticoCommand,
 		logsCommand,
 
