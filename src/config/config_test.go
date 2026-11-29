@@ -22,7 +22,7 @@ import (
 func TestLoadConfigPrefersJSONAndValidates(t *testing.T) {
 	dir := t.TempDir()
 	jsonPath := filepath.Join(dir, "futrou.json")
-	if err := os.WriteFile(jsonPath, []byte(`{"serverlets":[{"name":"api","image":"example/api","serverletPlanId":"plan-1"}]}`), 0644); err != nil {
+	if err := os.WriteFile(jsonPath, []byte(`{"serverlets":[{"name":"api","image":"example/api","cpu": 0.5}]}`), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "futrou.js"), []byte("throw new Error('must not run')"), 0644); err != nil {
@@ -52,7 +52,7 @@ func TestLoadConfigEndToEndFromDisk(t *testing.T) {
   "$schema": "https://futrou.com/futrou.schema.json",
   "workspace": "acme",
   "project": "website",
-  "serverlets": [{"name":"web","image":"nginx:latest","serverletPlanId":"plan-1"}],
+  "serverlets": [{"name":"web","image":"nginx:latest","cpu": 0.5}],
   "dns": [{"name":"example.com","domain":"example.com","ttl":300,"priority":10}],
   "proxies": [{"domain":"example.com","type":"http","target":"web:8080","port":443}],
   "storages": [{"name":"uploads"}],
@@ -72,7 +72,7 @@ func TestLoadConfigEndToEndFromDisk(t *testing.T) {
 	if cfg.Schema != "https://futrou.com/futrou.schema.json" || cfg.Workspace != "acme" || cfg.Project != "website" {
 		t.Fatalf("unexpected selectors: %#v", cfg)
 	}
-	if len(cfg.Serverlets) != 1 || cfg.Serverlets[0].Name != "web" || cfg.Serverlets[0].ServerletPlanId != "plan-1" {
+	if len(cfg.Serverlets) != 1 || cfg.Serverlets[0].Name != "web" || cfg.Serverlets[0].Cpu != 0.5 {
 		t.Fatalf("serverlets were not decoded: %#v", cfg.Serverlets)
 	}
 	if len(cfg.DNS) != 1 || cfg.DNS[0].Domain != "example.com" || cfg.DNS[0].TTL != 300 || cfg.DNS[0].Priority != 10 {
@@ -125,7 +125,7 @@ func TestLoadConfigExecutesDefaultExportFunction(t *testing.T) {
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "futrou.mjs")
-	source := `export default async () => ({ serverlets: [{ name: "api", image: "example/api", serverletPlanId: "plan-1" }] })`
+	source := `export default async () => ({ serverlets: [{ name: "api", image: "example/api", cpu: 0.5 }] })`
 	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -531,7 +531,7 @@ func TestExamplesUseEveryServerletOption(t *testing.T) {
 			serverlet = item.(map[string]interface{})
 		}
 	}
-	for _, key := range []string{"name", "image", "serverletPlanId", "regionId", "env", "mounts", "ports", "networks", "entrypoint", "cwd",
+	for _, key := range []string{"name", "image", "cpu", "ram", "regionId", "env", "mounts", "ports", "networks", "entrypoint", "cwd",
 		"user", "needs", "healthcheck", "healthcheckInterval", "healthcheckTimeout", "healthcheckRetries", "startTimeout", "stopTimeout",
 		"minInstances", "maxInstances", "scaling", "strategy"} {
 		if _, ok := serverlet[key]; !ok {
@@ -984,7 +984,7 @@ func TestKeyedCollectionsLoadLikeLists(t *testing.T) {
 networks:
   backend: {internal: true}
 storages:
-  data: {storagePlanId: sp-1}
+  data: {size: 10}
 serverlets:
   web:
     image: nginx
@@ -1002,7 +1002,7 @@ crons:
 `
 	listed := `
 networks: [{name: backend, internal: true}]
-storages: [{name: data, storagePlanId: sp-1}]
+storages: [{name: data, size: 10}]
 serverlets:
   - {name: db, image: postgres}
   - {name: web, image: nginx, needs: ["db:healthy"], networks: [backend]}
@@ -1742,14 +1742,13 @@ func TestProjectCommandsAreLoadedSavedAndKeptByAPull(t *testing.T) {
 	}
 }
 
-// The API expands relations in its list responses. serverletPlan carries cpu as a
-// decimal string ("8.00") and ram as a number, which the generated model rejects;
-// the pulled config only needs the plan's ID, so expanded relations are dropped.
+// The API expands relations in its list responses (a region next to regionId, a cron plan next to cronPlanId);
+// the pulled config only needs the ID, so expanded relations are dropped. A serverlet keeps its own cpu and ram.
 func TestPullIgnoresExpandedRelationsOfTheAPI(t *testing.T) {
 	api := pullFixture()
 	api["/v2/serverlets"] = []map[string]interface{}{{
-		"id": "sl-1", "name": "web", "image": "nginx", "serverletPlanId": "plan-1",
-		"serverletPlan": map[string]interface{}{"id": "plan-1", "name": "3xl", "cpu": "8.00", "ram": 12288},
+		"id": "sl-1", "name": "web", "image": "nginx", "cpu": 0.5, "ram": 512,
+		"region": map[string]interface{}{"id": "reg-1", "name": "europe"},
 	}}
 	api["/v2/networks"] = []map[string]interface{}{{
 		"id": "net-1", "name": "backend", "regionId": "reg-1",
@@ -1759,11 +1758,11 @@ func TestPullIgnoresExpandedRelationsOfTheAPI(t *testing.T) {
 	if err := cfg.Pull(api, ""); err != nil {
 		t.Fatalf("pull must accept the API's expanded relations: %v", err)
 	}
-	if len(cfg.Serverlets) != 1 || cfg.Serverlets[0].ServerletPlanId != "plan-1" {
-		t.Fatalf("the plan ID must survive: %#v", cfg.Serverlets)
+	if len(cfg.Serverlets) != 1 || cfg.Serverlets[0].Cpu != 0.5 || cfg.Serverlets[0].Ram != 512 {
+		t.Fatalf("cpu and ram must survive: %#v", cfg.Serverlets)
 	}
 	data, _ := cfg.ToJSON()
-	for _, leaked := range []string{`"serverletPlan"`, `"cpu"`, `"region":`} {
+	for _, leaked := range []string{`"serverletPlan"`, `"region":`} {
 		if strings.Contains(string(data), leaked) {
 			t.Errorf("pulled config must not contain %s:\n%s", leaked, data)
 		}
@@ -1793,5 +1792,62 @@ func TestPullMapsMountsToPathAndStorage(t *testing.T) {
 	}
 	if got := cfg.Serverlets[0].Mounts; !reflect.DeepEqual(got, map[string]string{"/data": "st-1"}) {
 		t.Fatalf("mounts = %v, want {/data: st-1}", got)
+	}
+}
+
+func TestLoadReadsCpuAndRamAsNumbersOrStrings(t *testing.T) {
+	for name, content := range map[string]string{
+		"futrou.json": `{"serverlets":[{"name":"a","image":"x","cpu":"0.5","ram":"1.5GiB"},{"name":"b","image":"x","cpu":2,"ram":512},{"name":"c","image":"x","ram":"512"}]}`,
+		"futrou.yaml": "serverlets:\n  - {name: a, image: x, cpu: '0.5', ram: 1.5GiB}\n  - {name: b, image: x, cpu: 2, ram: 512}\n  - {name: c, image: x, ram: '512'}\n",
+		"futrou.mjs":  `export default {serverlets: [{name: "a", image: "x", cpu: "0.5", ram: "1.5GiB"}, {name: "b", image: "x", cpu: 2, ram: 512}, {name: "c", image: "x", ram: "512"}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if strings.HasSuffix(name, ".mjs") {
+				if _, err := exec.LookPath("node"); err != nil {
+					t.Skip("node is not installed")
+				}
+			}
+			path := filepath.Join(t.TempDir(), name)
+			if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+				t.Fatal(err)
+			}
+			cfg := &Config{}
+			if _, err := cfg.Load("", path); err != nil {
+				t.Fatal(err)
+			}
+			a, b, c := cfg.Serverlets[0], cfg.Serverlets[1], cfg.Serverlets[2]
+			if a.Cpu != 0.5 || a.Ram != 1536 || b.Cpu != 2 || b.Ram != 512 || c.Cpu != 0 || c.Ram != 512 {
+				t.Fatalf("sizes = %v/%v %v/%v %v/%v", a.Cpu, a.Ram, b.Cpu, b.Ram, c.Cpu, c.Ram)
+			}
+			data, err := cfg.ToJSON()
+			if err != nil || !strings.Contains(string(data), `"ram": 1536`) || !strings.Contains(string(data), `"cpu": 0.5`) {
+				t.Fatalf("sizes are saved as numbers: %v\n%s", err, data)
+			}
+		})
+	}
+}
+
+func TestLoadRejectsBadCpuAndRam(t *testing.T) {
+	for _, field := range []string{`"ram":"lots"`, `"ram":1.5`, `"ram":true`, `"cpu":"half"`, `"cpu":"0.1234"`, `"cpu":[1]`} {
+		path := filepath.Join(t.TempDir(), "futrou.json")
+		if err := os.WriteFile(path, []byte(`{"serverlets":[{"name":"a","image":"x",`+field+`}]}`), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := (&Config{}).Load("", path); err == nil {
+			t.Errorf("%s must be rejected", field)
+		}
+	}
+}
+
+func TestCpuAndMemoryUnmarshalErrors(t *testing.T) {
+	var cpu CPU
+	var memory Memory
+	for _, data := range []string{`"x"`, `true`} {
+		if json.Unmarshal([]byte(data), &cpu) == nil || json.Unmarshal([]byte(data), &memory) == nil {
+			t.Errorf("%s must fail", data)
+		}
+	}
+	if err := json.Unmarshal([]byte(`null`), &memory); err != nil || memory != 0 {
+		t.Errorf("null leaves the default: %v %v", err, memory)
 	}
 }

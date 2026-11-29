@@ -24,7 +24,7 @@ networks:
 
 storages:
   uploads:
-    storagePlanId: <storage-plan-id>
+    size: 10
     public: false
 
 statico:
@@ -50,7 +50,8 @@ statico:
 serverlets:
   db:
     image: postgres:17
-    serverletPlanId: <serverlet-plan-id>
+    cpu: 0.5
+    ram: 1GiB
     env:
       POSTGRES_PASSWORD: change-me
     healthcheck: pg_isready -U postgres
@@ -61,7 +62,8 @@ serverlets:
 
   web:
     image: ghcr.io/acme/web:1.4.2
-    serverletPlanId: <serverlet-plan-id>
+    cpu: 0.5
+    ram: 512
     regionId: <region-id> # overrides the project region for this serverlet only
     env: # values must be strings, so quote numbers
       NODE_ENV: production
@@ -104,7 +106,6 @@ proxies:
     preservePath: true
     preserveQuery: true
     verifyTls: true
-    proxyPlanId: <proxy-plan-id>
 
 dns:
   example.com: # the key is the domain

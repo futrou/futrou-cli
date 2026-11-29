@@ -2,6 +2,7 @@ package validators
 
 import (
 	"fmt"
+	"futrou-cli/src/utils"
 	"math"
 	"sort"
 	"strings"
@@ -21,10 +22,10 @@ func initConfigValidator() *Validator {
 	v.Field("buildCommand").Description("Shell command that builds the project (for example `npm run build`). It runs in the folder of this file before every `futrou deploy` and `futrou statico up`, and a failure stops the deploy.").Optional().Custom(shellCommand)
 	v.Field("region").Description("Region name or ID applied to every resource in the project that does not set its own regionId.").Optional().String().MinLength(1).MaxLength(255)
 	v.Field("networks").Description("Private networks managed by this project; serverlets join them by name.").Optional().Array(initNetworkValidator()).Custom(uniqueNames("name"))
-	v.Field("serverlets").Description("Serverlets to create or update in this project.").Optional().Array(initServerletValidator()).Custom(uniqueNames("name")).Custom(validateNeeds)
+	v.Field("serverlets").Description("Serverlets to create or update in this project.").Optional().Array(initServerletValidator()).Custom(uniqueNames("name")).Custom(validateNeeds).Custom(removedKey("serverletPlanId", "set cpu (cores) and ram (MB) instead"))
 	v.Field("dns").Description("DNS zones and records managed by this project.").Optional().Array(initDNSValidator()).Custom(uniqueNames("domain", "name"))
-	v.Field("proxies").Description("HTTP, TCP, or UDP proxies managed by this project.").Optional().Array(initProxyValidator()).Custom(uniqueNames("domain"))
-	v.Field("storages").Description("Persistent storage volumes available to the project.").Optional().Array(initStorageValidator()).Custom(uniqueNames("name"))
+	v.Field("proxies").Description("HTTP, TCP, or UDP proxies managed by this project.").Optional().Array(initProxyValidator()).Custom(uniqueNames("domain")).Custom(removedKey("proxyPlanId", "remove it"))
+	v.Field("storages").Description("Persistent storage volumes available to the project.").Optional().Array(initStorageValidator()).Custom(uniqueNames("name")).Custom(removedKey("storagePlanId", "set size (GB) instead"))
 	v.Field("crons").Description("Scheduled HTTP or code jobs for the project.").Optional().Array(initCronValidator()).Custom(uniqueNames("name"))
 	v.Field("statico").Description("Static websites. `futrou deploy` creates each one and uploads its files as a new version, which it activates when something changed.").Optional().Array(initStaticoValidator()).Custom(uniqueNames("name"))
 	v.Field("template").Description("Presentation metadata for the Futrou template store (title, description, category, tags, icon, ...). Not used by the CLI.").Optional().Custom(isObject)
@@ -49,11 +50,14 @@ func initPortValidator() *Validator {
 }
 
 // commandString accepts a non-empty string, or an array of non-empty strings
-// that the config loader joins with spaces.
+// that the config loader joins into one command line.
 func commandString(value interface{}) error {
 	if text, ok := value.(string); ok {
 		if strings.TrimSpace(text) == "" {
 			return fmt.Errorf("must not be empty")
+		}
+		if _, err := utils.SplitCommand(text); err != nil {
+			return err
 		}
 		return nil
 	}
@@ -239,6 +243,93 @@ func numberMap(value interface{}) error {
 	return nil
 }
 
+// removedKey rejects a list item that still sets an option Cloud no longer has: ignoring it would silently create
+// the resource with the default size.
+func removedKey(key, advice string) func(interface{}) error {
+	return func(value interface{}) error {
+		items, _ := value.([]interface{})
+		for i, item := range items {
+			if object, ok := item.(map[string]interface{}); ok {
+				if _, set := object[key]; set {
+					return fmt.Errorf("item %d: %s is not supported any more because plans were removed; %s", i, key, advice)
+				}
+			}
+		}
+		return nil
+	}
+}
+
+// threeDecimals rejects a number Cloud would round: it keeps cpu and size to 3 decimals, so a finer value would
+// show as a change in every plan.
+func threeDecimals(value interface{}) error {
+	var number float64
+	switch v := value.(type) {
+	case float64:
+		number = v
+	case int:
+		number = float64(v)
+	default:
+		return nil // the number rule reports the wrong type
+	}
+	if scaled := number * 1000; math.Abs(scaled-math.Round(scaled)) > 1e-6 {
+		return fmt.Errorf("must have at most 3 decimals")
+	}
+	return nil
+}
+
+// cpuCores accepts CPU cores as a number or a string, at least 0.001 with at most 3 decimals.
+func cpuCores(value interface{}) error {
+	var cores float64
+	switch v := value.(type) {
+	case float64:
+		cores = v
+	case int:
+		cores = float64(v)
+	case string:
+		parsed, err := utils.ParseCPU(v)
+		if err != nil {
+			return err
+		}
+		cores = parsed
+	default:
+		return fmt.Errorf("must be a number of CPU cores, such as 0.5")
+	}
+	if cores < 0.001 {
+		return fmt.Errorf("must be at least 0.001")
+	}
+	return threeDecimals(cores)
+}
+
+// memorySize accepts memory as a whole number of MB, or a string utils.ParseMemoryMB reads.
+func memorySize(value interface{}) error {
+	var mb float64
+	switch v := value.(type) {
+	case float64:
+		mb = v
+	case int:
+		mb = float64(v)
+	case string:
+		_, err := utils.ParseMemoryMB(v)
+		return err
+	default:
+		return fmt.Errorf(`must be a number of MB or a size such as "512M"`)
+	}
+	if mb < 1 || mb != math.Trunc(mb) {
+		return fmt.Errorf("must be a whole number of MB, at least 1")
+	}
+	return nil
+}
+
+// commandLine accepts a string whose quotes are closed; Cloud refuses any other.
+func commandLine(value interface{}) error {
+	text, ok := value.(string)
+	if !ok {
+		return nil // the string rule reports the wrong type
+	}
+	_, err := utils.SplitCommand(text)
+	return err
+}
+
 // uniqueNames requires every item to carry a non-empty value for one of keys
 // and rejects duplicates, since the deployer identifies resources by it.
 func uniqueNames(keys ...string) func(interface{}) error {
@@ -275,7 +366,10 @@ func uniqueNames(keys ...string) func(interface{}) error {
 func initServerletValidator() *Validator {
 	v := initResourceValidator()
 	v.Field("image").Description("Container image to run.").Optional().String().MinLength(1)
-	v.Field("serverletPlanId").Description("Plan ID that determines serverlet sizing.").Optional().String().MinLength(1).MaxLength(255)
+	v.Field("cpu").Description("CPU cores of every instance, a number or a string, for example 0.5.").Optional().Custom(cpuCores).
+		SchemaExtra(map[string]interface{}{"type": []string{"number", "string"}, "minimum": 0.001})
+	v.Field("ram").Description("Memory of every instance: a number of MB, or a string with a unit such as \"512M\" or \"1.5GiB\".").Optional().Custom(memorySize).
+		SchemaExtra(map[string]interface{}{"type": []string{"integer", "string"}, "minimum": 1})
 	v.Field("createdAt").Optional().String()
 	v.Field("updatedAt").Optional().String()
 	v.Field("status").Optional().String()
@@ -291,7 +385,7 @@ func initServerletValidator() *Validator {
 	v.Field("maxInstances").Description("Maximum number of running instances.").Optional().Integer().Min(0)
 	v.Field("user").Description("User the entrypoint runs as.").Optional().String()
 	v.Field("needs").Description("Serverlets this one waits for, as \"name\" or \"name:status\" where status is started or healthy.").Optional().Array().Custom(needsList)
-	v.Field("healthcheck").Description("Healthcheck command or URL.").Optional().String()
+	v.Field("healthcheck").Description("Healthcheck command or URL.").Optional().String().Custom(commandLine)
 	v.Field("healthcheckInterval").Description("Seconds between healthchecks.").Optional().Number().Min(0)
 	v.Field("healthcheckTimeout").Description("Seconds before a healthcheck times out.").Optional().Number().Min(0)
 	v.Field("healthcheckRetries").Description("Failed healthchecks before the instance is unhealthy.").Optional().Integer().Min(0)
@@ -299,7 +393,7 @@ func initServerletValidator() *Validator {
 	v.Field("stopTimeout").Description("Seconds to wait for an instance to stop.").Optional().Number().Min(0)
 	v.Field("strategy").Description("Rollout strategy settings.").Optional().Custom(isObject)
 	v.Field("scaling").Description("Scaling settings, name to number.").Optional().Custom(numberMap)
-	v.Field("entrypoint").Description("Command or path that replaces the image's default start command, as one string. An array of strings is accepted and joined with spaces.").Optional().Custom(commandString)
+	v.Field("entrypoint").Description("Command or path that replaces the image's default start command, as one command line. An array of strings is accepted and joined with spaces, quoting items that need it.").Optional().Custom(commandString)
 	v.Field("cwd").Description("Working directory for the entrypoint.").Optional().String()
 	return v
 }
@@ -309,7 +403,6 @@ func initProxyValidator() *Validator {
 	v.Field("type").Optional().String().Enum("http", "tcp", "udp")
 	v.Field("target").Optional().String().MinLength(1)
 	v.Field("port").Description("Public proxy port (1–65535).").Optional().Integer().Range(1, 65535)
-	v.Field("proxyPlanId").Optional().String().MinLength(1).MaxLength(255)
 	v.Field("regionId").Optional().String().MinLength(1).MaxLength(255)
 	v.Field("enforceHttps").Optional().Bool()
 	v.Field("followRedirects").Optional().Bool()
@@ -364,7 +457,7 @@ func initNetworkValidator() *Validator {
 
 func initStorageValidator() *Validator {
 	v := initResourceValidator()
-	v.Field("storagePlanId").Description("Plan ID that determines storage sizing.").Optional().String().MinLength(1).MaxLength(255)
+	v.Field("size").Description("Storage size in GB, for example 10 or 0.5.").Optional().Number().Min(0.001).Custom(threeDecimals)
 	v.Field("workspaceId").Optional().String().MinLength(1).MaxLength(255)
 	v.Field("projectId").Optional().String().MinLength(1).MaxLength(255)
 	v.Field("regionId").Optional().String().MinLength(1).MaxLength(255)

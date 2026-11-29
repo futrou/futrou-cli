@@ -72,7 +72,7 @@ func TestServerletsCreate(t *testing.T) {
 		respond(201, fixtureServerlet())(w, r)
 	})
 
-	out, err := runArgs(t, ts, "serverlets", "create", "--name", "my-app", "--image", "nginx:latest", "--plan", "plan-abc",
+	out, err := runArgs(t, ts, "serverlets", "create", "--name", "my-app", "--image", "nginx:latest", "--cpu", "0.5", "--ram", "512",
 		"--workspace", "11111111-1111-1111-1111-111111111111", "--project", "22222222-2222-2222-2222-222222222222")
 	assertNoError(t, err)
 	assertContains(t, out, "created")
@@ -83,8 +83,11 @@ func TestServerletsCreate(t *testing.T) {
 	if received["image"] != "nginx:latest" {
 		t.Errorf("expected image=nginx:latest, got %v", received["image"])
 	}
-	if received["serverletPlanId"] != "plan-abc" {
-		t.Errorf("expected serverletPlanId=plan-abc, got %v", received["serverletPlanId"])
+	if received["cpu"] != 0.5 || received["ram"] != float64(512) {
+		t.Errorf("expected cpu=0.5 ram=512, got %v %v", received["cpu"], received["ram"])
+	}
+	if _, ok := received["serverletPlanId"]; ok {
+		t.Errorf("a serverlet has no plan any more: %v", received)
 	}
 	if received["workspaceId"] != "11111111-1111-1111-1111-111111111111" {
 		t.Errorf("expected workspaceId to be resolved, got %v", received["workspaceId"])
@@ -94,10 +97,22 @@ func TestServerletsCreate(t *testing.T) {
 	}
 }
 
-func TestServerletsCreate_requiresPlan(t *testing.T) {
+func TestServerletsCreate_sizeIsOptional(t *testing.T) {
 	ts := newTestServer(t)
-	_, err := runArgs(t, ts, "serverlets", "create", "--name", "my-app", "--image", "nginx:latest")
-	assertError(t, err)
+	var received map[string]interface{}
+	ts.on("POST", "/v2/serverlets", func(w http.ResponseWriter, r *http.Request) {
+		decodeBody(r, &received)
+		respond(201, fixtureServerlet())(w, r)
+	})
+	_, err := runArgs(t, ts, "serverlets", "create", "--name", "my-app", "--image", "nginx:latest",
+		"--workspace", "11111111-1111-1111-1111-111111111111", "--project", "22222222-2222-2222-2222-222222222222")
+	assertNoError(t, err)
+	if _, ok := received["cpu"]; ok {
+		t.Errorf("cpu must not be sent when not set: %v", received)
+	}
+	if _, ok := received["ram"]; ok {
+		t.Errorf("ram must not be sent when not set: %v", received)
+	}
 }
 
 func TestServerletsCreate_requiresAuth(t *testing.T) {
@@ -670,5 +685,60 @@ func TestPumpShellStopsWhenTheServerCloses(t *testing.T) {
 	}
 	if !strings.Contains(out, "bye") {
 		t.Fatalf("output = %q", out)
+	}
+}
+
+func TestServerletsUpdate_cpuAndRam(t *testing.T) {
+	ts := newTestServer(t)
+	var received map[string]interface{}
+	ts.on("PATCH", "/v2/serverlets/sl-1", func(w http.ResponseWriter, r *http.Request) {
+		decodeBody(r, &received)
+		respond(200, fixtureServerlet())(w, r)
+	})
+	_, err := runArgs(t, ts, "serverlets", "update", "--cpu", "1.5", "--ram", "2048", "sl-1")
+	assertNoError(t, err)
+	if received["cpu"] != 1.5 || received["ram"] != float64(2048) {
+		t.Errorf("body = %v", received)
+	}
+	_, err = runArgs(t, ts, "serverlets", "update", "--plan", "x", "sl-1")
+	assertError(t, err)
+}
+
+func TestServerletSizingFlagsAcceptUnits(t *testing.T) {
+	scope := []string{"--workspace", "11111111-1111-1111-1111-111111111111", "--project", "22222222-2222-2222-2222-222222222222"}
+	for text, want := range map[string]float64{"512": 512, "512M": 512, "512mb": 512, "512MiB": 512, "2g": 2048, "1.5GiB": 1536} {
+		ts := newTestServer(t)
+		var created, updated map[string]interface{}
+		ts.on("POST", "/v2/serverlets", func(w http.ResponseWriter, r *http.Request) {
+			decodeBody(r, &created)
+			respond(201, fixtureServerlet())(w, r)
+		})
+		ts.on("PATCH", "/v2/serverlets/sl-1", func(w http.ResponseWriter, r *http.Request) {
+			decodeBody(r, &updated)
+			respond(200, fixtureServerlet())(w, r)
+		})
+		_, err := runArgs(t, ts, append([]string{"serverlet", "create", "--name", "a", "--image", "nginx", "--cpu", "0.5", "--ram", text}, scope...)...)
+		assertNoError(t, err)
+		_, err = runArgs(t, ts, "serverlet", "update", "--ram", text, "sl-1")
+		assertNoError(t, err)
+		if created["ram"] != want || created["cpu"] != 0.5 || updated["ram"] != want {
+			t.Errorf("--ram %s: created %v, updated %v, want %v", text, created, updated, want)
+		}
+		if _, ok := updated["cpu"]; ok {
+			t.Errorf("an unset --cpu is not sent: %v", updated)
+		}
+	}
+}
+
+func TestServerletSizingFlagsRejectBadValuesBeforeAnyRequest(t *testing.T) {
+	for _, flags := range [][]string{{"--ram", "lots"}, {"--ram", ""}, {"--ram", "0"}, {"--cpu", "half"}, {"--cpu", "-1"}} {
+		ts := newTestServer(t) // fails the test on any request
+		_, err := runArgs(t, ts, append([]string{"serverlet", "create", "--name", "a", "--image", "nginx"}, flags...)...)
+		assertError(t, err)
+		_, err = runArgs(t, ts, append(append([]string{"serverlet", "update"}, flags...), "sl-1")...)
+		assertError(t, err)
+		if err != nil && !strings.Contains(err.Error(), flags[0]) {
+			t.Errorf("the error should name %s: %v", flags[0], err)
+		}
 	}
 }

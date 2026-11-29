@@ -40,7 +40,7 @@ var storageCommand = &cli.Command{
 				if isJSON(c) {
 					return printJSON(result)
 				}
-				printTable(result, []string{"id", "name", "projectId", "storagePlanId", "regionId", "createdAt"})
+				printTable(result, []string{"id", "name", "projectId", "size", "regionId", "createdAt"})
 				return nil
 			},
 		},
@@ -55,7 +55,7 @@ var storageCommand = &cli.Command{
 			Usage: "Create a storage (defaults to futrou.json|yaml, then the login workspace's \"default\" project)",
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "name", Required: true, Usage: "Storage name"},
-				&cli.StringFlag{Name: "plan", Required: true, Usage: "Storage plan ID"},
+				&cli.Float64Flag{Name: "size", Usage: "Optional storage size in GB (for example 10 or 0.5)", DefaultText: "set by Cloud, 1 GB"},
 				workspaceFlag,
 				projectFlag,
 			},
@@ -69,10 +69,12 @@ var storageCommand = &cli.Command{
 					return err
 				}
 				body := map[string]interface{}{
-					"name":          c.String("name"),
-					"storagePlanId": c.String("plan"),
-					"workspaceId":   workspaceID,
-					"projectId":     projectID,
+					"name":        c.String("name"),
+					"workspaceId": workspaceID,
+					"projectId":   projectID,
+				}
+				if c.IsSet("size") {
+					body["size"] = c.Float64("size")
 				}
 				var result interface{}
 				_, err = client.RequestInto("POST", "/v2/storages", body, &result)
@@ -93,7 +95,7 @@ var storageCommand = &cli.Command{
 			ArgsUsage: "<id>",
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "name", Usage: "New name"},
-				&cli.StringFlag{Name: "plan", Usage: "New storage plan ID"},
+				&cli.Float64Flag{Name: "size", Usage: "New storage size in GB"},
 			},
 			Action: func(c *cli.Context) error {
 				id := c.Args().First()
@@ -108,8 +110,8 @@ var storageCommand = &cli.Command{
 				if v := c.String("name"); v != "" {
 					body["name"] = v
 				}
-				if v := c.String("plan"); v != "" {
-					body["storagePlanId"] = v
+				if c.IsSet("size") {
+					body["size"] = c.Float64("size")
 				}
 				if len(body) == 0 {
 					return fmt.Errorf("no fields to update")
@@ -160,57 +162,8 @@ var storageCommand = &cli.Command{
 			Flags:     logFlags,
 			Action:    resourceLogsAction("storage", "/v2/storages", logOptions{hasTail: true, tailOmit: []string{"offset", "limit"}}),
 		},
-		storagePlansCommand,
 		storageFilesCommand,
 		storageSyncCommand,
-	},
-}
-
-var storagePlansCommand = &cli.Command{
-	Name:  "plan",
-	Usage: "Manage storage plans",
-	Subcommands: []*cli.Command{
-		{
-			Name:  "ls",
-			Usage: "List all storage plans",
-			Action: func(c *cli.Context) error {
-				client, err := requireAuth(c)
-				if err != nil {
-					return err
-				}
-				var result interface{}
-				_, err = client.RequestInto("GET", "/v2/storages/plans", nil, &result)
-				if err != nil {
-					return err
-				}
-				if isJSON(c) {
-					return printJSON(result)
-				}
-				printTable(result, []string{"id", "name", "displayName", "isPublic", "createdAt"})
-				return nil
-			},
-		},
-		{
-			Name:      "show",
-			Usage:     "Show a storage plan by ID",
-			ArgsUsage: "<id>",
-			Action: func(c *cli.Context) error {
-				id := c.Args().First()
-				if id == "" {
-					return fmt.Errorf("storage plan ID required")
-				}
-				client, err := requireAuth(c)
-				if err != nil {
-					return err
-				}
-				var result interface{}
-				_, err = client.RequestInto("GET", "/v2/storages/plans/"+id, nil, &result)
-				if err != nil {
-					return err
-				}
-				return printJSON(result)
-			},
-		},
 	},
 }
 

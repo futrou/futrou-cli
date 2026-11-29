@@ -372,13 +372,13 @@ func captureRun(args []string) (string, error) {
 
 func fixtureServerlet() map[string]any {
 	return map[string]any{
-		"id":              "sl-123",
-		"name":            "my-app",
-		"image":           "nginx:latest",
-		"status":          "ready",
-		"serverletPlanId": "plan-1",
-		"createdAt":       "2026-01-01T00:00:00Z",
-		"updatedAt":       "2026-01-01T00:00:00Z",
+		"id":        "sl-123",
+		"name":      "my-app",
+		"image":     "nginx:latest",
+		"status":    "ready",
+		"cpu":       0.5,
+		"createdAt": "2026-01-01T00:00:00Z",
+		"updatedAt": "2026-01-01T00:00:00Z",
 	}
 }
 
@@ -437,10 +437,10 @@ func fixtureWorkspace() map[string]any {
 
 func fixtureStorage() map[string]any {
 	return map[string]any{
-		"id":            "storage-def",
-		"name":          "my-storage",
-		"storagePlanId": "storage-plan-1",
-		"createdAt":     "2026-01-01T00:00:00Z",
+		"id":        "storage-def",
+		"name":      "my-storage",
+		"size":      10,
+		"createdAt": "2026-01-01T00:00:00Z",
 	}
 }
 

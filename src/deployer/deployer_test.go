@@ -16,11 +16,11 @@ import (
 )
 
 func TestBuildPlanServerletCreateUpdateDeleteAndNoop(t *testing.T) {
-	cfg := &config.Config{Serverlets: []config.ServerletConfig{{Serverlet: api.Serverlet{Name: "web", Image: "nginx:latest"}, ServerletPlanId: "plan-1"}}}
+	cfg := &config.Config{Serverlets: []config.ServerletConfig{{Cpu: 0.5, Serverlet: api.Serverlet{Name: "web", Image: "nginx:latest"}}}}
 	for name, remote := range map[string][]map[string]interface{}{
 		"create": {},
-		"update": {{"id": "sl-1", "name": "web", "image": "nginx:old", "serverletPlanId": "plan-1"}},
-		"noop":   {{"id": "sl-1", "name": "web", "image": "nginx:latest", "serverletPlanId": "plan-1"}},
+		"update": {{"id": "sl-1", "name": "web", "image": "nginx:old", "cpu": 0.5}},
+		"noop":   {{"id": "sl-1", "name": "web", "image": "nginx:latest", "cpu": 0.5}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -846,7 +846,7 @@ func fullConfig() *config.Config {
 		Workspace: "acme", Project: "demo", Region: "europe",
 		Networks:   []config.NetworkConfig{{Name: "backend"}},
 		Storages:   []config.StorageConfig{{Name: "data"}},
-		Serverlets: []config.ServerletConfig{{Serverlet: api.Serverlet{Name: "web", Image: "nginx:1"}, ServerletPlanId: "plan-1", Env: map[string]string{"A": "1"}}},
+		Serverlets: []config.ServerletConfig{{Cpu: 0.5, Serverlet: api.Serverlet{Name: "web", Image: "nginx:1"}, Env: map[string]string{"A": "1"}}},
 		Proxies:    []config.ProxyConfig{{Domain: "app.example.com", Target: "web", Port: 8080}},
 		Crons:      []config.CronConfig{{Name: "nightly"}},
 		DNS: []config.DNSConfig{{Domain: "example.com", Name: "example.com", TTL: 300, Records: []config.DNSRecordConfig{
@@ -998,11 +998,11 @@ func TestBuildPlanUpdatesChangedResourceAndKeepsUnchangedOnes(t *testing.T) {
 
 func TestBuildPlanDeletesRemoteResourcesRemovedFromTheConfig(t *testing.T) {
 	f := projectFake(t)
-	f.seed("/v2/serverlets", map[string]interface{}{"id": "sl-keep", "name": "web", "image": "nginx:1", "regionId": "reg-eu", "serverletPlanId": "plan-1", "env": map[string]interface{}{"A": "1"}})
+	f.seed("/v2/serverlets", map[string]interface{}{"id": "sl-keep", "name": "web", "image": "nginx:1", "regionId": "reg-eu", "cpu": 0.5, "env": map[string]interface{}{"A": "1"}})
 	f.seed("/v2/serverlets", map[string]interface{}{"id": "sl-old", "name": "old", "image": "x"})
 	f.seed("/v2/networks", map[string]interface{}{"id": "net-old", "name": "legacy"})
 	cfg := &config.Config{Workspace: "acme", Project: "demo", Region: "europe",
-		Serverlets: []config.ServerletConfig{{Serverlet: api.Serverlet{Name: "web", Image: "nginx:1"}, ServerletPlanId: "plan-1", Env: map[string]string{"A": "1"}}}}
+		Serverlets: []config.ServerletConfig{{Cpu: 0.5, Serverlet: api.Serverlet{Name: "web", Image: "nginx:1"}, Env: map[string]string{"A": "1"}}}}
 	plan, err := BuildPlan(f.client(), cfg, false)
 	if err != nil {
 		t.Fatal(err)
@@ -1579,11 +1579,11 @@ func TestPlanWithoutAProjectAddsNoScope(t *testing.T) {
 	}
 }
 
-// The API takes a serverlet's entrypoint as an array; the config keeps one string.
-func TestApplySendsTheEntrypointAsAnArray(t *testing.T) {
+// The config and the API both keep a serverlet's entrypoint as one command line.
+func TestApplySendsTheEntrypointAsOneString(t *testing.T) {
 	f := projectFake(t)
 	cfg := &config.Config{Workspace: "acme", Project: "demo", Serverlets: []config.ServerletConfig{
-		{Serverlet: api.Serverlet{Name: "web", Image: "nginx:1"}, ServerletPlanId: "plan-1", Entrypoint: "node server.js"},
+		{Cpu: 0.5, Serverlet: api.Serverlet{Name: "web", Image: "nginx:1"}, Entrypoint: "node server.js"},
 	}}
 	plan, err := BuildPlan(f.client(), cfg, false)
 	if err != nil {
@@ -1593,15 +1593,15 @@ func TestApplySendsTheEntrypointAsAnArray(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := f.collections["/v2/serverlets"][0]["entrypoint"]
-	if !reflect.DeepEqual(got, []interface{}{"node", "server.js"}) {
-		t.Fatalf("entrypoint sent to the API = %#v, want [node server.js]", got)
+	if got != "node server.js" {
+		t.Fatalf("entrypoint sent to the API = %#v, want node server.js", got)
 	}
-	// planned again, the stored array equals the configured string: nothing to do
+	// planned again, the stored string equals the configured string: nothing to do
 	again, err := BuildPlan(f.client(), cfg, false)
 	if err != nil || len(again.Actions) != 0 {
 		t.Fatalf("a second plan must be empty: %v %v", err, again.Actions)
 	}
-	// an update sends an array as well
+	// an update sends a string as well
 	cfg.Serverlets[0].Entrypoint = "node other.js"
 	update, err := BuildPlan(f.client(), cfg, false)
 	if err != nil {
@@ -1610,7 +1610,7 @@ func TestApplySendsTheEntrypointAsAnArray(t *testing.T) {
 	if err := Apply(f.client(), update); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.collections["/v2/serverlets"][0]["entrypoint"]; !reflect.DeepEqual(got, []interface{}{"node", "other.js"}) {
+	if got := f.collections["/v2/serverlets"][0]["entrypoint"]; got != "node other.js" {
 		t.Fatalf("updated entrypoint = %#v", got)
 	}
 }
@@ -1619,7 +1619,7 @@ func TestApplySendsTheEntrypointAsAnArray(t *testing.T) {
 func TestApplySendsMountsAsStorageToPath(t *testing.T) {
 	f := projectFake(t)
 	cfg := &config.Config{Workspace: "acme", Project: "demo", Serverlets: []config.ServerletConfig{
-		{Serverlet: api.Serverlet{Name: "web", Image: "nginx:1", Mounts: map[string]string{"/data": "st-1"}}, ServerletPlanId: "plan-1"},
+		{Cpu: 0.5, Serverlet: api.Serverlet{Name: "web", Image: "nginx:1", Mounts: map[string]string{"/data": "st-1"}}},
 	}}
 	plan, err := BuildPlan(f.client(), cfg, false)
 	if err != nil {
@@ -1631,6 +1631,86 @@ func TestApplySendsMountsAsStorageToPath(t *testing.T) {
 	if got := f.collections["/v2/serverlets"][0]["mounts"]; !reflect.DeepEqual(got, map[string]interface{}{"st-1": "/data"}) {
 		t.Fatalf("mounts sent to the API = %#v, want {st-1: /data}", got)
 	}
+	again, err := BuildPlan(f.client(), cfg, false)
+	if err != nil || len(again.Actions) != 0 {
+		t.Fatalf("a second plan must be empty: %v %v", err, again.Actions)
+	}
+}
+
+// The entrypoint is one command line and Cloud takes it as written; an array in the config is joined with quoting.
+func TestAPIBodySendsEntrypointAsOneCommandLine(t *testing.T) {
+	line := `bash -c "bash /data/a.sh && exec bash /data/b.sh"`
+	if got := apiBody(map[string]interface{}{"entrypoint": line})["entrypoint"]; got != line {
+		t.Fatalf("entrypoint = %#v, want %q", got, line)
+	}
+
+	var entrypoint config.Entrypoint
+	if err := json.Unmarshal([]byte(`["bash","-c","bash /data/a.sh && exec bash /data/b.sh"]`), &entrypoint); err != nil {
+		t.Fatal(err)
+	}
+	if string(entrypoint) != line {
+		t.Fatalf("an array entrypoint became %q, want %q", entrypoint, line)
+	}
+}
+
+// Cloud saves command lines trimmed and returns cpu, ram and size as numbers: a deployed config plans no change.
+func TestPlanIsEmptyForWhatCloudReturnsAfterADeploy(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v2/serverlets":
+			_, _ = w.Write([]byte(`[{"id":"sl-1","name":"web","image":"nginx","cpu":0.5,"ram":512,"entrypoint":"node server.js","healthcheck":"true"}]`))
+		case "/v2/storages":
+			_, _ = w.Write([]byte(`[{"id":"st-1","name":"data","size":0.5}]`))
+		default:
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	defer ts.Close()
+	cfg := &config.Config{
+		Serverlets: []config.ServerletConfig{{Cpu: 0.5, Ram: 512, Serverlet: api.Serverlet{Name: "web", Image: "nginx", Healthcheck: "true\n"}, Entrypoint: "node server.js\n"}},
+		Storages:   []config.StorageConfig{{Name: "data", Size: 0.5}},
+	}
+	plan, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "token"), cfg, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Actions) != 0 {
+		t.Fatalf("actions = %#v", plan.Actions)
+	}
+	cfg.Serverlets[0].Ram = 1024
+	if plan, err = BuildPlan(services.NewApiClientWithToken(ts.URL, "token"), cfg, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Actions) != 1 || plan.Actions[0].Changes["ram"] != float64(1024) || len(plan.Actions[0].Changes) != 1 {
+		t.Fatalf("only ram changes: %#v", plan.Actions)
+	}
+}
+
+// cpu, ram and size are optional: an unset one is not sent, so Cloud applies its default and keeps what it has.
+func TestSizingIsNotSentWhenUnset(t *testing.T) {
+	f := projectFake(t)
+	cfg := &config.Config{Workspace: "acme", Project: "demo",
+		Serverlets: []config.ServerletConfig{{Serverlet: api.Serverlet{Name: "web", Image: "nginx"}}},
+		Storages:   []config.StorageConfig{{Name: "data"}},
+	}
+	plan, err := BuildPlan(f.client(), cfg, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range plan.Actions {
+		for _, key := range []string{"cpu", "ram", "size"} {
+			if value, set := action.Payload[key]; set {
+				t.Errorf("%s %s sends %s = %v", action.Resource, action.Name, key, value)
+			}
+		}
+	}
+	if err := Apply(f.client(), plan); err != nil {
+		t.Fatal(err)
+	}
+	// what Cloud filled in does not show as a change
+	f.collections["/v2/serverlets"][0]["cpu"], f.collections["/v2/serverlets"][0]["ram"] = 0.15, 256
+	f.collections["/v2/storages"][0]["size"] = 1
 	again, err := BuildPlan(f.client(), cfg, false)
 	if err != nil || len(again.Actions) != 0 {
 		t.Fatalf("a second plan must be empty: %v %v", err, again.Actions)

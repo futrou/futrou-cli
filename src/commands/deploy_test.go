@@ -17,8 +17,8 @@ func TestDeployCreatesEveryDeclaredResourceWithYes(t *testing.T) {
 	dir := t.TempDir()
 	withWorkingDirectory(t, dir)
 	if err := os.WriteFile(filepath.Join(dir, "futrou.json"), []byte(`{
-  "serverlets": [{"name":"web","image":"nginx:latest","serverletPlanId":"plan-1"}],
-  "storages": [{"name":"data","storagePlanId":"storage-plan-1"}]
+  "serverlets": [{"name":"web","image":"nginx:latest","cpu": 0.5}],
+  "storages": [{"name":"data","size": 10}]
 }`), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestDeployCreatesEveryDeclaredResourceWithYes(t *testing.T) {
 	ts.on("POST", "/v2/storages", func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		decodeBody(r, &body)
-		if body["name"] != "data" || body["storagePlanId"] != "storage-plan-1" {
+		if body["name"] != "data" || body["size"] != float64(10) {
 			t.Errorf("unexpected storage payload: %#v", body)
 		}
 		created = append(created, "storage")
@@ -58,13 +58,13 @@ func TestDeployCreatesEveryDeclaredResourceWithYes(t *testing.T) {
 func TestDeployReportsUpToDateWithoutPrompt(t *testing.T) {
 	dir := t.TempDir()
 	withWorkingDirectory(t, dir)
-	if err := os.WriteFile(filepath.Join(dir, "futrou.json"), []byte(`{"serverlets":[{"name":"web","image":"nginx:latest","serverletPlanId":"plan-1"}]}`), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "futrou.json"), []byte(`{"serverlets":[{"name":"web","image":"nginx:latest","cpu": 0.5}]}`), 0644); err != nil {
 		t.Fatal(err)
 	}
 
 	ts := newTestServer(t)
 	ts.on("GET", "/v2/serverlets", respond(http.StatusOK, []any{
-		map[string]any{"id": "sl-1", "name": "web", "image": "nginx:latest", "serverletPlanId": "plan-1"},
+		map[string]any{"id": "sl-1", "name": "web", "image": "nginx:latest", "cpu": 0.5},
 	}))
 
 	out, err := runArgs(t, ts, "deploy")
@@ -159,7 +159,7 @@ func writeDeployConfig(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
 	withWorkingDirectory(t, dir)
-	if err := os.WriteFile(filepath.Join(dir, "futrou.json"), []byte(`{"storages":[{"name":"data","storagePlanId":"plan-1"}]}`), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "futrou.json"), []byte(`{"storages":[{"name":"data","size": 10}]}`), 0644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -265,12 +265,12 @@ func TestDeployRejectsInvalidConfigBeforeCallingAPI(t *testing.T) {
 func TestDeployShowsUpdateAndDeleteDetails(t *testing.T) {
 	dir := t.TempDir()
 	withWorkingDirectory(t, dir)
-	if err := os.WriteFile(filepath.Join(dir, "futrou.json"), []byte(`{"serverlets":[{"name":"web","image":"nginx:2","serverletPlanId":"plan-1"}]}`), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "futrou.json"), []byte(`{"serverlets":[{"name":"web","image":"nginx:2","cpu": 0.5}]}`), 0644); err != nil {
 		t.Fatal(err)
 	}
 	ts := newTestServer(t)
 	var patched map[string]any
-	ts.on("GET", "/v2/serverlets", respond(http.StatusOK, []any{map[string]any{"id": "sl-1", "name": "web", "image": "nginx:1", "serverletPlanId": "plan-1"}}))
+	ts.on("GET", "/v2/serverlets", respond(http.StatusOK, []any{map[string]any{"id": "sl-1", "name": "web", "image": "nginx:1", "cpu": 0.5}}))
 	ts.on("PATCH", "/v2/serverlets/sl-1", func(w http.ResponseWriter, r *http.Request) {
 		decodeBody(r, &patched)
 		respond(http.StatusOK, map[string]any{"id": "sl-1"})(w, r)
@@ -548,14 +548,14 @@ const composeProject = `# no name: the project is not set
 services:
   db:
     image: postgres:17
-    x-futrou: {serverletPlanId: plan-db}
+    x-futrou: {cpu: 0.5}
   web:
     image: nginx:latest
     restart: always
     depends_on:
       db: {condition: service_healthy}
     ports: ["80:8080"]
-    x-futrou: {serverletPlanId: plan-web}
+    x-futrou: {cpu: 0.5}
 `
 
 func TestDeployDockerComposeProject(t *testing.T) {
@@ -586,7 +586,7 @@ func TestDeployDockerComposeProject(t *testing.T) {
 				t.Fatalf("created = %v, want db before web", created)
 			}
 			web := bodies["web"]
-			if web["image"] != "nginx:latest" || web["serverletPlanId"] != "plan-web" {
+			if web["image"] != "nginx:latest" || web["cpu"] != 0.5 {
 				t.Errorf("unexpected web payload: %#v", web)
 			}
 			if needs, _ := web["needs"].([]any); len(needs) != 1 || needs[0] != "db:healthy" {
@@ -646,7 +646,7 @@ func TestDownWithDockerComposeProject(t *testing.T) {
 func TestDeployKeyedYAMLCollections(t *testing.T) {
 	dir := t.TempDir()
 	withWorkingDirectory(t, dir)
-	config := "serverlets:\n  web:\n    image: nginx\n    needs: [db]\n  db:\n    image: postgres\nstorages:\n  data: {storagePlanId: sp-1}\n"
+	config := "serverlets:\n  web:\n    image: nginx\n    needs: [db]\n  db:\n    image: postgres\nstorages:\n  data: {size: 10}\n"
 	if err := os.WriteFile(filepath.Join(dir, "futrou.yaml"), []byte(config), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -783,8 +783,8 @@ var lifecycleConfigs = map[string]string{
   "networks": [{"name": "backend"}],
   "storages": [{"name": "data"}],
   "serverlets": [
-    {"name": "web", "image": "nginx:1", "serverletPlanId": "plan-1", "needs": ["db:healthy"], "networks": ["backend"], "env": {"A": "1"}},
-    {"name": "db", "image": "postgres:17", "serverletPlanId": "plan-1"}
+    {"name": "web", "image": "nginx:1", "cpu": 0.5, "needs": ["db:healthy"], "networks": ["backend"], "env": {"A": "1"}},
+    {"name": "db", "image": "postgres:17", "cpu": 0.5}
   ],
   "proxies": [{"domain": "app.example.com", "target": "web", "port": 8080}],
   "crons": [{"name": "nightly"}]
@@ -796,8 +796,8 @@ region: europe
 networks: [{name: backend}]
 storages: [{name: data}]
 serverlets:
-  - {name: web, image: "nginx:1", serverletPlanId: plan-1, needs: ["db:healthy"], networks: [backend], env: {A: "1"}}
-  - {name: db, image: "postgres:17", serverletPlanId: plan-1}
+  - {name: web, image: "nginx:1", cpu: 0.5, needs: ["db:healthy"], networks: [backend], env: {A: "1"}}
+  - {name: db, image: "postgres:17", cpu: 0.5}
 proxies: [{domain: app.example.com, target: web, port: 8080}]
 crons: [{name: nightly}]
 `,
@@ -810,8 +810,8 @@ networks:
 storages:
   data:
 serverlets:
-  web: {image: "nginx:1", serverletPlanId: plan-1, needs: ["db:healthy"], networks: [backend], env: {A: "1"}}
-  db: {image: "postgres:17", serverletPlanId: plan-1}
+  web: {image: "nginx:1", cpu: 0.5, needs: ["db:healthy"], networks: [backend], env: {A: "1"}}
+  db: {image: "postgres:17", cpu: 0.5}
 proxies:
   app.example.com: {target: web, port: 8080}
 crons:
@@ -822,8 +822,8 @@ crons:
   networks: [{name: "backend"}],
   storages: [{name: "data"}],
   serverlets: [
-    {name: "web", image: "nginx:1", serverletPlanId: "plan-1", needs: ["db:healthy"], networks: ["backend"], env: {A: "1"}},
-    {name: "db", image: "postgres:17", serverletPlanId: "plan-1"},
+    {name: "web", image: "nginx:1", cpu: 0.5, needs: ["db:healthy"], networks: ["backend"], env: {A: "1"}},
+    {name: "db", image: "postgres:17", cpu: 0.5},
   ],
   proxies: [{domain: "app.example.com", target: "web", port: 8080}],
   crons: [{name: "nightly"}],

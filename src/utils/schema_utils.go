@@ -13,17 +13,15 @@ import (
 
 // root schemas — the generator will transitively include all $ref dependencies
 var rootSchemas = map[string]bool{
-	"User":          true,
-	"ApiToken":      true,
-	"Serverlet":     true,
-	"ServerletPlan": true,
-	"Project":       true,
-	"Workspace":     true,
-	"Variable":      true,
-	"Storage":       true,
-	"StoragePlan":   true,
-	"Proxy":         true,
-	"Region":        true,
+	"User":      true,
+	"ApiToken":  true,
+	"Serverlet": true,
+	"Project":   true,
+	"Workspace": true,
+	"Variable":  true,
+	"Storage":   true,
+	"Proxy":     true,
+	"Region":    true,
 }
 
 type openapiSpec struct {

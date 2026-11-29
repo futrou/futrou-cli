@@ -23,6 +23,7 @@ type FieldValidator struct {
 	required    bool
 	errorMsg    string
 	transforms  []func(interface{}) interface{}
+	schemaExtra map[string]interface{}
 }
 
 // ValidationRule defines a single valIdation check
@@ -813,6 +814,12 @@ func (f *FieldValidator) Custom(fn func(interface{}) error) *FieldValidator {
 	return f
 }
 
+// SchemaExtra adds keywords to the field's JSON Schema, for what a custom rule checks (such as several types).
+func (f *FieldValidator) SchemaExtra(extra map[string]interface{}) *FieldValidator {
+	f.schemaExtra = extra
+	return f
+}
+
 func (f *FieldValidator) Trim() *FieldValidator {
 	f.transforms = append(f.transforms, func(v interface{}) interface{} {
 		if s, ok := v.(string); ok {
@@ -1309,6 +1316,9 @@ func (f *FieldValidator) toJSONSchema() map[string]interface{} {
 		case NotNumberRule:
 			schema["not"] = map[string]interface{}{"type": "number"}
 		}
+	}
+	for key, value := range f.schemaExtra {
+		schema[key] = value
 	}
 	return schema
 }

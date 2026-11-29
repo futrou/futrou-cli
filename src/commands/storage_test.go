@@ -63,7 +63,7 @@ func TestStoragesCreate(t *testing.T) {
 		respond(201, fixtureStorage())(w, r)
 	})
 
-	out, err := runArgs(t, ts, "storages", "create", "--name", "my-storage", "--plan", "plan-1",
+	out, err := runArgs(t, ts, "storages", "create", "--name", "my-storage", "--size", "5",
 		"--workspace", testWorkspaceID, "--project", testProjectID)
 	assertNoError(t, err)
 	assertContains(t, out, "created")
@@ -71,8 +71,8 @@ func TestStoragesCreate(t *testing.T) {
 	if received["name"] != "my-storage" {
 		t.Errorf("expected name=my-storage, got %v", received["name"])
 	}
-	if received["storagePlanId"] != "plan-1" {
-		t.Errorf("expected storagePlanId=plan-1, got %v", received["storagePlanId"])
+	if received["size"] != float64(5) {
+		t.Errorf("expected size=5, got %v", received["size"])
 	}
 	if received["workspaceId"] != testWorkspaceID {
 		t.Errorf("expected workspaceId to be resolved, got %v", received["workspaceId"])
@@ -84,7 +84,7 @@ func TestStoragesCreate(t *testing.T) {
 
 func TestStoragesCreate_requiresAuth(t *testing.T) {
 	ts := newTestServer(t)
-	_, err := runArgsNoAuth(t, ts, "storages", "create", "--name", "x", "--plan", "y")
+	_, err := runArgsNoAuth(t, ts, "storages", "create", "--name", "x", "--size", "1")
 	assertError(t, err)
 }
 
@@ -159,24 +159,34 @@ func TestStoragesLogs_tail(t *testing.T) {
 	assertContains(t, out, "tailed")
 }
 
-func TestStoragePlansList(t *testing.T) {
+func TestStoragesCreate_sizeIsOptional(t *testing.T) {
 	ts := newTestServer(t)
-	ts.on("GET", "/v2/storages/plans", respond(200, []interface{}{
-		map[string]interface{}{"id": "plan-1", "name": "small", "displayName": "Small", "isPublic": true},
-	}))
-
-	out, err := runArgs(t, ts, "storages", "plans", "list")
+	var received map[string]interface{}
+	ts.on("POST", "/v2/storages", func(w http.ResponseWriter, r *http.Request) {
+		decodeBody(r, &received)
+		respond(201, fixtureStorage())(w, r)
+	})
+	_, err := runArgs(t, ts, "storages", "create", "--name", "s", "--workspace", testWorkspaceID, "--project", testProjectID)
 	assertNoError(t, err)
-	assertContains(t, out, "plan-1")
+	if _, ok := received["size"]; ok {
+		t.Errorf("size must not be sent when not set: %v", received)
+	}
 }
 
-func TestStoragePlansGet(t *testing.T) {
+func TestStoragesUpdate_size(t *testing.T) {
 	ts := newTestServer(t)
-	ts.on("GET", "/v2/storages/plans/plan-1", respond(200, map[string]interface{}{"id": "plan-1", "name": "small"}))
-
-	out, err := runArgs(t, ts, "storages", "plans", "get", "plan-1")
+	var received map[string]interface{}
+	ts.on("PATCH", "/v2/storages/st-1", func(w http.ResponseWriter, r *http.Request) {
+		decodeBody(r, &received)
+		respond(200, fixtureStorage())(w, r)
+	})
+	_, err := runArgs(t, ts, "storages", "update", "--size", "0.5", "st-1")
 	assertNoError(t, err)
-	assertContains(t, out, "plan-1")
+	if received["size"] != 0.5 {
+		t.Errorf("size = %v", received["size"])
+	}
+	_, err = runArgs(t, ts, "storages", "update", "st-1")
+	assertError(t, err)
 }
 
 func TestStorageFilesList(t *testing.T) {

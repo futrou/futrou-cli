@@ -69,7 +69,7 @@ The project is described in the first of these files found in the current direct
 - A serverlet's `needs` lists the serverlets it waits for: `db`, `db:started` or `db:healthy`. They are created after, and deleted before, the ones they need.
 - Like services in Docker Compose, `networks`, `storages`, `statico`, `serverlets`, `proxies`, `dns` and `crons` can be a list of items or an object whose keys are the names (the domain for `proxies` and `dns`): `serverlets: { web: { image: nginx } }`. A `name` inside an item wins over its key. The CLI itself writes lists.
 - A serverlet's `entrypoint` is one string such as `node server.js`.
-- **Docker Compose:** with no futrou config, `futrou deploy` converts the Compose file: services become serverlets, networks and named volumes become networks and storages, `depends_on` becomes `needs`. Options without a Futrou equivalent are logged as warnings and skipped. Futrou-only settings such as `serverletPlanId` go in `x-futrou` mappings; see [examples/docker-compose.yml](examples/docker-compose.yml). The Compose file is never rewritten.
+- **Docker Compose:** with no futrou config, `futrou deploy` converts the Compose file: services become serverlets, networks and named volumes become networks and storages, `depends_on` becomes `needs`. Options without a Futrou equivalent are logged as warnings and skipped. Futrou-only settings such as `regionId` or a storage `size` go in `x-futrou` mappings; see [examples/docker-compose.yml](examples/docker-compose.yml). The Compose file is never rewritten.
 
 Every option is set in [examples/futrou.json](examples/futrou.json), [examples/futrou.yaml](examples/futrou.yaml) and [examples/futrou.mjs](examples/futrou.mjs). `futrou init config` creates a starter file.
 
@@ -130,26 +130,26 @@ futrou server rm <id>                                                           
 futrou server metrics <id>                                                                     # Show server metrics
 futrou server logs <id> [--type <string>] [--id <string>] [--instance <string>] [LOG-OPTIONS]  # View server logs
 
-futrou serverlet ls [--workspace <string>] [--project <string>]                      # List serverlets in a project (defaults to futrou.json|yaml, then the login workspace's "default" project)
-futrou serverlet show <id>                                                           # Show a serverlet by ID
-futrou serverlet create --name <string> --image <string> --plan <string> [--workspace <string>] [--project <string>]  # Create a new serverlet (defaults to futrou.json|yaml, then the login workspace's "default" project)
-futrou serverlet update <id> [--name <string>] [--image <string>] [--plan <string>]  # Update a serverlet
-futrou serverlet rm <id>                                                             # Delete a serverlet
-futrou serverlet start <id>                                                          # Start a serverlet
-futrou serverlet stop <id>                                                           # Stop a serverlet
-futrou serverlet restart <id>                                                        # Restart a serverlet
-futrou serverlet wake <id>                                                           # Wake a sleeping serverlet
-futrou serverlet logs <id> [LOG-OPTIONS]                                             # View serverlet logs
-futrou serverlet metrics <id>                                                        # Show serverlet metrics
-futrou serverlet instance <id>                                                       # Manage serverlet instances
-futrou serverlet instance ls <id>                                                    # List serverlet instances
-futrou serverlet instance start <id> <instance-id>                                   # Start a serverlet instance
-futrou serverlet instance stop <id> <instance-id>                                    # Stop a serverlet instance
-futrou serverlet instance restart <id> <instance-id>                                 # Restart a serverlet instance
-futrou serverlet instance logs <id> <instance-id> [LOG-OPTIONS]                      # View logs of a serverlet instance
-futrou serverlet instance metrics <id> <instance-id>                                 # Show metrics of a serverlet instance
-futrou serverlet shell <id> [--instance <string>]                                    # Open an interactive shell in a serverlet (exit or Ctrl+C twice to disconnect)
-futrou serverlet exec <id> -- <command> [--instance <string>]                        # Run a command in a serverlet and wait for it to exit
+futrou serverlet ls [--workspace <string>] [--project <string>]                                      # List serverlets in a project (defaults to futrou.json|yaml, then the login workspace's "default" project)
+futrou serverlet show <id>                                                                           # Show a serverlet by ID
+futrou serverlet create --name <string> --image <string> [--cpu <string>] [--ram <string>] [--workspace <string>] [--project <string>]  # Create a new serverlet (defaults to futrou.json|yaml, then the login workspace's "default" project)
+futrou serverlet update <id> [--name <string>] [--image <string>] [--cpu <string>] [--ram <string>]  # Update a serverlet
+futrou serverlet rm <id>                                                                             # Delete a serverlet
+futrou serverlet start <id>                                                                          # Start a serverlet
+futrou serverlet stop <id>                                                                           # Stop a serverlet
+futrou serverlet restart <id>                                                                        # Restart a serverlet
+futrou serverlet wake <id>                                                                           # Wake a sleeping serverlet
+futrou serverlet logs <id> [LOG-OPTIONS]                                                             # View serverlet logs
+futrou serverlet metrics <id>                                                                        # Show serverlet metrics
+futrou serverlet instance <id>                                                                       # Manage serverlet instances
+futrou serverlet instance ls <id>                                                                    # List serverlet instances
+futrou serverlet instance start <id> <instance-id>                                                   # Start a serverlet instance
+futrou serverlet instance stop <id> <instance-id>                                                    # Stop a serverlet instance
+futrou serverlet instance restart <id> <instance-id>                                                 # Restart a serverlet instance
+futrou serverlet instance logs <id> <instance-id> [LOG-OPTIONS]                                      # View logs of a serverlet instance
+futrou serverlet instance metrics <id> <instance-id>                                                 # Show metrics of a serverlet instance
+futrou serverlet shell <id> [--instance <string>]                                                    # Open an interactive shell in a serverlet (exit or Ctrl+C twice to disconnect)
+futrou serverlet exec <id> -- <command> [--instance <string>]                                        # Run a command in a serverlet and wait for it to exit
 
 futrou network ls [--workspace <string>] [--project <string>]                                  # List networks in a project (defaults to futrou.json|yaml, then the login workspace's "default" project)
 futrou network show <id>                                                                       # Show a network by ID
@@ -183,25 +183,23 @@ futrou dns record create <zone-id> --name <string> --type <string> --value <stri
 futrou dns record update <zone-id> <record-id> [--name <string>] [--type <string>] [--value <string>] [--ttl <int>] [--priority <int>]  # Update a DNS record
 futrou dns record rm <zone-id> <record-id>                                     # Delete a DNS record
 
-futrou storage ls [--workspace <string>] [--project <string>]                                      # List storages in a project (defaults to futrou.json|yaml, then the login workspace's "default" project)
-futrou storage show <id>                                                                           # Show a storage by ID
-futrou storage create --name <string> --plan <string> [--workspace <string>] [--project <string>]  # Create a storage (defaults to futrou.json|yaml, then the login workspace's "default" project)
-futrou storage update <id> [--name <string>] [--plan <string>]                                     # Update a storage
-futrou storage rm <id>                                                                             # Delete a storage
-futrou storage instance <id>                                                                       # Manage storage instances
-futrou storage instance ls <id>                                                                    # List storage instances
-futrou storage metrics <id>                                                                        # Get storage metrics
-futrou storage logs <id> [LOG-OPTIONS]                                                             # View storage logs
-futrou storage plan ls                                                                             # List all storage plans
-futrou storage plan show <id>                                                                      # Show a storage plan by ID
-futrou storage file ls <storage-id> [path-or-glob] [--query <string>]                              # List or search files in a storage; the path may be a glob (e.g. images/*, **/*.log)
-futrou storage file info <storage-id> <path>                                                       # Inspect file or folder metadata
-futrou storage file download <storage-id> <remote-path-or-glob> <local-path>                       # Download a file, folder, or glob match from a storage
-futrou storage file upload <storage-id> <local-path-or-glob> <remote-path>                         # Upload a file, folder, or glob match to a storage
-futrou storage file mkdir <storage-id> <path>                                                      # Create a folder in a storage
-futrou storage file move <storage-id> <path> <destination>                                         # Move or rename a file or folder in a storage
-futrou storage file rm <storage-id> <path-or-glob> [--recursive]                                   # Delete a file, folder, or glob match in a storage
-futrou storage sync <storage-id> [remote-path] [local-dir] [--dry-run]                             # Two-way sync between a local directory and a storage path by modification time
+futrou storage ls [--workspace <string>] [--project <string>]                                        # List storages in a project (defaults to futrou.json|yaml, then the login workspace's "default" project)
+futrou storage show <id>                                                                             # Show a storage by ID
+futrou storage create --name <string> [--size <number>] [--workspace <string>] [--project <string>]  # Create a storage (defaults to futrou.json|yaml, then the login workspace's "default" project)
+futrou storage update <id> [--name <string>] [--size <number>]                                       # Update a storage
+futrou storage rm <id>                                                                               # Delete a storage
+futrou storage instance <id>                                                                         # Manage storage instances
+futrou storage instance ls <id>                                                                      # List storage instances
+futrou storage metrics <id>                                                                          # Get storage metrics
+futrou storage logs <id> [LOG-OPTIONS]                                                               # View storage logs
+futrou storage file ls <storage-id> [path-or-glob] [--query <string>]                                # List or search files in a storage; the path may be a glob (e.g. images/*, **/*.log)
+futrou storage file info <storage-id> <path>                                                         # Inspect file or folder metadata
+futrou storage file download <storage-id> <remote-path-or-glob> <local-path>                         # Download a file, folder, or glob match from a storage
+futrou storage file upload <storage-id> <local-path-or-glob> <remote-path>                           # Upload a file, folder, or glob match to a storage
+futrou storage file mkdir <storage-id> <path>                                                        # Create a folder in a storage
+futrou storage file move <storage-id> <path> <destination>                                           # Move or rename a file or folder in a storage
+futrou storage file rm <storage-id> <path-or-glob> [--recursive]                                     # Delete a file, folder, or glob match in a storage
+futrou storage sync <storage-id> [remote-path] [local-dir] [--dry-run]                               # Two-way sync between a local directory and a storage path by modification time
 
 futrou statico ls [--workspace <string>] [--project <string>]                                       # List statico websites (defaults to all you can see; --workspace/--project or futrou.json narrow it)
 futrou statico show <name|id> [--workspace <string>] [--project <string>]                           # Show a statico website by name or ID, with its versions

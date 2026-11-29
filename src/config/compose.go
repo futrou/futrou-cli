@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"futrou-cli/src/utils"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -66,8 +68,8 @@ var composeServiceKeys = map[string]bool{
 // become networks and storages. Options without a Futrou equivalent are
 // reported through warn and left out. lookup supplies ${VARIABLES}.
 //
-// The Futrou-only settings Compose cannot express (serverletPlanId, regionId,
-// workspace, project, storagePlanId, ...) go in `x-futrou` mappings, at the
+// The Futrou-only settings Compose cannot express (regionId,
+// workspace, project, storage size, ...) go in `x-futrou` mappings, at the
 // top level and on a service or volume; they are merged into the result.
 func ConvertCompose(raw []byte, lookup func(string) (string, bool), warn func(string)) (map[string]interface{}, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(raw))
@@ -209,15 +211,12 @@ func (c *composeConverter) service(name string, raw interface{}, volumes, servic
 			serverlet[key] = value
 		}
 	}
-	if serverlet["serverletPlanId"] == nil {
-		c.warnf("%s: Compose has no plan; set serverletPlanId under x-futrou", where)
-	}
 	return serverlet
 }
 
 // commandLine joins a Compose entrypoint and command into the single start
-// command Futrou takes. Lists are joined with spaces; items with spaces are
-// quoted.
+// command Futrou takes. Lists are joined with spaces; an item with spaces,
+// quotes or a backslash is quoted.
 func (c *composeConverter) commandLine(where string, entrypoint, command interface{}) string {
 	var parts []string
 	for _, value := range []interface{}{entrypoint, command} {
@@ -229,11 +228,7 @@ func (c *composeConverter) commandLine(where string, entrypoint, command interfa
 			}
 		case []interface{}:
 			for _, item := range v {
-				text := scalarString(item)
-				if strings.ContainsAny(text, " \t") {
-					text = strconv.Quote(text)
-				}
-				parts = append(parts, text)
+				parts = append(parts, utils.QuoteWord(scalarString(item)))
 			}
 		default:
 			c.warnf("%s: entrypoint and command must be a string or a list", where)
@@ -455,9 +450,6 @@ func (c *composeConverter) storages(raw map[string]interface{}) []interface{} {
 				storage[key] = value
 			}
 		}
-		if storage["storagePlanId"] == nil {
-			c.warnf("%s: Compose has no storage plan; set storagePlanId under x-futrou", where)
-		}
 		out = append(out, storage)
 	}
 	return out
@@ -561,12 +553,62 @@ func (c *composeConverter) deploy(where string, raw interface{}, serverlet map[s
 			} else {
 				c.warnf("%s.deploy.replicas %q is not a number and was ignored", where, scalarString(spec[key]))
 			}
+		case "resources":
+			c.resources(where+".deploy.resources", spec[key], serverlet)
 		default:
 			if !strings.HasPrefix(key, "x-") {
-				c.warnf("%s.deploy.%s is not supported and was ignored; size the serverlet with serverletPlanId", where, key)
+				c.warnf("%s.deploy.%s is not supported and was ignored; size the serverlet with cpu and ram", where, key)
 			}
 		}
 	}
+}
+
+// resources turns the limits of deploy.resources into the serverlet's cpu (cores) and ram (MB).
+// Reservations and devices have no Futrou equivalent.
+func (c *composeConverter) resources(where string, raw interface{}, serverlet map[string]interface{}) {
+	spec, ok := raw.(map[string]interface{})
+	if !ok {
+		return
+	}
+	for _, key := range sortedKeys(spec) {
+		if key != "limits" {
+			if !strings.HasPrefix(key, "x-") {
+				c.warnf("%s.%s is not supported and was ignored; size the serverlet with cpu and ram", where, key)
+			}
+			continue
+		}
+		limits, _ := spec[key].(map[string]interface{})
+		for _, limit := range sortedKeys(limits) {
+			text := scalarString(limits[limit])
+			switch limit {
+			case "cpus":
+				if cpu, err := strconv.ParseFloat(text, 64); err == nil && cpu > 0 {
+					serverlet["cpu"] = math.Max(0.001, math.Round(cpu*1000)/1000)
+				} else {
+					c.warnf("%s.limits.cpus %q is not a positive number and was ignored", where, text)
+				}
+			case "memory":
+				if mb, err := composeMemoryMB(text); err == nil {
+					serverlet["ram"] = mb
+				} else {
+					c.warnf("%s.limits.memory %q is not a size like 512M or 1g and was ignored", where, text)
+				}
+			default:
+				if !strings.HasPrefix(limit, "x-") {
+					c.warnf("%s.limits.%s is not supported and was ignored", where, limit)
+				}
+			}
+		}
+	}
+}
+
+// composeMemoryMB reads a memory limit like utils.ParseMemoryMB, so a number without a unit is MB. Compose itself
+// counts such a number in bytes, which is taken for one only above 1048576: more MB than any serverlet can have.
+func composeMemoryMB(text string) (int, error) {
+	if number, err := strconv.ParseFloat(text, 64); err == nil && number > 1<<20 {
+		text += "b"
+	}
+	return utils.ParseMemoryMB(text)
 }
 
 // seconds parses a Compose duration such as "30s" or "1m30s".

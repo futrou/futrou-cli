@@ -52,7 +52,7 @@ func TestConfigValidatorRejectsInvalidTopLevelValues(t *testing.T) {
 
 func TestConfigValidatorServerletValidation(t *testing.T) {
 	valid := map[string]interface{}{"serverlets": []interface{}{map[string]interface{}{
-		"id": "sl-1", "name": "api", "displayName": "API", "image": "example/api:v1", "status": "ready", "serverletPlanId": "plan-1", "workspaceId": "ws-1", "projectId": "project-1", "regionId": "region-1",
+		"id": "sl-1", "name": "api", "displayName": "API", "image": "example/api:v1", "status": "ready", "cpu": 0.5, "workspaceId": "ws-1", "projectId": "project-1", "regionId": "region-1",
 	}}}
 	validateConfig(t, valid)
 	assertConfigFieldError(t, map[string]interface{}{"serverlets": []interface{}{true}}, "serverlets")
@@ -97,7 +97,7 @@ func TestConfigValidatorDNSValidation(t *testing.T) {
 
 func TestConfigValidatorStorageAndCronValidation(t *testing.T) {
 	validateConfig(t, map[string]interface{}{
-		"storages": []interface{}{map[string]interface{}{"id": "storage-1", "name": "data", "storagePlanId": "plan-1", "workspaceId": "ws-1", "projectId": "project-1", "regionId": "region-1", "public": false}},
+		"storages": []interface{}{map[string]interface{}{"id": "storage-1", "name": "data", "size": 10, "workspaceId": "ws-1", "projectId": "project-1", "regionId": "region-1", "public": false}},
 		"crons":    []interface{}{map[string]interface{}{"id": "cron-1", "name": "cleanup", "enabled": true, "method": "POST", "url": "https://example.com/cleanup", "schedule": "0 * * * *", "headers": map[string]interface{}{"Authorization": "Bearer token"}, "createdAt": "2026-01-01T00:00:00Z", "startedAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z"}},
 	})
 
@@ -108,18 +108,19 @@ func TestConfigValidatorStorageAndCronValidation(t *testing.T) {
 
 func TestConfigValidatorServerletMetadataFieldTypes(t *testing.T) {
 	validFields := map[string]interface{}{
-		"name": "web", "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-02T00:00:00Z", "status": "ready", "serverletPlanId": "plan-1", "workspaceId": "workspace-1", "projectId": "project-1", "regionId": "region-1", "env": map[string]interface{}{"LOG_LEVEL": "info"}, "mounts": map[string]interface{}{"/data": "storage-1"}, "ports": []interface{}{}, "scaling": map[string]interface{}{},
+		"name": "web", "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-02T00:00:00Z", "status": "ready", "cpu": 0.5, "workspaceId": "workspace-1", "projectId": "project-1", "regionId": "region-1", "env": map[string]interface{}{"LOG_LEVEL": "info"}, "mounts": map[string]interface{}{"/data": "storage-1"}, "ports": []interface{}{}, "scaling": map[string]interface{}{},
 	}
 	validateConfig(t, map[string]interface{}{"serverlets": []interface{}{validFields}})
 
 	for field, value := range map[string]interface{}{
-		"createdAt":       float64(1),
-		"updatedAt":       true,
-		"status":          float64(1),
-		"serverletPlanId": true,
-		"workspaceId":     float64(1),
-		"projectId":       false,
-		"regionId":        float64(1),
+		"createdAt":   float64(1),
+		"updatedAt":   true,
+		"status":      float64(1),
+		"cpu":         "big",
+		"ram":         true,
+		"workspaceId": float64(1),
+		"projectId":   false,
+		"regionId":    float64(1),
 	} {
 		t.Run(field+" rejects wrong type", func(t *testing.T) {
 			assertConfigFieldError(t, map[string]interface{}{"serverlets": []interface{}{map[string]interface{}{field: value}}}, "serverlets")
@@ -129,7 +130,7 @@ func TestConfigValidatorServerletMetadataFieldTypes(t *testing.T) {
 
 func TestConfigValidatorProxyAPIFields(t *testing.T) {
 	valid := map[string]interface{}{
-		"id": "proxy-1", "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-02T00:00:00Z", "domain": "example.com", "type": "tcp", "target": "127.0.0.1:8080", "port": float64(8080), "status": "active", "strategy": "round-robin", "enforceHttps": false, "followRedirects": true, "preserveHeaders": false, "preserveHost": true, "preservePath": false, "preserveQuery": true, "verifyTls": false, "isVerified": true, "proxyPlanId": "plan-1", "regionId": "region-1",
+		"id": "proxy-1", "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-02T00:00:00Z", "domain": "example.com", "type": "tcp", "target": "127.0.0.1:8080", "port": float64(8080), "status": "active", "strategy": "round-robin", "enforceHttps": false, "followRedirects": true, "preserveHeaders": false, "preserveHost": true, "preservePath": false, "preserveQuery": true, "verifyTls": false, "isVerified": true, "regionId": "region-1",
 	}
 	validateConfig(t, map[string]interface{}{"proxies": []interface{}{valid}})
 
@@ -161,7 +162,7 @@ func TestConfigValidatorDNSRecordFieldTypes(t *testing.T) {
 
 func TestConfigValidatorStorageAndCronFieldTypes(t *testing.T) {
 	for field, value := range map[string]interface{}{
-		"id": float64(1), "name": false, "displayName": float64(1), "domain": true, "storagePlanId": float64(1), "workspaceId": false, "projectId": float64(1), "regionId": true, "public": "maybe", "createdAt": float64(1), "updatedAt": true,
+		"id": float64(1), "name": false, "displayName": float64(1), "domain": true, "size": "big", "workspaceId": false, "projectId": float64(1), "regionId": true, "public": "maybe", "createdAt": float64(1), "updatedAt": true,
 	} {
 		t.Run("storage "+field+" rejects wrong value", func(t *testing.T) {
 			assertConfigFieldError(t, map[string]interface{}{"storages": []interface{}{map[string]interface{}{field: value}}}, "storages")
@@ -180,7 +181,7 @@ func TestConfigValidatorStorageAndCronFieldTypes(t *testing.T) {
 func TestConfigValidator(t *testing.T) {
 	_, errors := ConfigValidator.Validate(map[string]interface{}{
 		"serverlets": []interface{}{map[string]interface{}{
-			"name": "api", "image": "example/api", "serverletPlanId": "plan-1",
+			"name": "api", "image": "example/api", "cpu": 0.5,
 		}},
 		"proxies": []interface{}{map[string]interface{}{"domain": "example.com", "port": float64(443)}},
 	})
@@ -275,12 +276,12 @@ func TestConfigValidatorWarnsAboutUnexpectedKeys(t *testing.T) {
 func TestConfigValidatorAcceptsGeneratedAPIResourceFields(t *testing.T) {
 	_, errors, warnings := ConfigValidator.ValidateWithWarnings(map[string]interface{}{
 		"serverlets": []interface{}{map[string]interface{}{
-			"name": "api", "image": "example/api", "serverletPlanId": "plan-1", "status": "ready", "regionId": "region-1",
+			"name": "api", "image": "example/api", "cpu": 0.5, "status": "ready", "regionId": "region-1",
 		}},
 		"proxies": []interface{}{map[string]interface{}{
 			"domain": "example.com", "type": "http", "target": "api:8080", "port": float64(443), "enforceHttps": true, "verifyTls": true,
 		}},
-		"storages": []interface{}{map[string]interface{}{"name": "data", "storagePlanId": "plan-1"}},
+		"storages": []interface{}{map[string]interface{}{"name": "data", "size": 10}},
 		"crons":    []interface{}{map[string]interface{}{"name": "cleanup", "enabled": true, "url": "https://example.com/cleanup", "createdAt": "2026-01-01T00:00:00Z"}},
 	})
 	if len(errors) != 0 {
@@ -656,4 +657,36 @@ func TestConfigValidatorStaticoSchemaDescribesTheOptions(t *testing.T) {
 			t.Errorf("the schema lacks statico.redirects.%s", field)
 		}
 	}
+}
+
+func TestConfigValidatorSizing(t *testing.T) {
+	serverlet := func(fields map[string]interface{}) map[string]interface{} {
+		fields["name"] = "a"
+		return map[string]interface{}{"serverlets": []interface{}{fields}}
+	}
+	storage := func(fields map[string]interface{}) map[string]interface{} {
+		fields["name"] = "d"
+		return map[string]interface{}{"storages": []interface{}{fields}}
+	}
+	validateConfig(t, serverlet(map[string]interface{}{"cpu": 0.001, "ram": float64(1)}))
+	validateConfig(t, serverlet(map[string]interface{}{"cpu": 1.125, "ram": float64(512)}))
+	validateConfig(t, storage(map[string]interface{}{"size": 0.5}))
+	for name, config := range map[string]map[string]interface{}{
+		"zero cpu":               serverlet(map[string]interface{}{"cpu": float64(0)}),
+		"cpu finer than Cloud":   serverlet(map[string]interface{}{"cpu": 0.1234}),
+		"zero ram":               serverlet(map[string]interface{}{"ram": float64(0)}),
+		"fractional ram":         serverlet(map[string]interface{}{"ram": 1.5}),
+		"open healthcheck":       serverlet(map[string]interface{}{"healthcheck": `test "x`}),
+		"removed serverlet plan": serverlet(map[string]interface{}{"serverletPlanId": "p"}),
+	} {
+		t.Run(name, func(t *testing.T) { assertConfigFieldError(t, config, "serverlets") })
+	}
+	for name, config := range map[string]map[string]interface{}{
+		"zero size":             storage(map[string]interface{}{"size": float64(0)}),
+		"size finer than Cloud": storage(map[string]interface{}{"size": 0.0015}),
+		"removed storage plan":  storage(map[string]interface{}{"storagePlanId": "p"}),
+	} {
+		t.Run(name, func(t *testing.T) { assertConfigFieldError(t, config, "storages") })
+	}
+	assertConfigFieldError(t, map[string]interface{}{"proxies": []interface{}{map[string]interface{}{"domain": "a.com", "proxyPlanId": "p"}}}, "proxies")
 }

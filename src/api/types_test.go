@@ -67,11 +67,11 @@ func TestLoginResponseDecodes(t *testing.T) {
 // so the field names and enum values it depends on are pinned here.
 func TestResourceModelsDecodeAPIResponses(t *testing.T) {
 	var serverlet Serverlet
-	err := json.Unmarshal([]byte(`{"id":"sl-1","name":"web","image":"nginx","regionId":"reg-eu","entrypoint":["node","server.js"],"minInstances":1,"maxInstances":3,"needs":["db:healthy"],"networks":["backend"],"status":"running","createdAt":"2026-01-01T00:00:00Z","mounts":{"/data":"st-1"}}`), &serverlet)
+	err := json.Unmarshal([]byte(`{"id":"sl-1","name":"web","image":"nginx","regionId":"reg-eu","entrypoint":"node server.js","minInstances":1,"maxInstances":3,"needs":["db:healthy"],"networks":["backend"],"status":"running","createdAt":"2026-01-01T00:00:00Z","mounts":{"/data":"st-1"}}`), &serverlet)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if serverlet.Name != "web" || serverlet.RegionId != "reg-eu" || len(serverlet.Entrypoint) != 2 || serverlet.MaxInstances != 3 || serverlet.Needs[0] != "db:healthy" || serverlet.Networks[0] != "backend" || serverlet.Mounts["/data"] != "st-1" {
+	if serverlet.Name != "web" || serverlet.RegionId != "reg-eu" || serverlet.Entrypoint != "node server.js" || serverlet.MaxInstances != 3 || serverlet.Needs[0] != "db:healthy" || serverlet.Networks[0] != "backend" || serverlet.Mounts["/data"] != "st-1" {
 		t.Fatalf("serverlet = %#v", serverlet)
 	}
 
@@ -92,10 +92,10 @@ func TestResourceModelsDecodeAPIResponses(t *testing.T) {
 	}
 
 	var storage Storage
-	if err := json.Unmarshal([]byte(`{"id":"st-1","name":"data","storagePlanId":"plan-1","public":true}`), &storage); err != nil {
+	if err := json.Unmarshal([]byte(`{"id":"st-1","name":"data","size":10,"public":true}`), &storage); err != nil {
 		t.Fatal(err)
 	}
-	if storage.Name != "data" || storage.StoragePlanId != "plan-1" || !storage.Public {
+	if storage.Name != "data" || storage.Size != 10 || !storage.Public {
 		t.Fatalf("storage = %#v", storage)
 	}
 

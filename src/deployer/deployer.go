@@ -681,30 +681,22 @@ func BuildTeardownPlan(client *services.ApiClient, cfg *config.Config) (*Plan, e
 	return plan, nil
 }
 
-// apiBody is the request body of a payload: the config keeps a serverlet's
-// entrypoint as one string (the API takes an array of arguments) and its
-// mounts as path -> storage (the API takes storage ID -> path).
+// apiBody is the request body of a payload: the config maps a serverlet's mount
+// path to a storage, the API takes storage ID -> path.
 func apiBody(payload map[string]interface{}) map[string]interface{} {
-	entrypoint, hasEntrypoint := payload["entrypoint"].(string)
 	mounts, hasMounts := payload["mounts"].(map[string]interface{})
-	if !hasEntrypoint && !hasMounts {
+	if !hasMounts {
 		return payload
 	}
 	body := make(map[string]interface{}, len(payload))
 	for key, value := range payload {
 		body[key] = value
 	}
-	if hasEntrypoint {
-		body["entrypoint"] = strings.Fields(entrypoint)
+	inverted := make(map[string]interface{}, len(mounts))
+	for path, storage := range mounts {
+		inverted[fmt.Sprint(storage)] = path
 	}
-	if hasMounts {
-		// the config maps a path to a storage, the API a storage ID to the path
-		inverted := make(map[string]interface{}, len(mounts))
-		for path, storage := range mounts {
-			inverted[fmt.Sprint(storage)] = path
-		}
-		body["mounts"] = inverted
-	}
+	body["mounts"] = inverted
 	return body
 }
 
@@ -839,6 +831,13 @@ func writablePayload(item map[string]interface{}) map[string]interface{} {
 			continue
 		}
 		payload[key] = value
+	}
+	// Cloud trims command lines before saving them; an untrimmed one (a YAML block
+	// ends with a newline) would show as a change in every plan
+	for _, key := range []string{"entrypoint", "healthcheck"} {
+		if line, ok := payload[key].(string); ok {
+			payload[key] = strings.TrimSpace(line)
+		}
 	}
 	return payload
 }

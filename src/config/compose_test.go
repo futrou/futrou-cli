@@ -82,7 +82,7 @@ services:
     deploy:
       replicas: 3
     x-futrou:
-      serverletPlanId: plan-1
+      cpu: 0.5
       regionId: reg-1
 `, nil)
 	if out["project"] != "shop" {
@@ -91,7 +91,7 @@ services:
 	web := serverlet(t, out, "web")
 	want := map[string]interface{}{
 		"image": "nginx:1", "entrypoint": `node server.js --port 8080 "hello world"`, "cwd": "/app", "user": "node",
-		"stopTimeout": 90.0, "minInstances": 3, "maxInstances": 3, "serverletPlanId": "plan-1", "regionId": "reg-1",
+		"stopTimeout": 90.0, "minInstances": 3, "maxInstances": 3, "cpu": 0.5, "regionId": "reg-1",
 	}
 	for key, value := range want {
 		if !reflect.DeepEqual(web[key], value) {
@@ -180,8 +180,8 @@ func TestConvertComposeHealthcheck(t *testing.T) {
 			if a["healthcheck"] != tc.want || a["healthcheckInterval"] != 10.0 || a["healthcheckTimeout"] != 0.5 || a["healthcheckRetries"] != 4 || a["startTimeout"] != 120.0 {
 				t.Errorf("healthcheck settings = %v", a)
 			}
-			if len(warnings) != 1 || !hasWarning(warnings, "serverletPlanId") {
-				t.Errorf("only the missing plan is reported, got %v", warnings)
+			if len(warnings) != 0 {
+				t.Errorf("a plain service gives no warning, got %v", warnings)
 			}
 		})
 	}
@@ -226,7 +226,7 @@ networks:
     external: true
 volumes:
   data:
-    x-futrou: {storagePlanId: sp-1}
+    x-futrou: {size: 10}
   other: {}
   shared:
     external: true
@@ -247,12 +247,12 @@ volumes:
 		t.Errorf("network = %#v", back)
 	}
 	storages := out["storages"].([]interface{})
-	if len(storages) != 2 || storages[0].(map[string]interface{})["storagePlanId"] != "sp-1" {
+	if len(storages) != 2 || storages[0].(map[string]interface{})["size"] != 10 {
 		t.Errorf("storages = %#v", storages)
 	}
 	for _, want := range [][]string{
 		{"bind mount", "./src"}, {"bind mount", "/abs"}, {"anonymous volume"}, {"tmpfs"}, {"undeclared", "not a declared volume"},
-		{"driver", "overlay"}, {"networks.outside", "external"}, {"volumes.shared", "external"}, {"volumes.other", "storagePlanId"},
+		{"driver", "overlay"}, {"networks.outside", "external"}, {"volumes.shared", "external"},
 	} {
 		if !hasWarning(warnings, want...) {
 			t.Errorf("missing warning %v in %v", want, warnings)
@@ -274,7 +274,7 @@ services:
     network_mode: host
     deploy:
       replicas: 1
-      resources: {limits: {cpus: "1"}}
+      resources: {reservations: {cpus: "1"}}
     x-custom: ignored
   builder:
     build: .
@@ -284,7 +284,7 @@ x-anything: ignored
 `, nil)
 	for _, want := range [][]string{
 		{"services.web.restart"}, {"services.web.container_name"}, {"services.web.labels"}, {"services.web.env_file"},
-		{"network_mode"}, {"deploy.resources"}, {"services.builder", "build"}, {"secrets"}, {"configs"}, {"serverletPlanId"},
+		{"network_mode"}, {"deploy.resources.reservations"}, {"services.builder", "build"}, {"secrets"}, {"configs"},
 	} {
 		if !hasWarning(warnings, want...) {
 			t.Errorf("missing warning %v in:\n%s", want, strings.Join(warnings, "\n"))
@@ -324,7 +324,7 @@ services:
 }
 
 func TestConvertComposeXFutrouTopLevelAndMerge(t *testing.T) {
-	out, _ := convert(t, "x-futrou:\n  workspace: acme\n  project: override\nname: shop\nservices:\n  a:\n    image: x\n    x-futrou: {serverletPlanId: p}\n", nil)
+	out, _ := convert(t, "x-futrou:\n  workspace: acme\n  project: override\nname: shop\nservices:\n  a:\n    image: x\n    x-futrou: {ram: 256}\n", nil)
 	if out["workspace"] != "acme" || out["project"] != "override" {
 		t.Errorf("x-futrou must be merged over the converted values: %v", out)
 	}
@@ -433,5 +433,42 @@ func TestComposeExampleConvertsWithoutWarnings(t *testing.T) {
 	}
 	if db := cfg.Serverlets[0]; db.Env["POSTGRES_PASSWORD"] != "change-me" {
 		t.Fatalf("variables must be expanded: %#v", db.Env)
+	}
+}
+
+func TestConvertComposeResourceLimitsBecomeCpuAndRam(t *testing.T) {
+	out, warnings := convert(t, "services:\n  a:\n    image: x\n    deploy:\n      resources:\n        limits: {cpus: '0.5', memory: 512M}\n        reservations: {cpus: '0.1'}\n", nil)
+	a := serverlet(t, out, "a")
+	if a["cpu"] != 0.5 || a["ram"] != 512 {
+		t.Errorf("cpu/ram = %v %v", a["cpu"], a["ram"])
+	}
+	if len(warnings) != 1 || !hasWarning(warnings, "reservations") {
+		t.Errorf("only the reservations are reported: %v", warnings)
+	}
+	_, warnings = convert(t, "services:\n  a:\n    image: x\n    deploy:\n      resources:\n        limits: {cpus: lots, memory: heavy, pids: 3}\n", nil)
+	for _, want := range []string{"cpus", "memory", "pids"} {
+		if !hasWarning(warnings, want) {
+			t.Errorf("missing warning for %s in %v", want, warnings)
+		}
+	}
+}
+
+func TestComposeMemoryMB(t *testing.T) {
+	for text, want := range map[string]int{"512": 512, "512M": 512, "1g": 1024, "1GiB": 1024, "1048576": 1 << 20, "536870912": 512, "536870912b": 512} {
+		if got, err := composeMemoryMB(text); err != nil || got != want {
+			t.Errorf("composeMemoryMB(%q) = %d, %v; want %d", text, got, err, want)
+		}
+	}
+	for _, text := range []string{"", "heavy", "-1m", "0"} {
+		if _, err := composeMemoryMB(text); err == nil {
+			t.Errorf("composeMemoryMB(%q) must fail", text)
+		}
+	}
+}
+
+func TestConvertComposeRoundsCpusToWhatCloudKeeps(t *testing.T) {
+	out, _ := convert(t, "services:\n  a:\n    image: x\n    deploy: {resources: {limits: {cpus: '0.33333'}}}\n  b:\n    image: x\n    deploy: {resources: {limits: {cpus: '0.0001'}}}\n", nil)
+	if a, b := serverlet(t, out, "a")["cpu"], serverlet(t, out, "b")["cpu"]; a != 0.333 || b != 0.001 {
+		t.Errorf("cpu = %v and %v", a, b)
 	}
 }

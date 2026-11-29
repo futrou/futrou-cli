@@ -92,7 +92,7 @@ func TestConvertRealWorldWordPress(t *testing.T) {
 	}
 	for _, want := range [][]string{
 		{"services.db.restart"}, {"services.db.expose"}, {"services.wordpress.restart"},
-		{"bind mount", "php.ini"}, {"volumes.db_data", "storagePlanId"}, {"services.db", "serverletPlanId"},
+		{"bind mount", "php.ini"},
 	} {
 		if !hasWarning(warnings, want...) {
 			t.Errorf("missing warning %v in:\n%s", want, strings.Join(warnings, "\n"))
@@ -155,7 +155,7 @@ func TestConvertRealWorldWebStack(t *testing.T) {
 		t.Errorf("storages = %v", out["storages"])
 	}
 	for _, want := range [][]string{
-		{"services.api.build"}, {"services.api.env_file"}, {"services.api.deploy.resources"}, {"services.api.restart"},
+		{"services.api.build"}, {"services.api.env_file"}, {"services.api.restart"},
 		{"services.api.logging"}, {"bind mount", "nginx.conf"},
 	} {
 		if !hasWarning(warnings, want...) {
@@ -212,8 +212,8 @@ func TestConvertRealWorldMinimal(t *testing.T) {
 			t.Errorf("a minimal file must not produce %s", key)
 		}
 	}
-	if len(warnings) != 1 || !hasWarning(warnings, "serverletPlanId") {
-		t.Errorf("only the missing plan is reported: %v", warnings)
+	if len(warnings) != 0 {
+		t.Errorf("a minimal file gives no warning: %v", warnings)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"futrou-cli/src/logger"
 	"futrou-cli/src/services"
 	"futrou-cli/src/utils"
+	"maps"
 	"math/rand"
 	"net/http"
 	"net/url"
@@ -45,7 +46,7 @@ var serverletCommand = &cli.Command{
 				if isJSON(c) {
 					return printJSON(result)
 				}
-				printTable(result, []string{"id", "name", "image", "status", "serverletPlanId", "createdAt"})
+				printTable(result, []string{"id", "name", "image", "status", "cpu", "ram", "createdAt"})
 				return nil
 			},
 		},
@@ -61,11 +62,16 @@ var serverletCommand = &cli.Command{
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "name", Required: true, Usage: "Serverlet name"},
 				&cli.StringFlag{Name: "image", Required: true, Usage: "Container image"},
-				&cli.StringFlag{Name: "plan", Required: true, Usage: "Serverlet plan ID"},
+				&cli.StringFlag{Name: "cpu", Usage: "Optional CPU cores of every instance (for example 0.5)", DefaultText: "set by Cloud, 0.15"},
+				&cli.StringFlag{Name: "ram", Usage: "Optional memory of every instance: MB, or with a unit (512, 512M, 2GiB)", DefaultText: "set by Cloud, 256 MB"},
 				workspaceFlag,
 				projectFlag,
 			},
 			Action: func(c *cli.Context) error {
+				sizing, err := sizingFields(c)
+				if err != nil {
+					return err
+				}
 				workspaceID, projectID, err := resolveScope(c)
 				if err != nil {
 					return err
@@ -75,12 +81,12 @@ var serverletCommand = &cli.Command{
 					return err
 				}
 				body := map[string]interface{}{
-					"name":            c.String("name"),
-					"image":           c.String("image"),
-					"serverletPlanId": c.String("plan"),
-					"workspaceId":     workspaceID,
-					"projectId":       projectID,
+					"name":        c.String("name"),
+					"image":       c.String("image"),
+					"workspaceId": workspaceID,
+					"projectId":   projectID,
 				}
+				maps.Copy(body, sizing)
 				var result interface{}
 				_, err = client.RequestInto("POST", "/v2/serverlets", body, &result)
 				if err != nil {
@@ -101,12 +107,17 @@ var serverletCommand = &cli.Command{
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "name", Usage: "New name"},
 				&cli.StringFlag{Name: "image", Usage: "New image"},
-				&cli.StringFlag{Name: "plan", Usage: "New serverlet plan ID"},
+				&cli.StringFlag{Name: "cpu", Usage: "New CPU cores of every instance"},
+				&cli.StringFlag{Name: "ram", Usage: "New memory of every instance: MB, or with a unit (512M, 2GiB)"},
 			},
 			Action: func(c *cli.Context) error {
 				id := c.Args().First()
 				if id == "" {
 					return fmt.Errorf("serverlet ID required")
+				}
+				sizing, err := sizingFields(c)
+				if err != nil {
+					return err
 				}
 				client, err := requireAuth(c)
 				if err != nil {
@@ -119,9 +130,7 @@ var serverletCommand = &cli.Command{
 				if v := c.String("image"); v != "" {
 					body["image"] = v
 				}
-				if v := c.String("plan"); v != "" {
-					body["serverletPlanId"] = v
-				}
+				maps.Copy(body, sizing)
 				if len(body) == 0 {
 					return fmt.Errorf("no fields to update")
 				}
@@ -949,4 +958,24 @@ func parseSentinelLine(line, sentinel string) (int, bool) {
 		return 0, false
 	}
 	return code, true
+}
+
+// sizingFields reads the --cpu and --ram flags that are set as request fields: CPU cores and memory in MB.
+func sizingFields(c *cli.Context) (map[string]interface{}, error) {
+	fields := map[string]interface{}{}
+	if c.IsSet("cpu") {
+		cpu, err := utils.ParseCPU(c.String("cpu"))
+		if err != nil {
+			return nil, fmt.Errorf("--cpu: %w", err)
+		}
+		fields["cpu"] = cpu
+	}
+	if c.IsSet("ram") {
+		ram, err := utils.ParseMemoryMB(c.String("ram"))
+		if err != nil {
+			return nil, fmt.Errorf("--ram: %w", err)
+		}
+		fields["ram"] = ram
+	}
+	return fields, nil
 }

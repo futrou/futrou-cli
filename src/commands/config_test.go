@@ -126,13 +126,13 @@ func TestConfigPullWritesCloudProjectResources(t *testing.T) {
 		if r.URL.Query().Get("projectId") != "proj-1" {
 			t.Errorf("expected project scope, got %s", r.URL.RawQuery)
 		}
-		writeJSON(w, []any{map[string]any{"id": "sl-1", "name": "web", "image": "nginx:latest", "serverletPlanId": "plan-1", "status": "running"}})
+		writeJSON(w, []any{map[string]any{"id": "sl-1", "name": "web", "image": "nginx:latest", "cpu": 0.5, "status": "running"}})
 	})
 	ts.on("GET", "/v2/dns", respond(http.StatusOK, []any{map[string]any{"id": "dns-1", "name": "example.com"}}))
 	ts.on("GET", "/v2/dns/dns-1/records", respond(http.StatusOK, []any{map[string]any{"id": "record-1", "name": "www", "type": "A", "value": "203.0.113.10", "ttl": 300}}))
 	ts.on("GET", "/v2/proxies", respond(http.StatusOK, []any{map[string]any{"id": "proxy-1", "domain": "app.example.com", "type": "http", "target": "web"}}))
 	ts.on("GET", "/v2/networks", respond(http.StatusOK, []any{map[string]any{"id": "net-1", "name": "backend", "ipv4": "10.0.0.0/24"}}))
-	ts.on("GET", "/v2/storages", respond(http.StatusOK, []any{map[string]any{"id": "storage-1", "name": "data", "storagePlanId": "storage-plan-1"}}))
+	ts.on("GET", "/v2/storages", respond(http.StatusOK, []any{map[string]any{"id": "storage-1", "name": "data", "size": 10}}))
 	ts.on("GET", "/v2/crons", respond(http.StatusOK, []any{map[string]any{"id": "cron-1", "name": "hourly", "schedule": "0 * * * *", "url": "https://example.com/job"}}))
 	ts.on("GET", "/v2/staticos", respond(http.StatusOK, []any{map[string]any{"id": "site-1", "name": "docs", "regionId": "reg-1", "public": true, "storage": "statico-site-1", "activeVersion": "v1", "maxSize": 1000}}))
 

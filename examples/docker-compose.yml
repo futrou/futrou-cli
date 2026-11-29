@@ -34,8 +34,11 @@ services:
     stop_grace_period: 30s # stopTimeout
     deploy:
       replicas: 2 # minInstances and maxInstances
+      resources:
+        limits:
+          cpus: "0.5" # cpu
+          memory: 512M # ram (MB)
     x-futrou: # merged into the serverlet
-      serverletPlanId: <serverlet-plan-id>
       regionId: <region-id>
 
   db:
@@ -46,8 +49,11 @@ services:
     healthcheck:
       test: pg_isready -U postgres
       interval: 10s
-    x-futrou:
-      serverletPlanId: <serverlet-plan-id>
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 1g
 
 networks:
   backend:
@@ -59,4 +65,4 @@ networks:
 volumes:
   uploads:
     x-futrou: # merged into the storage
-      storagePlanId: <storage-plan-id>
+      size: 10

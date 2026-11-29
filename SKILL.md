@@ -102,7 +102,7 @@ Describe the project in `futrou.json`, `futrou.js`/`.cjs`/`.mjs`/`.ts` or `futro
   },
   "storages": {
     "uploads": {
-      "storagePlanId": "<storage-plan-id>",
+      "size": 10,
       "public": false
     }
   },
@@ -127,7 +127,8 @@ Describe the project in `futrou.json`, `futrou.js`/`.cjs`/`.mjs`/`.ts` or `futro
   "serverlets": {
     "db": {
       "image": "postgres:17",
-      "serverletPlanId": "<serverlet-plan-id>",
+      "cpu": 0.5,
+      "ram": "1GiB",
       "env": {
         "POSTGRES_PASSWORD": "change-me"
       },
@@ -144,7 +145,8 @@ Describe the project in `futrou.json`, `futrou.js`/`.cjs`/`.mjs`/`.ts` or `futro
     },
     "web": {
       "image": "ghcr.io/acme/web:1.4.2",
-      "serverletPlanId": "<serverlet-plan-id>",
+      "cpu": 0.5,
+      "ram": 512,
       "regionId": "<region-id>",
       "env": {
         "NODE_ENV": "production",
@@ -197,8 +199,7 @@ Describe the project in `futrou.json`, `futrou.js`/`.cjs`/`.mjs`/`.ts` or `futro
       "preserveHost": true,
       "preservePath": true,
       "preserveQuery": true,
-      "verifyTls": true,
-      "proxyPlanId": "<proxy-plan-id>"
+      "verifyTls": true
     }
   },
   "dns": {
@@ -273,7 +274,7 @@ networks:
 
 storages:
   uploads:
-    storagePlanId: <storage-plan-id>
+    size: 10
     public: false
 
 statico:
@@ -299,7 +300,8 @@ statico:
 serverlets:
   db:
     image: postgres:17
-    serverletPlanId: <serverlet-plan-id>
+    cpu: 0.5
+    ram: 1GiB
     env:
       POSTGRES_PASSWORD: change-me
     healthcheck: pg_isready -U postgres
@@ -310,7 +312,8 @@ serverlets:
 
   web:
     image: ghcr.io/acme/web:1.4.2
-    serverletPlanId: <serverlet-plan-id>
+    cpu: 0.5
+    ram: 512
     regionId: <region-id> # overrides the project region for this serverlet only
     env: # values must be strings, so quote numbers
       NODE_ENV: production
@@ -353,7 +356,6 @@ proxies:
     preservePath: true
     preserveQuery: true
     verifyTls: true
-    proxyPlanId: <proxy-plan-id>
 
 dns:
   example.com: # the key is the domain
@@ -415,7 +417,7 @@ export default {
   },
   "storages": {
     "uploads": {
-      "storagePlanId": "<storage-plan-id>",
+      "size": 10,
       "public": false
     }
   },
@@ -440,7 +442,8 @@ export default {
   "serverlets": {
     "db": {
       "image": "postgres:17",
-      "serverletPlanId": "<serverlet-plan-id>",
+      "cpu": 0.5,
+      "ram": "1GiB",
       "env": {
         "POSTGRES_PASSWORD": "change-me"
       },
@@ -457,7 +460,8 @@ export default {
     },
     "web": {
       "image": "ghcr.io/acme/web:1.4.2",
-      "serverletPlanId": "<serverlet-plan-id>",
+      "cpu": 0.5,
+      "ram": 512,
       "regionId": "<region-id>",
       "env": {
         "NODE_ENV": "production",
@@ -510,8 +514,7 @@ export default {
       "preserveHost": true,
       "preservePath": true,
       "preserveQuery": true,
-      "verifyTls": true,
-      "proxyPlanId": "<proxy-plan-id>"
+      "verifyTls": true
     }
   },
   "dns": {
@@ -579,7 +582,7 @@ futrou down -y                    # delete everything and the project
 
 Top-level `region` (a region name or ID) is the default region of every network, serverlet, proxy, storage and cron in the project; a resource that sets its own `regionId` keeps it. An unknown region fails the deploy before anything is changed.
 
-Serverlet fields: `name`, `image`, `serverletPlanId`, `regionId`, `env`, `ports`, `mounts` (mount path to storage ID), `networks`, `entrypoint` (one string, for example `node server.js`; an array is accepted and joined with spaces), `cwd`, `user`, `needs` (serverlets to wait for: `db`, `db:started` or `db:healthy`; they must be declared, and cycles are rejected), `healthcheck*`, `startTimeout`, `stopTimeout`, `minInstances`, `maxInstances`, `scaling`, `strategy`.
+Serverlet fields: `name`, `image`, optional `cpu` (cores, a number or a string such as `"0.5"`), `ram` (a number of MB, or a string with a binary unit: `"512M"`, `"512MiB"`, `"1.5GB"`), `regionId`, `env`, `ports`, `mounts` (mount path to storage ID), `networks`, `entrypoint` (one string, for example `node server.js`; it is sent as written, and quotes keep an argument together as in `bash -c "a && b"`; an array is accepted and joined with spaces, quoting items that need it), `cwd`, `user`, `needs` (serverlets to wait for: `db`, `db:started` or `db:healthy`; they must be declared, and cycles are rejected), `healthcheck*`, `startTimeout`, `stopTimeout`, `minInstances`, `maxInstances`, `scaling`, `strategy`. Storages take an optional `size` in GB (decimals allowed). `cpu` and `size` take at most 3 decimals. Plans no longer exist: `serverletPlanId`, `storagePlanId` and `proxyPlanId` are validation errors.
 
 Commands use singular names with `ls`/`rm`. The older plural names (`serverlets`, `proxies`, ...) and `list`/`delete` still work as hidden aliases.
 
@@ -588,8 +591,9 @@ Commands use singular names with `ls`/`rm`. The older plural names (`serverlets`
 ```bash
 futrou serverlet ls
 futrou serverlet show <id>                     # also: get, inspect
-futrou serverlet create --name my-app --image nginx:latest --plan <plan-id>
+futrou serverlet create --name my-app --image nginx:latest --cpu 0.5 --ram 512M   # --ram: MB, or 512MiB, 2G, ...
 futrou serverlet update <id> --image nginx:1.25
+futrou serverlet update <id> --cpu 1 --ram 2GiB
 futrou serverlet rm <id>
 futrou serverlet start <id>
 futrou serverlet stop <id>
@@ -657,14 +661,12 @@ Proxy types: `http`, `tcp`, `udp`
 ```bash
 futrou storage ls
 futrou storage show <id>
-futrou storage create --name data --plan <storage-plan-id>
-futrou storage update <id> --plan <storage-plan-id>
+futrou storage create --name data --size 10          # GB, decimals allowed
+futrou storage update <id> --size 20
 futrou storage rm <id>
 futrou storage instance ls <id>
 futrou storage metrics <id>
 futrou storage logs <id>
-futrou storage plan ls
-futrou storage plan show <id>
 futrou storage file ls <id> 'images/*'
 futrou storage file info <id> images/logo.png
 futrou storage file upload <id> ./local-dir remote/
@@ -779,7 +781,7 @@ futrou license
 
 ### Docker Compose
 
-Without a futrou config, `futrou deploy` and `futrou down` use a Compose file: services become serverlets (`image`, `command`/`entrypoint` joined into `entrypoint`, `environment`, container `ports`, `networks`, `working_dir`, `user`, `healthcheck`, `stop_grace_period`, `deploy.replicas`), `depends_on` becomes `needs` (`service_healthy` becomes `db:healthy`), top-level `networks` become networks and named `volumes` become storages and mounts. `${VARIABLES}` are expanded. Everything else (`build`, `restart`, bind mounts, `env_file`, ...) is logged as a warning and skipped. Compose has no plans or regions, so set them in `x-futrou` mappings (top level, on a service, or on a volume); the file is never rewritten.
+Without a futrou config, `futrou deploy` and `futrou down` use a Compose file: services become serverlets (`image`, `command`/`entrypoint` joined into `entrypoint`, `environment`, container `ports`, `networks`, `working_dir`, `user`, `healthcheck`, `stop_grace_period`, `deploy.replicas`, `deploy.resources.limits` as `cpu` and `ram`; a `memory` number without a unit is MB, or bytes when above 1048576), `depends_on` becomes `needs` (`service_healthy` becomes `db:healthy`), top-level `networks` become networks and named `volumes` become storages and mounts. `${VARIABLES}` are expanded. Everything else (`build`, `restart`, bind mounts, `env_file`, ...) is logged as a warning and skipped. Compose has no regions, so set them (and a storage `size`) in `x-futrou` mappings (top level, on a service, or on a volume); the file is never rewritten.
 
 ```yaml
 name: website
@@ -787,7 +789,7 @@ x-futrou: { workspace: acme, region: europe }
 services:
   web:
     image: nginx
-    x-futrou: { serverletPlanId: <serverlet-plan-id> }
+    x-futrou: { regionId: <region-id> }
 ```
 
 ### Commands
@@ -845,26 +847,26 @@ futrou server rm <id>                                                           
 futrou server metrics <id>                                                                     # Show server metrics
 futrou server logs <id> [--type <string>] [--id <string>] [--instance <string>] [LOG-OPTIONS]  # View server logs
 
-futrou serverlet ls [--workspace <string>] [--project <string>]                      # List serverlets in a project (defaults to futrou.json|yaml, then the login workspace's "default" project)
-futrou serverlet show <id>                                                           # Show a serverlet by ID
-futrou serverlet create --name <string> --image <string> --plan <string> [--workspace <string>] [--project <string>]  # Create a new serverlet (defaults to futrou.json|yaml, then the login workspace's "default" project)
-futrou serverlet update <id> [--name <string>] [--image <string>] [--plan <string>]  # Update a serverlet
-futrou serverlet rm <id>                                                             # Delete a serverlet
-futrou serverlet start <id>                                                          # Start a serverlet
-futrou serverlet stop <id>                                                           # Stop a serverlet
-futrou serverlet restart <id>                                                        # Restart a serverlet
-futrou serverlet wake <id>                                                           # Wake a sleeping serverlet
-futrou serverlet logs <id> [LOG-OPTIONS]                                             # View serverlet logs
-futrou serverlet metrics <id>                                                        # Show serverlet metrics
-futrou serverlet instance <id>                                                       # Manage serverlet instances
-futrou serverlet instance ls <id>                                                    # List serverlet instances
-futrou serverlet instance start <id> <instance-id>                                   # Start a serverlet instance
-futrou serverlet instance stop <id> <instance-id>                                    # Stop a serverlet instance
-futrou serverlet instance restart <id> <instance-id>                                 # Restart a serverlet instance
-futrou serverlet instance logs <id> <instance-id> [LOG-OPTIONS]                      # View logs of a serverlet instance
-futrou serverlet instance metrics <id> <instance-id>                                 # Show metrics of a serverlet instance
-futrou serverlet shell <id> [--instance <string>]                                    # Open an interactive shell in a serverlet (exit or Ctrl+C twice to disconnect)
-futrou serverlet exec <id> -- <command> [--instance <string>]                        # Run a command in a serverlet and wait for it to exit
+futrou serverlet ls [--workspace <string>] [--project <string>]                                      # List serverlets in a project (defaults to futrou.json|yaml, then the login workspace's "default" project)
+futrou serverlet show <id>                                                                           # Show a serverlet by ID
+futrou serverlet create --name <string> --image <string> [--cpu <string>] [--ram <string>] [--workspace <string>] [--project <string>]  # Create a new serverlet (defaults to futrou.json|yaml, then the login workspace's "default" project)
+futrou serverlet update <id> [--name <string>] [--image <string>] [--cpu <string>] [--ram <string>]  # Update a serverlet
+futrou serverlet rm <id>                                                                             # Delete a serverlet
+futrou serverlet start <id>                                                                          # Start a serverlet
+futrou serverlet stop <id>                                                                           # Stop a serverlet
+futrou serverlet restart <id>                                                                        # Restart a serverlet
+futrou serverlet wake <id>                                                                           # Wake a sleeping serverlet
+futrou serverlet logs <id> [LOG-OPTIONS]                                                             # View serverlet logs
+futrou serverlet metrics <id>                                                                        # Show serverlet metrics
+futrou serverlet instance <id>                                                                       # Manage serverlet instances
+futrou serverlet instance ls <id>                                                                    # List serverlet instances
+futrou serverlet instance start <id> <instance-id>                                                   # Start a serverlet instance
+futrou serverlet instance stop <id> <instance-id>                                                    # Stop a serverlet instance
+futrou serverlet instance restart <id> <instance-id>                                                 # Restart a serverlet instance
+futrou serverlet instance logs <id> <instance-id> [LOG-OPTIONS]                                      # View logs of a serverlet instance
+futrou serverlet instance metrics <id> <instance-id>                                                 # Show metrics of a serverlet instance
+futrou serverlet shell <id> [--instance <string>]                                                    # Open an interactive shell in a serverlet (exit or Ctrl+C twice to disconnect)
+futrou serverlet exec <id> -- <command> [--instance <string>]                                        # Run a command in a serverlet and wait for it to exit
 
 futrou network ls [--workspace <string>] [--project <string>]                                  # List networks in a project (defaults to futrou.json|yaml, then the login workspace's "default" project)
 futrou network show <id>                                                                       # Show a network by ID
@@ -898,25 +900,23 @@ futrou dns record create <zone-id> --name <string> --type <string> --value <stri
 futrou dns record update <zone-id> <record-id> [--name <string>] [--type <string>] [--value <string>] [--ttl <int>] [--priority <int>]  # Update a DNS record
 futrou dns record rm <zone-id> <record-id>                                     # Delete a DNS record
 
-futrou storage ls [--workspace <string>] [--project <string>]                                      # List storages in a project (defaults to futrou.json|yaml, then the login workspace's "default" project)
-futrou storage show <id>                                                                           # Show a storage by ID
-futrou storage create --name <string> --plan <string> [--workspace <string>] [--project <string>]  # Create a storage (defaults to futrou.json|yaml, then the login workspace's "default" project)
-futrou storage update <id> [--name <string>] [--plan <string>]                                     # Update a storage
-futrou storage rm <id>                                                                             # Delete a storage
-futrou storage instance <id>                                                                       # Manage storage instances
-futrou storage instance ls <id>                                                                    # List storage instances
-futrou storage metrics <id>                                                                        # Get storage metrics
-futrou storage logs <id> [LOG-OPTIONS]                                                             # View storage logs
-futrou storage plan ls                                                                             # List all storage plans
-futrou storage plan show <id>                                                                      # Show a storage plan by ID
-futrou storage file ls <storage-id> [path-or-glob] [--query <string>]                              # List or search files in a storage; the path may be a glob (e.g. images/*, **/*.log)
-futrou storage file info <storage-id> <path>                                                       # Inspect file or folder metadata
-futrou storage file download <storage-id> <remote-path-or-glob> <local-path>                       # Download a file, folder, or glob match from a storage
-futrou storage file upload <storage-id> <local-path-or-glob> <remote-path>                         # Upload a file, folder, or glob match to a storage
-futrou storage file mkdir <storage-id> <path>                                                      # Create a folder in a storage
-futrou storage file move <storage-id> <path> <destination>                                         # Move or rename a file or folder in a storage
-futrou storage file rm <storage-id> <path-or-glob> [--recursive]                                   # Delete a file, folder, or glob match in a storage
-futrou storage sync <storage-id> [remote-path] [local-dir] [--dry-run]                             # Two-way sync between a local directory and a storage path by modification time
+futrou storage ls [--workspace <string>] [--project <string>]                                        # List storages in a project (defaults to futrou.json|yaml, then the login workspace's "default" project)
+futrou storage show <id>                                                                             # Show a storage by ID
+futrou storage create --name <string> [--size <number>] [--workspace <string>] [--project <string>]  # Create a storage (defaults to futrou.json|yaml, then the login workspace's "default" project)
+futrou storage update <id> [--name <string>] [--size <number>]                                       # Update a storage
+futrou storage rm <id>                                                                               # Delete a storage
+futrou storage instance <id>                                                                         # Manage storage instances
+futrou storage instance ls <id>                                                                      # List storage instances
+futrou storage metrics <id>                                                                          # Get storage metrics
+futrou storage logs <id> [LOG-OPTIONS]                                                               # View storage logs
+futrou storage file ls <storage-id> [path-or-glob] [--query <string>]                                # List or search files in a storage; the path may be a glob (e.g. images/*, **/*.log)
+futrou storage file info <storage-id> <path>                                                         # Inspect file or folder metadata
+futrou storage file download <storage-id> <remote-path-or-glob> <local-path>                         # Download a file, folder, or glob match from a storage
+futrou storage file upload <storage-id> <local-path-or-glob> <remote-path>                           # Upload a file, folder, or glob match to a storage
+futrou storage file mkdir <storage-id> <path>                                                        # Create a folder in a storage
+futrou storage file move <storage-id> <path> <destination>                                           # Move or rename a file or folder in a storage
+futrou storage file rm <storage-id> <path-or-glob> [--recursive]                                     # Delete a file, folder, or glob match in a storage
+futrou storage sync <storage-id> [remote-path] [local-dir] [--dry-run]                               # Two-way sync between a local directory and a storage path by modification time
 
 futrou statico ls [--workspace <string>] [--project <string>]                                       # List statico websites (defaults to all you can see; --workspace/--project or futrou.json narrow it)
 futrou statico show <name|id> [--workspace <string>] [--project <string>]                           # Show a statico website by name or ID, with its versions
@@ -1019,12 +1019,6 @@ PATCH  /v2/variables/{variableId}
 DELETE /v2/variables/{variableId}
 
 # Dns
-GET    /v2/dns/plans
-POST   /v2/dns/plans
-GET    /v2/dns/plans/filters
-GET    /v2/dns/plans/{dnsPlanId}
-PATCH  /v2/dns/plans/{dnsPlanId}
-DELETE /v2/dns/plans/{dnsPlanId}
 GET    /v2/dns
 POST   /v2/dns
 GET    /v2/dns/filters
@@ -1064,12 +1058,6 @@ DELETE /v2/crons/{cronId}
 POST   /v2/crons/test
 
 # Proxies
-GET    /v2/proxies/plans
-POST   /v2/proxies/plans
-GET    /v2/proxies/plans/filters
-GET    /v2/proxies/plans/{proxyPlanId}
-PATCH  /v2/proxies/plans/{proxyPlanId}
-DELETE /v2/proxies/plans/{proxyPlanId}
 GET    /v2/proxies
 POST   /v2/proxies
 GET    /v2/proxies/filters
@@ -1115,12 +1103,6 @@ GET    /v2/servers/{serverId}/logs
 GET    /v2/servers/{serverId}/metrics
 
 # Storages
-GET    /v2/storages/plans
-POST   /v2/storages/plans
-GET    /v2/storages/plans/filters
-GET    /v2/storages/plans/{storagePlanId}
-PATCH  /v2/storages/plans/{storagePlanId}
-DELETE /v2/storages/plans/{storagePlanId}
 GET    /v2/storages
 POST   /v2/storages
 GET    /v2/storages/filters
@@ -1139,12 +1121,6 @@ PUT    /v2/storages/{storageId}/files/*
 DELETE /v2/storages/{storageId}/files/*
 
 # Serverlets
-GET    /v2/serverlets/plans
-POST   /v2/serverlets/plans
-GET    /v2/serverlets/plans/filters
-GET    /v2/serverlets/plans/{serverletPlanId}
-PATCH  /v2/serverlets/plans/{serverletPlanId}
-DELETE /v2/serverlets/plans/{serverletPlanId}
 GET    /v2/serverlets
 POST   /v2/serverlets
 GET    /v2/serverlets/filters

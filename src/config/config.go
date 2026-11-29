@@ -121,16 +121,18 @@ func (s StaticoConfig) VersionOptions() (statico.VersionOptions, error) {
 }
 
 // ServerletConfig exposes the Serverlet API model plus creation/deployment
-// fields that are not part of a Serverlet response. Sizing is entirely
-// determined by ServerletPlanId; the API's Serverlet model already carries
-// Mounts (mountPath -> storageId) and Scaling as response/config fields.
+// fields that are not part of a Serverlet response. Sizing is Cpu (cores) and
+// Ram (MB). The embedded API model also carries Mounts
+// (mountPath -> storageId) and Scaling as response/config fields.
 type ServerletConfig struct {
 	api.Serverlet
-	ServerletPlanId string            `json:"serverletPlanId,omitempty"`
-	WorkspaceId     string            `json:"workspaceId,omitempty"`
-	ProjectId       string            `json:"projectId,omitempty"`
-	Env             map[string]string `json:"env,omitempty"`
-	Ports           []ServerletPort   `json:"ports,omitempty"`
+	WorkspaceId string            `json:"workspaceId,omitempty"`
+	ProjectId   string            `json:"projectId,omitempty"`
+	Env         map[string]string `json:"env,omitempty"`
+	Ports       []ServerletPort   `json:"ports,omitempty"`
+	// Cpu and Ram shadow the API fields so a file may also write them as text.
+	Cpu CPU    `json:"cpu,omitempty"`
+	Ram Memory `json:"ram,omitempty"`
 	// Entrypoint and Cwd override the image's start command and working
 	// directory, so an official image can run without building a new one.
 	Entrypoint Entrypoint `json:"entrypoint,omitempty"`
@@ -143,7 +145,8 @@ func (s ServerletConfig) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		Name                string                 `json:"name,omitempty"`
 		Image               string                 `json:"image,omitempty"`
-		ServerletPlanId     string                 `json:"serverletPlanId,omitempty"`
+		Cpu                 CPU                    `json:"cpu,omitempty"`
+		Ram                 Memory                 `json:"ram,omitempty"`
 		WorkspaceId         string                 `json:"workspaceId,omitempty"`
 		ProjectId           string                 `json:"projectId,omitempty"`
 		RegionId            string                 `json:"regionId,omitempty"`
@@ -165,26 +168,64 @@ func (s ServerletConfig) MarshalJSON() ([]byte, error) {
 		StartTimeout        float64                `json:"startTimeout,omitempty"`
 		StopTimeout         float64                `json:"stopTimeout,omitempty"`
 		Strategy            map[string]interface{} `json:"strategy,omitempty"`
-	}{s.Name, s.Image, s.ServerletPlanId, s.WorkspaceId, s.ProjectId, s.RegionId, s.Env, s.Mounts, s.Scaling, s.MinInstances, s.MaxInstances, s.Ports, s.Entrypoint, s.Cwd, s.User, s.Networks, s.Needs, s.Healthcheck, s.HealthcheckInterval, s.HealthcheckTimeout, s.HealthcheckRetries, s.StartTimeout, s.StopTimeout, s.Strategy})
+	}{s.Name, s.Image, s.Cpu, s.Ram, s.WorkspaceId, s.ProjectId, s.RegionId, s.Env, s.Mounts, s.Scaling, s.MinInstances, s.MaxInstances, s.Ports, s.Entrypoint, s.Cwd, s.User, s.Networks, s.Needs, s.Healthcheck, s.HealthcheckInterval, s.HealthcheckTimeout, s.HealthcheckRetries, s.StartTimeout, s.StopTimeout, s.Strategy})
+}
+
+// CPU is the CPU cores of a serverlet instance: a number or a string ("0.5").
+type CPU float64
+
+// UnmarshalJSON accepts a number or a string holding one.
+func (c *CPU) UnmarshalJSON(data []byte) error {
+	return unmarshalSize(data, (*float64)(c), utils.ParseCPU)
+}
+
+// Memory is the memory of a serverlet instance in MB: a number of MB, or a
+// string with an optional unit ("512", "512M", "1.5GiB"), see utils.ParseMemoryMB.
+type Memory float64
+
+// UnmarshalJSON accepts a number of MB or a size as a string.
+func (m *Memory) UnmarshalJSON(data []byte) error {
+	return unmarshalSize(data, (*float64)(m), func(text string) (float64, error) {
+		mb, err := utils.ParseMemoryMB(text)
+		return float64(mb), err
+	})
+}
+
+// unmarshalSize reads a JSON number as it is and a JSON string with parse.
+func unmarshalSize(data []byte, target *float64, parse func(string) (float64, error)) error {
+	var text string
+	if len(data) == 0 || data[0] != '"' {
+		return json.Unmarshal(data, target)
+	}
+	if err := json.Unmarshal(data, &text); err != nil {
+		return err
+	}
+	value, err := parse(text)
+	if err != nil {
+		return err
+	}
+	*target = value
+	return nil
 }
 
 // Entrypoint is the command or path that replaces the image's default start
-// command. It is a single string; a JSON/YAML array is accepted too and its
-// items are joined with spaces, so ["node", "server.js"] means "node server.js".
+// command. It is one command line, sent to Cloud as written (trimmed). A
+// JSON/YAML array is accepted too and joined with spaces, so ["node", "server.js"]
+// means "node server.js"; an item with spaces or quotes is quoted.
 type Entrypoint string
 
 // UnmarshalJSON accepts a string or an array of strings.
 func (e *Entrypoint) UnmarshalJSON(data []byte) error {
 	var text string
 	if err := json.Unmarshal(data, &text); err == nil {
-		*e = Entrypoint(text)
+		*e = Entrypoint(strings.TrimSpace(text))
 		return nil
 	}
 	var parts []string
 	if err := json.Unmarshal(data, &parts); err != nil {
 		return fmt.Errorf("entrypoint must be a string or an array of strings")
 	}
-	*e = Entrypoint(strings.Join(parts, " "))
+	*e = Entrypoint(utils.JoinCommand(parts))
 	return nil
 }
 
@@ -293,10 +334,9 @@ func (p ProxyConfig) MarshalJSON() ([]byte, error) {
 		VerifyTls       *bool             `json:"verifyTls,omitempty"`
 		Strategy        api.ProxyStrategy `json:"strategy,omitempty"`
 		Variant         *api.ProxyVariant `json:"variant,omitempty"`
-		ProxyPlanId     string            `json:"proxyPlanId,omitempty"`
 		RegionId        string            `json:"regionId,omitempty"`
 		Rules           []api.Rule        `json:"rules,omitempty"`
-	}{p.Domain, typeName, p.Target, port, differentBool(p.EnforceHttps, false), differentBool(p.FollowRedirects, false), differentBool(p.PreserveHeaders, true), differentBool(p.PreserveHost, true), differentBool(p.PreservePath, true), differentBool(p.PreserveQuery, true), differentBool(p.VerifyTls, true), strategy, p.Variant, p.ProxyPlanId, p.RegionId, p.Rules})
+	}{p.Domain, typeName, p.Target, port, differentBool(p.EnforceHttps, false), differentBool(p.FollowRedirects, false), differentBool(p.PreserveHeaders, true), differentBool(p.PreserveHost, true), differentBool(p.PreservePath, true), differentBool(p.PreserveQuery, true), differentBool(p.VerifyTls, true), strategy, p.Variant, p.RegionId, p.Rules})
 }
 
 // NetworkConfig is a private network that serverlets can join through their
@@ -719,7 +759,7 @@ func staticoWebsites(items []map[string]interface{}) []map[string]interface{} {
 }
 
 // expandedRelations are the objects the API embeds next to the ID of a related resource.
-var expandedRelations = []string{"serverletPlan", "dnsPlan", "proxyPlan", "storagePlan", "cronPlan", "region", "project", "workspace"}
+var expandedRelations = []string{"cronPlan", "region", "project", "workspace"}
 
 func portableItems(items []map[string]interface{}) []map[string]interface{} {
 	for _, item := range items {
@@ -734,9 +774,9 @@ func portableItems(items []map[string]interface{}) []map[string]interface{} {
 		delete(item, "dnsId")
 		delete(item, "workspaceId")
 		delete(item, "recordId")
-		// relations the API expands next to their IDs (serverletPlan next to
-		// serverletPlanId, ...): the config keeps the ID, and the expanded copy
-		// does not match the generated model (a plan's cpu is the string "8.00")
+		// relations the API expands next to their IDs (cronPlan next to
+		// cronPlanId, ...): the config keeps the ID, and the expanded copy
+		// would not belong in a config file
 		for _, relation := range expandedRelations {
 			delete(item, relation)
 		}

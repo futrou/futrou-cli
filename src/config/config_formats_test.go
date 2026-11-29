@@ -16,8 +16,8 @@ const formatsJSON = `{
   "region": "europe",
   "networks": [{"name": "backend", "internal": true}],
   "storages": [{"name": "data"}],
-  "serverlets": [{"name": "db", "image": "postgres:17", "serverletPlanId": "plan-1"}, {
-    "name": "web", "image": "nginx:1", "serverletPlanId": "plan-1",
+  "serverlets": [{"name": "db", "image": "postgres:17", "cpu": 0.5}, {
+    "name": "web", "image": "nginx:1", "cpu": 0.5,
     "env": {"PORT": "8080"}, "ports": [{"port": 8080, "protocol": "tcp"}],
     "networks": ["backend"], "entrypoint": ["node", "server.js"], "needs": ["db:healthy"]
   }],
@@ -38,10 +38,10 @@ storages:
 serverlets:
   - name: db
     image: postgres:17
-    serverletPlanId: plan-1
+    cpu: 0.5
   - name: web
     image: nginx:1
-    serverletPlanId: plan-1
+    cpu: 0.5
     env: {PORT: "8080"}
     ports: [{port: 8080, protocol: tcp}]
     networks: [backend]
@@ -71,10 +71,10 @@ storages:
 serverlets:
   db:
     image: postgres:17
-    serverletPlanId: plan-1
+    cpu: 0.5
   web:
     image: nginx:1
-    serverletPlanId: plan-1
+    cpu: 0.5
     env: {PORT: "8080"}
     ports: [{port: 8080, protocol: tcp}]
     networks: [backend]
@@ -121,7 +121,7 @@ func TestEveryConfigFormatLoadsTheSameConfig(t *testing.T) {
 		"futrou.js":         "export default () => (" + formatsJSON + ")",
 		"futrou.ts":         "const config: Record<string, unknown> = " + formatsJSON + ";\nexport default config;",
 		"futrou.async.mjs":  "export default async () => (" + formatsJSON + ")",
-		"futrou.named.mjs":  "export const project = 'demo';\nexport const workspace = 'acme';\nexport const region = 'europe';\nexport const networks = [{name: 'backend', internal: true}];\nexport const storages = [{name: 'data'}];\nexport const serverlets = " + `[{"name":"db","image":"postgres:17","serverletPlanId":"plan-1"},{"name":"web","image":"nginx:1","serverletPlanId":"plan-1","env":{"PORT":"8080"},"ports":[{"port":8080,"protocol":"tcp"}],"networks":["backend"],"entrypoint":["node","server.js"],"needs":["db:healthy"]}]` + ";\nexport const proxies = [{domain: 'app.example.com', target: 'web', port: 8080}];\nexport const dns = [{domain: 'example.com', name: 'example.com', records: [{name: 'www', type: 'A', value: '192.0.2.1', ttl: 300}]}];\nexport const crons = [{name: 'nightly'}];\n",
+		"futrou.named.mjs":  "export const project = 'demo';\nexport const workspace = 'acme';\nexport const region = 'europe';\nexport const networks = [{name: 'backend', internal: true}];\nexport const storages = [{name: 'data'}];\nexport const serverlets = " + `[{"name":"db","image":"postgres:17","cpu": 0.5},{"name":"web","image":"nginx:1","cpu": 0.5,"env":{"PORT":"8080"},"ports":[{"port":8080,"protocol":"tcp"}],"networks":["backend"],"entrypoint":["node","server.js"],"needs":["db:healthy"]}]` + ";\nexport const proxies = [{domain: 'app.example.com', target: 'web', port: 8080}];\nexport const dns = [{domain: 'example.com', name: 'example.com', records: [{name: 'www', type: 'A', value: '192.0.2.1', ttl: 300}]}];\nexport const crons = [{name: 'nightly'}];\n",
 		"futrou.keyed.yaml": formatsKeyedYAML,
 	}
 	for name, content := range cases {

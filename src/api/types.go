@@ -1,5 +1,5 @@
 // Code generated from the Futrou OpenAPI spec. DO NOT EDIT.
-// Generated at: 2026-11-28T14:52:07Z
+// Generated at: 2026-11-29T14:38:14Z
 // Source: https://api.futrou.com/v2/openapi.json
 
 package api
@@ -496,8 +496,6 @@ type Proxy struct {
 	PreserveQuery   bool           `json:"preserveQuery,omitempty"`
 	Project         *Project       `json:"project,omitempty"`
 	ProjectId       string         `json:"projectId,omitempty"`
-	ProxyPlan       *ProxyPlan     `json:"proxyPlan,omitempty"`
-	ProxyPlanId     string         `json:"proxyPlanId,omitempty"`
 	RawTarget       string         `json:"rawTarget,omitempty"`
 	Region          *Region        `json:"region,omitempty"`
 	RegionId        string         `json:"regionId,omitempty"`
@@ -510,18 +508,6 @@ type Proxy struct {
 	VerifyTls       bool           `json:"verifyTls,omitempty"`
 	Workspace       *Workspace     `json:"workspace,omitempty"`
 	WorkspaceId     string         `json:"workspaceId,omitempty"`
-}
-
-// ProxyPlan ProxyPlan (Model)
-type ProxyPlan struct {
-	CreatedAt    time.Time          `json:"createdAt,omitempty"`
-	DisplayName  string             `json:"displayName,omitempty"`
-	Id           string             `json:"id,omitempty"`
-	IsPublic     bool               `json:"isPublic,omitempty"`
-	MinutePrice  map[string]float64 `json:"minutePrice,omitempty"`
-	MonthlyPrice map[string]float64 `json:"monthlyPrice,omitempty"`
-	Name         string             `json:"name,omitempty"`
-	UpdatedAt    time.Time          `json:"updatedAt,omitempty"`
 }
 
 // ProxyStrategy Proxy Strategy enumeration
@@ -599,9 +585,10 @@ type Server struct {
 // Serverlet Serverlet (Model)
 type Serverlet struct {
 	Arch                *Arch                  `json:"arch,omitempty"`
+	Cpu                 float64                `json:"cpu,omitempty"`
 	CreatedAt           time.Time              `json:"createdAt,omitempty"`
 	Cwd                 string                 `json:"cwd,omitempty"`
-	Entrypoint          []string               `json:"entrypoint,omitempty"`
+	Entrypoint          string                 `json:"entrypoint,omitempty"`
 	Healthcheck         string                 `json:"healthcheck,omitempty"`
 	HealthcheckInterval float64                `json:"healthcheckInterval,omitempty"`
 	HealthcheckRetries  float64                `json:"healthcheckRetries,omitempty"`
@@ -616,11 +603,10 @@ type Serverlet struct {
 	Networks            []string               `json:"networks,omitempty"`
 	Project             *Project               `json:"project,omitempty"`
 	ProjectId           string                 `json:"projectId,omitempty"`
+	Ram                 float64                `json:"ram,omitempty"`
 	Region              *Region                `json:"region,omitempty"`
 	RegionId            string                 `json:"regionId,omitempty"`
 	Scaling             map[string]float64     `json:"scaling,omitempty"`
-	ServerletPlan       *ServerletPlan         `json:"serverletPlan,omitempty"`
-	ServerletPlanId     string                 `json:"serverletPlanId,omitempty"`
 	StartTimeout        float64                `json:"startTimeout,omitempty"`
 	Status              *ServerletStatus       `json:"status,omitempty"`
 	StopTimeout         float64                `json:"stopTimeout,omitempty"`
@@ -629,21 +615,6 @@ type Serverlet struct {
 	User                string                 `json:"user,omitempty"`
 	Workspace           *Workspace             `json:"workspace,omitempty"`
 	WorkspaceId         string                 `json:"workspaceId,omitempty"`
-}
-
-// ServerletPlan ServerletPlan (Model)
-type ServerletPlan struct {
-	Capacity     map[string]interface{} `json:"capacity,omitempty"`
-	Cpu          float64                `json:"cpu,omitempty"`
-	CreatedAt    time.Time              `json:"createdAt,omitempty"`
-	DisplayName  string                 `json:"displayName,omitempty"`
-	Id           string                 `json:"id,omitempty"`
-	IsPublic     bool                   `json:"isPublic,omitempty"`
-	MinutePrice  map[string]float64     `json:"minutePrice,omitempty"`
-	MonthlyPrice map[string]float64     `json:"monthlyPrice,omitempty"`
-	Name         string                 `json:"name,omitempty"`
-	Ram          map[string]interface{} `json:"ram,omitempty"`
-	UpdatedAt    time.Time              `json:"updatedAt,omitempty"`
 }
 
 // ServerletStatus Serverlet Status enumeration
@@ -671,32 +642,18 @@ const (
 
 // Storage Storage (Model)
 type Storage struct {
-	CreatedAt     time.Time    `json:"createdAt,omitempty"`
-	Id            string       `json:"id,omitempty"`
-	Name          string       `json:"name,omitempty"`
-	Project       *Project     `json:"project,omitempty"`
-	ProjectId     string       `json:"projectId,omitempty"`
-	Public        bool         `json:"public,omitempty"`
-	Region        *Region      `json:"region,omitempty"`
-	RegionId      string       `json:"regionId,omitempty"`
-	StoragePlan   *StoragePlan `json:"storagePlan,omitempty"`
-	StoragePlanId string       `json:"storagePlanId,omitempty"`
-	UpdatedAt     time.Time    `json:"updatedAt,omitempty"`
-	Workspace     *Workspace   `json:"workspace,omitempty"`
-	WorkspaceId   string       `json:"workspaceId,omitempty"`
-}
-
-// StoragePlan StoragePlan (Model)
-type StoragePlan struct {
-	CreatedAt    time.Time              `json:"createdAt,omitempty"`
-	DisplayName  string                 `json:"displayName,omitempty"`
-	Id           string                 `json:"id,omitempty"`
-	IsPublic     bool                   `json:"isPublic,omitempty"`
-	MinutePrice  map[string]float64     `json:"minutePrice,omitempty"`
-	MonthlyPrice map[string]float64     `json:"monthlyPrice,omitempty"`
-	Name         string                 `json:"name,omitempty"`
-	Size         map[string]interface{} `json:"size,omitempty"`
-	UpdatedAt    time.Time              `json:"updatedAt,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt,omitempty"`
+	Id          string     `json:"id,omitempty"`
+	Name        string     `json:"name,omitempty"`
+	Project     *Project   `json:"project,omitempty"`
+	ProjectId   string     `json:"projectId,omitempty"`
+	Public      bool       `json:"public,omitempty"`
+	Region      *Region    `json:"region,omitempty"`
+	RegionId    string     `json:"regionId,omitempty"`
+	Size        float64    `json:"size,omitempty"`
+	UpdatedAt   time.Time  `json:"updatedAt,omitempty"`
+	Workspace   *Workspace `json:"workspace,omitempty"`
+	WorkspaceId string     `json:"workspaceId,omitempty"`
 }
 
 // Transaction Transaction (Model)
@@ -750,10 +707,10 @@ type User struct {
 // Variable Variable (Model)
 type Variable struct {
 	CreatedAt   time.Time  `json:"createdAt,omitempty"`
-	Description string     `json:"description,omitempty"`
 	Id          string     `json:"id,omitempty"`
 	IsSecret    bool       `json:"isSecret,omitempty"`
 	Key         string     `json:"key,omitempty"`
+	MaskedValue string     `json:"maskedValue,omitempty"`
 	Project     *Project   `json:"project,omitempty"`
 	ProjectId   string     `json:"projectId,omitempty"`
 	Serverlet   *Serverlet `json:"serverlet,omitempty"`

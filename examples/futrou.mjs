@@ -22,7 +22,7 @@ export default {
   },
   "storages": {
     "uploads": {
-      "storagePlanId": "<storage-plan-id>",
+      "size": 10,
       "public": false
     }
   },
@@ -47,7 +47,8 @@ export default {
   "serverlets": {
     "db": {
       "image": "postgres:17",
-      "serverletPlanId": "<serverlet-plan-id>",
+      "cpu": 0.5,
+      "ram": "1GiB",
       "env": {
         "POSTGRES_PASSWORD": "change-me"
       },
@@ -64,7 +65,8 @@ export default {
     },
     "web": {
       "image": "ghcr.io/acme/web:1.4.2",
-      "serverletPlanId": "<serverlet-plan-id>",
+      "cpu": 0.5,
+      "ram": 512,
       "regionId": "<region-id>",
       "env": {
         "NODE_ENV": "production",
@@ -117,8 +119,7 @@ export default {
       "preserveHost": true,
       "preservePath": true,
       "preserveQuery": true,
-      "verifyTls": true,
-      "proxyPlanId": "<proxy-plan-id>"
+      "verifyTls": true
     }
   },
   "dns": {

@@ -60,7 +60,11 @@ declarative `futrou.json` model in `src/config/`, its validators in
    object form to a list before validation, `ToJSONSchema` allows both, and saving writes lists.
 6. **Region:** top-level `region` (name or ID) defaults `regionId` of networks, serverlets,
    proxies, storages, statico websites and crons (not DNS); a resource's own `regionId` wins.
-   `entrypoint` is one string; an array is joined with spaces (`config.Entrypoint`).
+   `entrypoint` is one command line, sent to Cloud as written (trimmed); an array is joined with spaces, quoting items
+   that need it (`config.Entrypoint`, `utils.JoinCommand`, the same rules as Cloud and Nasua).
+   Plans no longer exist for serverlets, proxies and storages: a serverlet has `cpu` (cores) and `ram` (MB, or text such
+   as `512M`; `config.CPU`/`config.Memory`, `utils.ParseMemoryMB`), a storage `size` in GB. Cloud keeps 3 decimals of
+   `cpu` and `size`, so the validators reject more. The old `*PlanId` keys are validation errors.
    `needs` entries are `name`, `name:started` or `name:healthy`; they are validated together
    (declared, no self-need, no cycles) and the deployer orders serverlets by them.
 7. **Deploy behavior:** `deploy` prints a plan and asks `[y/N]` (`y`/`yes` apply, Enter

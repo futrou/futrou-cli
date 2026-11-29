@@ -195,7 +195,7 @@ func TestResolveWorkspaceID_ErrorsWithoutAnySource(t *testing.T) {
 	ts := newTestServer(t)
 	ts.on("GET", "/v2/workspaces", respond(200, []map[string]any{}))                                                     // the account has none
 	ts.on("GET", "/v2/auth/context", respond(200, map[string]any{"user": map[string]any{"id": "u1", "email": "a@b.c"}})) // a token of no workspace
-	_, err := runArgs(t, ts, "storages", "create", "--name", "x", "--plan", "y")
+	_, err := runArgs(t, ts, "storages", "create", "--name", "x", "--size", "1")
 	assertError(t, err)
 	if err != nil {
 		assertContains(t, err.Error(), "no workspace specified")
