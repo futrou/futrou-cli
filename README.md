@@ -39,10 +39,13 @@ futrou upgrade 1.2.0     # upgrade/downgrade to specific version
 ```bash
 futrou login                       # sign in (opens the browser)
 futrou switch                      # change the default workspace (list, or: futrou switch acme)
+futrou limits                      # show the resource limits of the workspace
 futrou init config                 # create futrou.json (or: -f futrou.yaml)
 futrou deploy --dry-run            # show the plan
 futrou deploy                      # apply it after confirming (alias: futrou up)
 futrou serverlet ls                # list serverlets
+futrou serverlet create web api    # create several serverlets at once (also show, update, rm, metrics)
+futrou serverlet env set web KEY=value --secret   # manage Cloud variables and secrets of a serverlet
 futrou logs web                    # stream the logs of the serverlet "web"
 futrou down                        # delete everything in the project, then the project
 futrou init mcp                    # let AI coding agents use Futrou
