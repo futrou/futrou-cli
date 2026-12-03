@@ -113,7 +113,7 @@ futrou project create --name <string> [--display-name <string>] [--workspace|-w 
 futrou project update <id> [--name <string>] [--display-name <string>]                     # Update a project
 futrou project rm <name|id>... [--workspace|-w <string>]                                   # Delete a project
 
-futrou server shell <id>                                                                       # Open an interactive shell on a server (exit or Ctrl+C twice to disconnect)
+futrou server shell <id> [--detached] [--attach <string>]                                      # Open an interactive shell on a server (exit ends it, Ctrl+C twice disconnects)
 futrou server exec <id> -- <command>                                                           # Run a command on a server and wait for it to exit
 futrou server ls [--workspace|-w <string>] [--region <string>]                                 # List servers
 futrou server show <name|id>... [--workspace|-w <string>]                                      # Show a server by name or ID
@@ -145,7 +145,7 @@ futrou serverlet env ls <name|id> [--workspace|-w <string>] [--project|-p <strin
 futrou serverlet env set <name|id> <KEY=VALUE>... [--secret] [--workspace|-w <string>] [--project|-p <string>]  # Create or update variables of a serverlet, keeping the others
 futrou serverlet env rm <name|id> <KEY>... [--workspace|-w <string>] [--project|-p <string>]     # Remove variables of a serverlet
 futrou serverlet env replace <name|id> [KEY=VALUE]... [--secret KEY=VALUE]... [--secret <string>...] [--workspace|-w <string>] [--project|-p <string>]  # Replace all variables of a serverlet with the given ones (none: removes them all)
-futrou serverlet shell <name|id> [--instance <string>] [--workspace|-w <string>] [--project|-p <string>]  # Open an interactive shell in a serverlet (exit or Ctrl+C twice to disconnect)
+futrou serverlet shell <name|id> [--instance <string>] [--detached] [--attach <string>] [--workspace|-w <string>] [--project|-p <string>]  # Open an interactive shell in a serverlet (exit ends it, Ctrl+C twice disconnects)
 futrou serverlet exec [--instance <string>] [--workspace|-w <string>] [--project|-p <string>] <name|id> -- <command>  # Run a command in a serverlet and wait for it to exit
 
 futrou network ls [--workspace|-w <string>] [--project|-p <string>]                    # List networks (--project: only one project)

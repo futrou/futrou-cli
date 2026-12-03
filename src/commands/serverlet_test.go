@@ -605,7 +605,7 @@ func TestShellAndExecCommandsValidateTheirArguments(t *testing.T) {
 		}
 	}
 	// without a terminal an interactive shell cannot start
-	if err := runShell("ws://127.0.0.1:1/x", "tok"); err == nil || !strings.Contains(err.Error(), "interactive terminal") {
+	if err := runShell("ws://127.0.0.1:1/x", "tok", &shellState{}); err == nil || !strings.Contains(err.Error(), "interactive terminal") {
 		t.Fatalf("runShell without a terminal: %v", err)
 	}
 }
@@ -653,7 +653,7 @@ func TestPumpShellForwardsKeystrokesAndPrintsServerOutput(t *testing.T) {
 	// "~x" at the start of a line is ordinary input; "~." then disconnects
 	out := captureStdout(t, func() {
 		go stdin.Write([]byte("ls\r~x\r~."))
-		pumpShellConn(conn, newShellKeys(os.Stdin), &utils.TermModes{})
+		pumpShellConn(conn, newShellKeys(os.Stdin), &utils.TermModes{}, nil, &shellState{})
 	})
 	if !strings.Contains(out, "welcome") {
 		t.Fatalf("server output was not printed: %q", out)
@@ -676,7 +676,7 @@ func TestPumpShellStopsWhenTheServerCloses(t *testing.T) {
 	done := make(chan struct{})
 	var out string
 	go func() {
-		out = captureStdout(t, func() { pumpShellConn(conn, newShellKeys(os.Stdin), &utils.TermModes{}) })
+		out = captureStdout(t, func() { pumpShellConn(conn, newShellKeys(os.Stdin), &utils.TermModes{}, nil, &shellState{}) })
 		close(done)
 	}()
 	select {

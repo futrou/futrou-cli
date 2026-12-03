@@ -2,6 +2,7 @@ package commands
 
 import (
 	"fmt"
+	"futrou-cli/src/services"
 	"net/url"
 	"os"
 	"strings"
@@ -182,22 +183,19 @@ func serverShellURL(apiURL, serverID string) (string, error) {
 // serverShellCommand and serverExecCommand behave exactly like their serverlet versions, for the machine itself.
 var serverShellCommand = &cli.Command{
 	Name:      "shell",
-	Usage:     "Open an interactive shell on a server (exit or Ctrl+C twice to disconnect)",
+	Usage:     "Open an interactive shell on a server (exit ends it, Ctrl+C twice disconnects)",
 	ArgsUsage: "<id>",
+	Flags:     shellSessionFlags(),
 	Action: func(c *cli.Context) error {
-		id := c.Args().First()
-		if id == "" {
-			return fmt.Errorf("server ID required")
-		}
-		client, err := requireAuth(c)
-		if err != nil {
-			return err
-		}
-		wsURL, err := serverShellURL(client.ApiUrl(), id)
-		if err != nil {
-			return err
-		}
-		return runShell(wsURL, client.ApiToken())
+		return shellAction(c, "server", func(*services.ApiClient) (shellTarget, error) {
+			id := c.Args().First()
+			if id == "" {
+				return shellTarget{}, fmt.Errorf("server ID required")
+			}
+			return shellTarget{kind: "server", resource: id}, nil
+		}, func(client *services.ApiClient, t shellTarget) (string, error) {
+			return serverShellURL(client.ApiUrl(), t.resource)
+		})
 	},
 }
 

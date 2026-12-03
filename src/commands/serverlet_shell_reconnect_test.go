@@ -50,7 +50,10 @@ func fastShellTimes(t *testing.T) {
 	t.Helper()
 	reconnectUnit = time.Millisecond
 	oldPing, oldDead := shellPingInterval, shellDeadAfter
+	oldQuiet := shellQuietReconnect
+	shellQuietReconnect = 0 // say "Reconnecting..." at once, so the tests see it
 	t.Cleanup(func() {
+		shellQuietReconnect = oldQuiet
 		reconnectUnit = time.Second
 		shellPingInterval, shellDeadAfter = oldPing, oldDead
 	})
@@ -592,6 +595,7 @@ func TestShellRedialsQuietlyWhenCloudIsRestarting(t *testing.T) {
 	fastShellTimes(t)
 	old := shellRestartPause
 	shellRestartPause = time.Millisecond
+	shellQuietReconnect = time.Minute
 	t.Cleanup(func() { shellRestartPause = old })
 	restart := func(conn *websocket.Conn) {
 		conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseServiceRestart, "service restart"), time.Now().Add(time.Second))
@@ -615,5 +619,125 @@ func TestShellRedialsQuietlyWhenCloudIsRestarting(t *testing.T) {
 	}
 	if int(s.count.Load()) != len(handlers) {
 		t.Fatalf("connected %d times, want %d", s.count.Load(), len(handlers))
+	}
+}
+
+// The reported bug: a connection lost while the user was typing took the line with it. It is typed into
+// the new shell, with what was typed while there was no shell, and nothing is run by itself.
+func TestShellKeepsTheTypedLineAcrossAReconnect(t *testing.T) {
+	fastShellTimes(t)
+	oldSettle, oldSilent := shellSettle, shellSilentReady
+	shellSettle, shellSilentReady = 20*time.Millisecond, 200*time.Millisecond
+	t.Cleanup(func() { shellSettle, shellSilentReady = oldSettle, oldSilent })
+	shellQuietReconnect = time.Minute // a quick reconnect
+	got := make(chan string, 1)
+	down := make(chan struct{})
+	typedWhileDown := make(chan struct{})
+	s := newReconnectServer(t,
+		func(conn *websocket.Conn) {
+			conn.WriteMessage(websocket.BinaryMessage, []byte("$ "))
+			var typed []byte
+			for string(typed) != "ls\recho hel" {
+				_, d, err := conn.ReadMessage()
+				if err != nil {
+					return
+				}
+				typed = append(typed, d...)
+			}
+			dropped(conn)
+			close(down)
+		},
+		func(conn *websocket.Conn) {
+			<-typedWhileDown
+			conn.WriteMessage(websocket.TextMessage, []byte("\x1b[33mConnecting to serverlet web...\x1b[0m\r\n"))
+			conn.WriteMessage(websocket.TextMessage, []byte("\x1b[32m✓ Connected to serverlet shell\x1b[0m\r\n"))
+			conn.WriteMessage(websocket.BinaryMessage, []byte("new$ "))
+			_, d, err := conn.ReadMessage()
+			if err == nil {
+				got <- string(d)
+			}
+			finished(conn)
+		},
+	)
+	stdin := withPipedStdin(t)
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		stdin.Write([]byte("ls\recho hel"))
+		<-down
+		time.Sleep(50 * time.Millisecond)
+		stdin.Write([]byte("lo\r"))
+		time.Sleep(50 * time.Millisecond)
+		close(typedWhileDown)
+	}()
+	var err error
+	out := captureStdout(t, func() { err = runShellSession(s.url(), "tok", newShellKeys(os.Stdin)) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case line := <-got:
+		if line != "echo hello" {
+			t.Fatalf("the new shell got %q, want the unsent line without Enter", line)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the kept line never reached the new shell")
+	}
+	if strings.Contains(out, "econnecting") || strings.Contains(out, "Connecting to") || strings.Contains(out, "✓") {
+		t.Fatalf("a quick reconnect shows nothing, got %q", out)
+	}
+	if !strings.Contains(out, "\r\x1b[2Knew$ ") {
+		t.Fatalf("the new prompt must be drawn over the old line, got %q", out)
+	}
+}
+
+// A shell that worked is not given up on after a few quick failures: the node may be away for a while.
+func TestShellKeepsTryingOnceItHadAShell(t *testing.T) {
+	fastShellTimes(t)
+	unavailable := func(conn *websocket.Conn) {
+		conn.WriteMessage(websocket.TextMessage, []byte("✗ Cannot reach the server (tunnel closed during TLS handshake)\r\n"))
+		conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(4000, "remote unavailable"), time.Now().Add(time.Second))
+	}
+	handlers := []func(*websocket.Conn){func(conn *websocket.Conn) {
+		conn.WriteMessage(websocket.TextMessage, []byte("✓ Connected to serverlet shell\r\n"))
+		dropped(conn)
+	}}
+	for i := 0; i < shellMaxReconnects+3; i++ {
+		handlers = append(handlers, unavailable)
+	}
+	handlers = append(handlers, func(conn *websocket.Conn) {
+		conn.WriteMessage(websocket.BinaryMessage, []byte("back$ "))
+		finished(conn)
+	})
+	s := newReconnectServer(t, handlers...)
+	out, err := runSession(t, s)
+	if err != nil || !strings.Contains(out, "back$") {
+		t.Fatalf("err = %v, out = %q", err, out)
+	}
+	if strings.Count(out, "Reconnecting") != 1 || strings.Contains(out, "Cannot reach") {
+		t.Fatalf("one quiet Reconnecting... for the whole outage, got %q", out)
+	}
+}
+
+// A reconnect that takes longer than the quiet time says so, once.
+func TestShellSaysReconnectingOnlyWhenItTakesLong(t *testing.T) {
+	fastShellTimes(t)
+	shellQuietReconnect = 60 * time.Millisecond
+	oldSettle, oldSilent := shellSettle, shellSilentReady
+	shellSettle, shellSilentReady = 10*time.Millisecond, 400*time.Millisecond
+	t.Cleanup(func() { shellSettle, shellSilentReady = oldSettle, oldSilent })
+	s := newReconnectServer(t,
+		func(conn *websocket.Conn) {
+			conn.WriteMessage(websocket.BinaryMessage, []byte("✓ Connected to serverlet shell\r\n"))
+			dropped(conn)
+		},
+		func(conn *websocket.Conn) {
+			time.Sleep(250 * time.Millisecond)
+			conn.WriteMessage(websocket.BinaryMessage, []byte("back$ "))
+			finished(conn)
+		},
+	)
+	out, err := runSession(t, s)
+	if err != nil || strings.Count(out, "Reconnecting") != 1 || strings.Contains(out, "\x1b[2K") {
+		t.Fatalf("err = %v, out = %q", err, out)
 	}
 }

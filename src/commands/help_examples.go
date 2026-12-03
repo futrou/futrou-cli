@@ -35,7 +35,7 @@ var commandExamples = map[string][]string{
 	"project rm":     {"futrou project rm demo"},
 
 	"server":         {"futrou server ls", "futrou server shell <id>"},
-	"server shell":   {"futrou server shell <id>"},
+	"server shell":   {"futrou server shell <id>", "futrou server shell <id> --detached", "futrou server shell --attach <shell-id>"},
 	"server exec":    {"futrou server exec <id> -- uname -a"},
 	"server ls":      {"futrou server ls", "futrou server ls --workspace acme"},
 	"server show":    {"futrou server show <id>"},
@@ -69,7 +69,7 @@ var commandExamples = map[string][]string{
 	"serverlet env set":          {"futrou serverlet env set web PORT=8080 NODE_ENV=production", "futrou serverlet env set web --secret DATABASE_URL=postgres://user:pass@db/app"},
 	"serverlet env rm":           {"futrou serverlet env rm web PORT", "futrou serverlet env rm web PORT NODE_ENV"},
 	"serverlet env replace":      {"futrou serverlet env replace web PORT=8080 --secret API_KEY=abc123", "futrou serverlet env replace web"},
-	"serverlet shell":            {"futrou serverlet shell web", "futrou serverlet shell web --instance <instance-id>"},
+	"serverlet shell":            {"futrou serverlet shell web", "futrou serverlet shell web --instance <instance-id>", "futrou serverlet shell web --detached", "futrou serverlet shell --attach <shell-id>"},
 	"serverlet exec":             {"futrou serverlet exec web -- ls -la", "futrou serverlet exec web --instance <instance-id> -- cat /etc/os-release"},
 
 	"network":         {"futrou network ls", "futrou network create backend"},
