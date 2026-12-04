@@ -57,7 +57,7 @@ var storageCommand = &cli.Command{
 		{
 			Name:      "show",
 			Usage:     "Show a storage by name or ID",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    showAction("storage", "/v2/storages"),
 		},
 		{
@@ -76,7 +76,7 @@ var storageCommand = &cli.Command{
 		{
 			Name:      "update",
 			Usage:     "Update a storage",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "name", Usage: "New name"},
 				&cli.StringFlag{Name: "size", Usage: "New size (10, 512M, 1G)"},
@@ -95,7 +95,7 @@ var storageCommand = &cli.Command{
 		{
 			Name:      "rm",
 			Usage:     "Delete a storage",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    rmAction("storage", "/v2/storages"),
 		},
 		{
@@ -105,24 +105,24 @@ var storageCommand = &cli.Command{
 				{
 					Name:      "ls",
 					Usage:     "List storage instances",
-					ArgsUsage: "<id>",
+					ArgsUsage: "<name|id>",
 					Action:    storageInstancesAction,
 				},
 			},
 			// "instance <id>" keeps working as a shorthand for "instance ls <id>".
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    storageInstancesAction,
 		},
 		{
 			Name:      "metrics",
 			Usage:     "Get storage metrics",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    metricsAction("storage", "/v2/storages"),
 		},
 		{
 			Name:      "logs",
 			Usage:     "View storage logs",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Flags:     logFlags,
 			Action:    resourceLogsAction("storage", "/v2/storages", logOptions{hasTail: true, tailOmit: []string{"offset", "limit"}}),
 		},
@@ -362,7 +362,7 @@ type syncSide struct {
 var storageSyncCommand = &cli.Command{
 	Name:      "sync",
 	Usage:     "Two-way sync between a local directory and a storage path by modification time",
-	ArgsUsage: "<storage-id> [remote-path] [local-dir]",
+	ArgsUsage: "<storage-name|id> [remote-path] [local-dir]",
 	Flags: []cli.Flag{
 		&cli.BoolFlag{Name: "dry-run", Usage: "Show what would change without transferring anything"},
 	},
@@ -373,10 +373,7 @@ var storageSyncCommand = &cli.Command{
 		if localDir == "" {
 			localDir = "./"
 		}
-		if id == "" {
-			return fmt.Errorf("storage ID required")
-		}
-		client, err := requireAuth(c)
+		client, id, err := resolveRef(c, refSpecs["/v2/storages"], id)
 		if err != nil {
 			return err
 		}
@@ -489,17 +486,14 @@ var storageFilesCommand = &cli.Command{
 		{
 			Name:      "ls",
 			Usage:     "List or search files in a storage; the path may be a glob (e.g. images/*, **/*.log)",
-			ArgsUsage: "<storage-id> [path-or-glob]",
+			ArgsUsage: "<storage-name|id> [path-or-glob]",
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "query", Usage: "Search query"},
 			},
 			Action: func(c *cli.Context) error {
 				id := c.Args().First()
-				if id == "" {
-					return fmt.Errorf("storage ID required")
-				}
 				target := c.Args().Get(1)
-				client, err := requireAuth(c)
+				client, id, err := resolveRef(c, refSpecs["/v2/storages"], id)
 				if err != nil {
 					return err
 				}
@@ -546,14 +540,14 @@ var storageFilesCommand = &cli.Command{
 		{
 			Name:      "info",
 			Usage:     "Inspect file or folder metadata",
-			ArgsUsage: "<storage-id> <path>",
+			ArgsUsage: "<storage-name|id> <path>",
 			Action: func(c *cli.Context) error {
 				id := c.Args().First()
 				filePath := c.Args().Get(1)
 				if id == "" || filePath == "" {
-					return fmt.Errorf("storage ID and path required")
+					return fmt.Errorf("storage name or ID and path required")
 				}
-				client, err := requireAuth(c)
+				client, id, err := resolveRef(c, refSpecs["/v2/storages"], id)
 				if err != nil {
 					return err
 				}
@@ -568,15 +562,15 @@ var storageFilesCommand = &cli.Command{
 		{
 			Name:      "download",
 			Usage:     "Download a file, folder, or glob match from a storage",
-			ArgsUsage: "<storage-id> <remote-path-or-glob> <local-path>",
+			ArgsUsage: "<storage-name|id> <remote-path-or-glob> <local-path>",
 			Action: func(c *cli.Context) error {
 				id := c.Args().First()
 				remoteTarget := c.Args().Get(1)
 				localPath := c.Args().Get(2)
 				if id == "" || remoteTarget == "" || localPath == "" {
-					return fmt.Errorf("storage ID, remote path, and local path required")
+					return fmt.Errorf("storage name or ID, remote path, and local path required")
 				}
-				client, err := requireAuth(c)
+				client, id, err := resolveRef(c, refSpecs["/v2/storages"], id)
 				if err != nil {
 					return err
 				}
@@ -621,15 +615,15 @@ var storageFilesCommand = &cli.Command{
 		{
 			Name:      "upload",
 			Usage:     "Upload a file, folder, or glob match to a storage",
-			ArgsUsage: "<storage-id> <local-path-or-glob> <remote-path>",
+			ArgsUsage: "<storage-name|id> <local-path-or-glob> <remote-path>",
 			Action: func(c *cli.Context) error {
 				id := c.Args().First()
 				localTarget := c.Args().Get(1)
 				remotePath := c.Args().Get(2)
 				if id == "" || localTarget == "" || remotePath == "" {
-					return fmt.Errorf("storage ID, local path, and remote path required")
+					return fmt.Errorf("storage name or ID, local path, and remote path required")
 				}
-				client, err := requireAuth(c)
+				client, id, err := resolveRef(c, refSpecs["/v2/storages"], id)
 				if err != nil {
 					return err
 				}
@@ -663,14 +657,14 @@ var storageFilesCommand = &cli.Command{
 		{
 			Name:      "mkdir",
 			Usage:     "Create a folder in a storage",
-			ArgsUsage: "<storage-id> <path>",
+			ArgsUsage: "<storage-name|id> <path>",
 			Action: func(c *cli.Context) error {
 				id := c.Args().First()
 				dirPath := c.Args().Get(1)
 				if id == "" || dirPath == "" {
-					return fmt.Errorf("storage ID and path required")
+					return fmt.Errorf("storage name or ID and path required")
 				}
-				client, err := requireAuth(c)
+				client, id, err := resolveRef(c, refSpecs["/v2/storages"], id)
 				if err != nil {
 					return err
 				}
@@ -685,15 +679,15 @@ var storageFilesCommand = &cli.Command{
 		{
 			Name:      "move",
 			Usage:     "Move or rename a file or folder in a storage",
-			ArgsUsage: "<storage-id> <path> <destination>",
+			ArgsUsage: "<storage-name|id> <path> <destination>",
 			Action: func(c *cli.Context) error {
 				id := c.Args().First()
 				srcPath := c.Args().Get(1)
 				dest := c.Args().Get(2)
 				if id == "" || srcPath == "" || dest == "" {
-					return fmt.Errorf("storage ID, path, and destination required")
+					return fmt.Errorf("storage name or ID, path, and destination required")
 				}
-				client, err := requireAuth(c)
+				client, id, err := resolveRef(c, refSpecs["/v2/storages"], id)
 				if err != nil {
 					return err
 				}
@@ -709,7 +703,7 @@ var storageFilesCommand = &cli.Command{
 		{
 			Name:      "rm",
 			Usage:     "Delete a file, folder, or glob match in a storage",
-			ArgsUsage: "<storage-id> <path-or-glob>",
+			ArgsUsage: "<storage-name|id> <path-or-glob>",
 			Flags: []cli.Flag{
 				&cli.BoolFlag{Name: "recursive", Usage: "Delete folders recursively"},
 			},
@@ -717,9 +711,9 @@ var storageFilesCommand = &cli.Command{
 				id := c.Args().First()
 				target := c.Args().Get(1)
 				if id == "" || target == "" {
-					return fmt.Errorf("storage ID and path required")
+					return fmt.Errorf("storage name or ID and path required")
 				}
-				client, err := requireAuth(c)
+				client, id, err := resolveRef(c, refSpecs["/v2/storages"], id)
 				if err != nil {
 					return err
 				}
@@ -762,10 +756,7 @@ var storageFilesCommand = &cli.Command{
 
 var storageInstancesAction = func(c *cli.Context) error {
 	id := c.Args().First()
-	if id == "" {
-		return fmt.Errorf("storage ID required")
-	}
-	client, err := requireAuth(c)
+	client, id, err := resolveRef(c, refSpecs["/v2/storages"], id)
 	if err != nil {
 		return err
 	}

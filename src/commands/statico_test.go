@@ -1090,3 +1090,24 @@ func TestStaticoDeployFallsBackToSingleFilesWhenArchivesAreRefused(t *testing.T)
 		t.Errorf("archives = %d, want none", fake.Archives)
 	}
 }
+
+// Like every other resource, a website is taken by name or ID by each command that acts on one.
+func TestStaticoCommandsTakeANameOrAnID(t *testing.T) {
+	ts, fake := staticoServer(t)
+	id := fake.AddStatico("docs", map[string]string{"index.html": "i"}).ID
+	withWorkingDirectory(t, t.TempDir())
+	for _, ref := range []string{"docs", id} {
+		for _, command := range []string{"statico show", "statico version", "statico version ls", "statico download"} {
+			_, err := runArgs(t, ts, append(strings.Fields(command), ref)...)
+			if err != nil {
+				t.Errorf("%s %s: %v", command, ref, err)
+			}
+		}
+	}
+	_, err := runArgs(t, ts, "statico", "rm", "docs")
+	assertNoError(t, err)
+	_, err = runArgs(t, ts, "statico", "show", "docs")
+	if err == nil || !strings.Contains(err.Error(), `"docs" not found`) {
+		t.Fatalf("a removed website must not be found: %v", err)
+	}
+}

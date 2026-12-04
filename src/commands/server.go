@@ -51,8 +51,8 @@ var serverCommand = &cli.Command{
 		{
 			Name:      "show",
 			Usage:     "Show a server by name or ID",
-			ArgsUsage: "<id>",
-			Action:    serverAction("GET", "", ""),
+			ArgsUsage: "<name|id>",
+			Action:    showAction("server", "/v2/servers"),
 		},
 		{
 			Name:  "create",
@@ -94,7 +94,7 @@ var serverCommand = &cli.Command{
 		{
 			Name:      "update",
 			Usage:     "Update a server",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "name", Usage: "New name"},
 				&cli.StringFlag{Name: "ipv4", Usage: "IPv4 address"},
@@ -114,19 +114,19 @@ var serverCommand = &cli.Command{
 		{
 			Name:      "rm",
 			Usage:     "Delete a server",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    rmAction("server", "/v2/servers"),
 		},
 		{
 			Name:      "metrics",
 			Usage:     "Show server metrics",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    metricsAction("server", "/v2/servers"),
 		},
 		{
 			Name:      "logs",
 			Usage:     "View server logs",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Flags: append([]cli.Flag{
 				&cli.StringFlag{Name: "type", Usage: "Only logs of this resource type (e.g. serverlet, storage)"},
 				&cli.StringFlag{Name: "id", Usage: "Only logs of the resource with this ID"},
@@ -149,31 +149,8 @@ var serverCommand = &cli.Command{
 	},
 }
 
-// serverAction runs a request against /v2/servers/<id><suffix> and prints the
-// JSON response, or message when set and the response is not requested as JSON.
-func serverAction(method, suffix, message string) cli.ActionFunc {
-	return func(c *cli.Context) error {
-		id := c.Args().First()
-		if id == "" {
-			return fmt.Errorf("server ID required")
-		}
-		client, err := requireAuth(c)
-		if err != nil {
-			return err
-		}
-		path := "/v2/servers/" + id + suffix
-		var result interface{}
-		_, err = client.RequestInto(method, path, nil, &result)
-		if err != nil {
-			return err
-		}
-		if message != "" && !isJSON(c) {
-			fmt.Println(message)
-			return nil
-		}
-		return printJSON(result)
-	}
-}
+// serverSpec is how servers are addressed.
+var serverSpec = refSpecs["/v2/servers"]
 
 // serverShellURL builds the shell WebSocket URL of a server.
 func serverShellURL(apiURL, serverID string) (string, error) {
@@ -184,15 +161,16 @@ func serverShellURL(apiURL, serverID string) (string, error) {
 var serverShellCommand = &cli.Command{
 	Name:      "shell",
 	Usage:     "Open an interactive shell on a server (exit ends it, Ctrl+C twice disconnects)",
-	ArgsUsage: "<id>",
+	ArgsUsage: "<name|id>",
 	Flags:     shellSessionFlags(),
 	Action: func(c *cli.Context) error {
-		return shellAction(c, "server", func(*services.ApiClient) (shellTarget, error) {
-			id := c.Args().First()
-			if id == "" {
-				return shellTarget{}, fmt.Errorf("server ID required")
+		return shellAction(c, "server", func(client *services.ApiClient) (shellTarget, error) {
+			ref := c.Args().First()
+			if ref == "" {
+				return shellTarget{}, serverSpec.missing()
 			}
-			return shellTarget{kind: "server", resource: id}, nil
+			id, err := resolveOne(c, client, serverSpec, ref)
+			return shellTarget{kind: "server", resource: id}, err
 		}, func(client *services.ApiClient, t shellTarget) (string, error) {
 			return serverShellURL(client.ApiUrl(), t.resource)
 		})
@@ -202,11 +180,11 @@ var serverShellCommand = &cli.Command{
 var serverExecCommand = &cli.Command{
 	Name:      "exec",
 	Usage:     "Run a command on a server and wait for it to exit",
-	ArgsUsage: "<id> -- <command>",
+	ArgsUsage: "<name|id> -- <command>",
 	Action: func(c *cli.Context) error {
-		id := c.Args().First()
-		if id == "" {
-			return fmt.Errorf("server ID required")
+		ref := c.Args().First()
+		if ref == "" {
+			return serverSpec.missing()
 		}
 		args := c.Args().Tail()
 		if len(args) > 0 && args[0] == "--" {
@@ -214,9 +192,13 @@ var serverExecCommand = &cli.Command{
 		}
 		command := strings.Join(args, " ")
 		if command == "" {
-			return fmt.Errorf("command required, e.g. futrou server exec <id> -- <command>")
+			return fmt.Errorf("command required, e.g. futrou server exec <name|id> -- <command>")
 		}
 		client, err := requireAuth(c)
+		if err != nil {
+			return err
+		}
+		id, err := resolveOne(c, client, serverSpec, ref)
 		if err != nil {
 			return err
 		}

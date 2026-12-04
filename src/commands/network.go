@@ -83,7 +83,7 @@ var networkCommand = &cli.Command{
 		{
 			Name:      "update",
 			Usage:     "Update a network",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "name", Usage: "New name"},
 				&cli.StringFlag{Name: "ipv4", Usage: "IPv4 CIDR"},
@@ -106,13 +106,13 @@ var networkCommand = &cli.Command{
 		{
 			Name:      "rm",
 			Usage:     "Delete a network",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    rmAction("network", "/v2/networks"),
 		},
 		{
 			Name:      "devices",
 			Usage:     "List devices attached to a network",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action: func(c *cli.Context) error {
 				return networkRequest(c, "GET", "/v2/networks/%s/devices", nil)
 			},
@@ -120,20 +120,16 @@ var networkCommand = &cli.Command{
 		{
 			Name:      "metrics",
 			Usage:     "Show network metrics",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    metricsAction("network", "/v2/networks"),
 		},
 	},
 }
 
 // networkRequest runs a body-less request against a path template taking the
-// network ID as its first argument and prints the JSON response.
+// network (name or ID) as its first argument and prints the JSON response.
 func networkRequest(c *cli.Context, method, pathFmt string, body interface{}) error {
-	id := c.Args().First()
-	if id == "" {
-		return fmt.Errorf("network ID required")
-	}
-	client, err := requireAuth(c)
+	client, id, err := resolveRef(c, refSpecs["/v2/networks"], c.Args().First())
 	if err != nil {
 		return err
 	}

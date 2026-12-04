@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"github.com/gorilla/websocket"
 	"net/http"
 	"strings"
 	"testing"
@@ -219,8 +220,8 @@ func TestServerLsFiltersByRegion(t *testing.T) {
 func TestServerShellAndExecValidateTheirArguments(t *testing.T) {
 	ts := newTestServer(t)
 	for args, want := range map[string]string{
-		"server shell": "server ID required",
-		"server exec":  "server ID required",
+		"server shell": "missing the server to act on",
+		"server exec":  "missing the server to act on",
 		"server exec 00000000-0000-4000-8000-600000000001":    "command required",
 		"server exec 00000000-0000-4000-8000-600000000001 --": "command required",
 	} {
@@ -235,5 +236,76 @@ func TestServerShellURLTargetsTheServer(t *testing.T) {
 	got, err := serverShellURL("https://api.futrou.com", "00000000-0000-4000-8000-600000000001")
 	if err != nil || got != "wss://api.futrou.com/v2/servers/00000000-0000-4000-8000-600000000001/shell" {
 		t.Fatalf("url = %s, %v", got, err)
+	}
+}
+
+const namedServerID = "00000000-0000-4000-8000-600000000001"
+
+func namedServers(t *testing.T) (*testServer, *[]string) {
+	ts := newTestServer(t)
+	queries := &[]string{}
+	ts.on("GET", "/v2/servers", func(w http.ResponseWriter, r *http.Request) {
+		*queries = append(*queries, r.URL.RawQuery)
+		respond(200, []any{
+			map[string]any{"id": namedServerID, "name": "atmero"},
+			map[string]any{"id": "00000000-0000-4000-8000-600000000002", "name": "twin"},
+			map[string]any{"id": "00000000-0000-4000-8000-600000000003", "name": "twin"},
+		})(w, r)
+	})
+	return ts, queries
+}
+
+func TestServerShellTakesANameOrAnID(t *testing.T) {
+	for _, ref := range []string{"atmero", namedServerID} {
+		ts, queries := namedServers(t)
+		ts.on("GET", "/v2/servers/"+namedServerID+"/shell", func(w http.ResponseWriter, r *http.Request) {
+			conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			announce(conn, testSession, "new", 0, 0)
+			conn.WriteMessage(websocket.BinaryMessage, []byte("$ "))
+			readUntil(conn, "x")
+		})
+		out, err := runArgs(t, ts, "server", "shell", ref, "--detached", "--workspace", "11111111-1111-1111-1111-111111111111")
+		assertNoError(t, err)
+		assertContains(t, out, namedServerID+"."+testSession)
+		if ref == namedServerID && len(*queries) != 0 {
+			t.Errorf("an ID must not be looked up: %q", *queries)
+		}
+		if ref == "atmero" && (len(*queries) != 1 || !strings.Contains((*queries)[0], "workspaceId=11111111")) {
+			t.Errorf("the name must be looked up in the workspace: %q", *queries)
+		}
+	}
+}
+
+func TestServerExecAndShowTakeAName(t *testing.T) {
+	ts, _ := namedServers(t)
+	dialed := false
+	ts.on("GET", "/v2/servers/"+namedServerID+"/shell", func(w http.ResponseWriter, r *http.Request) {
+		dialed = true
+		respond(403, map[string]any{"message": "refused"})(w, r)
+	})
+	if _, err := runArgs(t, ts, "server", "exec", "atmero", "--", "ls"); err == nil || !dialed {
+		t.Fatalf("exec must dial the server the name stands for: dialed %v, err %v", dialed, err)
+	}
+	ts.on("GET", "/v2/servers/"+namedServerID, respond(200, map[string]any{"id": namedServerID, "hostname": "atmero.example"}))
+	out, err := runArgs(t, ts, "server", "show", "atmero")
+	assertNoError(t, err)
+	assertContains(t, out, "atmero.example")
+}
+
+func TestServerNamesThatMatchNoneOrSeveralAreErrors(t *testing.T) {
+	ts, _ := namedServers(t)
+	for args, want := range map[string]string{
+		"server shell nope":      `no server named "nope"`,
+		"server exec twin -- ls": `more than one server is named "twin"`,
+		"server show nope":       `no server named "nope"`,
+	} {
+		_, err := runArgs(t, ts, strings.Fields(args)...)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: error = %v, want %q", args, err, want)
+		}
 	}
 }

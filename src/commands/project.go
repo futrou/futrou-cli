@@ -38,7 +38,7 @@ var projectCommand = &cli.Command{
 		{
 			Name:      "show",
 			Usage:     "Show a project by name or ID",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    showAction("project", "/v2/projects"),
 		},
 		{
@@ -81,19 +81,15 @@ var projectCommand = &cli.Command{
 		{
 			Name:      "update",
 			Usage:     "Update a project",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "name", Usage: "Project name"},
 				&cli.StringFlag{Name: "display-name", Usage: "Display name"},
 			},
 			Action: func(c *cli.Context) error {
-				id := c.Args().First()
-				if id == "" {
-					return fmt.Errorf("project ID required")
-				}
-				client, err := requireAuth(c)
-				if err != nil {
-					return err
+				ref := c.Args().First()
+				if ref == "" {
+					return refSpecs["/v2/projects"].missing()
 				}
 				body := map[string]interface{}{}
 				if v := c.String("name"); v != "" {
@@ -104,6 +100,10 @@ var projectCommand = &cli.Command{
 				}
 				if len(body) == 0 {
 					return fmt.Errorf("no fields to update")
+				}
+				client, id, err := resolveRef(c, refSpecs["/v2/projects"], ref)
+				if err != nil {
+					return err
 				}
 				var result interface{}
 				_, err = client.RequestInto("PATCH", "/v2/projects/"+id, body, &result)
@@ -120,7 +120,7 @@ var projectCommand = &cli.Command{
 		{
 			Name:      "rm",
 			Usage:     "Delete a project",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    rmAction("project", "/v2/projects"),
 		},
 	},

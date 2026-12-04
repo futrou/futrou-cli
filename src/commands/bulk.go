@@ -139,7 +139,11 @@ func resolveTargets(c *cli.Context, client *services.ApiClient, spec refSpec, re
 				for _, m := range matches {
 					ids = append(ids, m.ID)
 				}
-				return nil, fmt.Errorf("more than one %s is named %q (pass the ID or --project): %s", spec.label, ref, strings.Join(ids, ", "))
+				how := "pass the ID"
+				if spec.projectScoped {
+					how += " or --project"
+				}
+				return nil, fmt.Errorf("more than one %s is named %q (%s): %s", spec.label, ref, how, strings.Join(ids, ", "))
 			}
 		}
 		if !seen[found.ID] {
@@ -518,6 +522,19 @@ func workMessage(spec refSpec, verb string, total, index int, t target) string {
 	return fmt.Sprintf("%s %d %s (%d/%d)...", verb, total, spec.plural(total), index+1, total)
 }
 
+// resolveRef is the client and the ID of the resource a command was given as ref.
+func resolveRef(c *cli.Context, spec refSpec, ref string) (*services.ApiClient, string, error) {
+	if ref == "" {
+		return nil, "", spec.missing()
+	}
+	client, err := requireAuth(c)
+	if err != nil {
+		return nil, "", err
+	}
+	id, err := resolveOne(c, client, spec, ref)
+	return client, id, err
+}
+
 // resolveOne is the ID of the one resource a name or ID stands for.
 func resolveOne(c *cli.Context, client *services.ApiClient, spec refSpec, ref string) (string, error) {
 	targets, err := resolveTargets(c, client, spec, []string{ref})
@@ -537,6 +554,9 @@ func scopeAll(command *cli.Command, spec refSpec) *cli.Command {
 	cloned := *command
 	if len(command.Subcommands) == 0 {
 		return withScope(&cloned, spec)
+	}
+	if command.Action != nil { // "logs <name>" beside "logs tail <name>"
+		cloned = *withScope(&cloned, spec)
 	}
 	cloned.Subcommands = make([]*cli.Command, len(command.Subcommands))
 	for i, sub := range command.Subcommands {

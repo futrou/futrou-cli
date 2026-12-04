@@ -285,14 +285,14 @@ func appCommands() []*cli.Command {
 
 		initCommand,
 
-		bulkCommands(projectCommand, refSpecs["/v2/projects"], "show", "rm"),
-		bulkCommands(serverCommand, refSpecs["/v2/servers"], "show", "rm", "update", "metrics"),
+		scopeAll(bulkCommands(projectCommand, refSpecs["/v2/projects"], "show", "rm"), refSpecs["/v2/projects"]),
+		scopeAll(bulkCommands(serverCommand, serverSpec, "show", "rm", "update", "metrics"), serverSpec),
 
 		scopeAll(bulkCommands(serverletCommand, refSpecs["/v2/serverlets"], "show", "rm", "update", "metrics", "create"), refSpecs["/v2/serverlets"]),
-		bulkCommands(networkCommand, refSpecs["/v2/networks"], "show", "rm", "update", "metrics", "create"),
-		bulkCommands(proxyCommand, refSpecs["/v2/proxies"], "show", "rm", "update", "metrics", "create"),
-		bulkCommands(dnsCommand, refSpecs["/v2/dns"], "show", "rm", "update", "metrics", "create"),
-		bulkCommands(storageCommand, refSpecs["/v2/storages"], "show", "rm", "update", "metrics", "create"),
+		scopeAll(bulkCommands(networkCommand, refSpecs["/v2/networks"], "show", "rm", "update", "metrics", "create"), refSpecs["/v2/networks"]),
+		scopeAll(bulkCommands(proxyCommand, refSpecs["/v2/proxies"], "show", "rm", "update", "metrics", "create"), refSpecs["/v2/proxies"]),
+		scopeAll(bulkCommands(dnsCommand, refSpecs["/v2/dns"], "show", "rm", "update", "metrics", "create"), refSpecs["/v2/dns"]),
+		scopeAll(bulkCommands(storageCommand, refSpecs["/v2/storages"], "show", "rm", "update", "metrics", "create"), refSpecs["/v2/storages"]),
 		staticoCommand,
 		logsCommand,
 

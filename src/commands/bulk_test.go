@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/urfave/cli/v2"
@@ -380,5 +381,126 @@ func TestNothingIsShownAsProgressInAPipeOrInJSON(t *testing.T) {
 	assertNoError(t, err)
 	if strings.Contains(out, "Listing") {
 		t.Errorf("JSON output is only JSON: %s", out)
+	}
+}
+
+// Every command that acts on a resource takes its name: it is looked up among the
+// resources of that type, and the request goes to the ID.
+func TestCommandsTakeAResourceByName(t *testing.T) {
+	const id = "00000000-0000-4000-8000-700000000001"
+	dir := t.TempDir()
+	for command, c := range map[string]struct{ collection, nameKey, method, path string }{
+		"network devices web":    {"/v2/networks", "name", "GET", "/devices"},
+		"proxy purge web":        {"/v2/proxies", "domain", "POST", "/purge"},
+		"proxy logs web":         {"/v2/proxies", "domain", "GET", "/logs"},
+		"proxy logs tail web":    {"/v2/proxies", "domain", "GET", "/logs/tail"},
+		"dns record ls web":      {"/v2/dns", "domain", "GET", "/records"},
+		"dns record show web r1": {"/v2/dns", "domain", "GET", "/records/r1"},
+		"dns record create web --name a --type A --value v": {"/v2/dns", "domain", "POST", "/records"},
+		"dns record update web r1 --value v":                {"/v2/dns", "domain", "PATCH", "/records/r1"},
+		"dns record rm web r1":                              {"/v2/dns", "domain", "DELETE", "/records/r1"},
+		"storage instance web":                              {"/v2/storages", "name", "GET", "/instances"},
+		"storage instance ls web":                           {"/v2/storages", "name", "GET", "/instances"},
+		"storage logs web":                                  {"/v2/storages", "name", "GET", "/logs"},
+		"storage file ls web":                               {"/v2/storages", "name", "GET", "files"},
+		"storage file info web a.txt":                       {"/v2/storages", "name", "GET", "files"},
+		"storage file download web a.txt " + dir + "/a":     {"/v2/storages", "name", "GET", "files"},
+		"storage file upload web bulk_test.go a.go":         {"/v2/storages", "name", "", "files"},
+		"storage file mkdir web d":                          {"/v2/storages", "name", "POST", "files"},
+		"storage file move web a b":                         {"/v2/storages", "name", "POST", "files"},
+		"storage file rm web a":                             {"/v2/storages", "name", "DELETE", "files"},
+		"storage sync web remote " + dir:                    {"/v2/storages", "name", "GET", "files"},
+		"project update web --name other":                   {"/v2/projects", "name", "PATCH", ""},
+		"network show web":                                  {"/v2/networks", "name", "GET", ""},
+		"network update web --name b":                       {"/v2/networks", "name", "PATCH", ""},
+		"network rm web":                                    {"/v2/networks", "name", "DELETE", ""},
+		"network metrics web":                               {"/v2/networks", "name", "GET", "/metrics"},
+		"proxy update web --port 81":                        {"/v2/proxies", "domain", "PATCH", ""},
+		"dns update web --name b.example":                   {"/v2/dns", "domain", "PATCH", ""},
+		"storage update web --size 2":                       {"/v2/storages", "name", "PATCH", ""},
+	} {
+		t.Run(command, func(t *testing.T) {
+			ts := newTestServer(t)
+			ts.on("GET", c.collection, respond(200, []any{map[string]any{"id": id, c.nameKey: "web"}}))
+			ts.fallback = func(w http.ResponseWriter, r *http.Request) bool {
+				respond(403, map[string]any{"message": "not mocked"})(w, r)
+				return true
+			}
+			var seen []string
+			ts.Config.Handler = recordRequests(ts.Config.Handler, &seen)
+			args := append(strings.Fields(command), "--workspace", "11111111-1111-1111-1111-111111111111")
+			_, err := runArgs(t, ts, args...) // the requests below are not mocked: only where they go counts
+			for _, request := range seen {
+				method, path, _ := strings.Cut(request, " ")
+				if (c.method == "" || method == c.method) && strings.Contains(path, id) && strings.Contains(path, strings.TrimPrefix(c.path, "/")) {
+					return
+				}
+			}
+			t.Errorf("no %s request for %s%s: %q (error %v)", c.method, id, c.path, seen, err)
+		})
+	}
+}
+
+func TestSharedNamesRequireTheID(t *testing.T) {
+	ts := newTestServer(t)
+	twins := []any{map[string]any{"id": "id-one", "name": "twin"}, map[string]any{"id": "id-two", "name": "twin"}}
+	ts.on("GET", "/v2/servers", respond(200, twins))
+	ts.on("GET", "/v2/storages", respond(200, twins))
+	for command, want := range map[string]string{
+		"server show twin":          `more than one server is named "twin" (pass the ID): id-one, id-two`,
+		"storage file mkdir twin d": `more than one storage is named "twin" (pass the ID or --project): id-one, id-two`,
+	} {
+		_, err := runArgs(t, ts, strings.Fields(command)...)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: error = %v, want %q", command, err, want)
+		}
+	}
+}
+
+// recordRequests notes "METHOD path" of every request before answering it.
+func recordRequests(next http.Handler, seen *[]string) http.Handler {
+	var mu sync.Mutex
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		*seen = append(*seen, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		next.ServeHTTP(w, r)
+	})
+}
+
+func TestCommandsSayWhatIsMissing(t *testing.T) {
+	ts := newTestServer(t)
+	for command, want := range map[string]string{
+		"network devices": "missing the network",
+		"proxy purge":     "missing the proxy",
+		"project update":  "missing the project",
+		"dns record ls":   "missing the DNS zone",
+		"dns record create --name a --type A --value v": "missing the DNS zone",
+		"dns record show web":                           "zone name or ID and record ID required",
+		"dns record rm":                                 "zone name or ID and record ID required",
+		"storage instance":                              "missing the storage",
+		"storage instance ls":                           "missing the storage",
+		"storage sync":                                  "missing the storage",
+		"storage file ls":                               "missing the storage",
+		"storage file info web":                         "storage name or ID and path required",
+		"storage file mkdir":                            "storage name or ID and path required",
+	} {
+		_, err := runArgs(t, ts, strings.Fields(command)...)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: error = %v, want %q", command, err, want)
+		}
+	}
+}
+
+func TestStorageSyncOfAnUnknownNameTouchesNothing(t *testing.T) {
+	ts := newTestServer(t)
+	ts.on("GET", "/v2/storages", respond(200, []any{}))
+	local := filepath.Join(t.TempDir(), "new")
+	_, err := runArgs(t, ts, "storage", "sync", "nope", "remote", local)
+	if err == nil || !strings.Contains(err.Error(), `no storage named "nope"`) {
+		t.Fatalf("error = %v", err)
+	}
+	if _, err := os.Stat(local); !os.IsNotExist(err) {
+		t.Fatalf("the local folder must not be created: %v", err)
 	}
 }

@@ -42,7 +42,7 @@ var dnsCommand = &cli.Command{
 		{
 			Name:      "show",
 			Usage:     "Show a DNS zone by name or ID",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    showAction("DNS zone", "/v2/dns"),
 		},
 		{
@@ -60,7 +60,7 @@ var dnsCommand = &cli.Command{
 		{
 			Name:      "update",
 			Usage:     "Update a DNS zone",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "name", Usage: "Zone domain name"},
 			},
@@ -75,26 +75,26 @@ var dnsCommand = &cli.Command{
 		{
 			Name:      "rm",
 			Usage:     "Delete a DNS zone",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    rmAction("DNS zone", "/v2/dns"),
 		},
 		{
 			Name:      "metrics",
 			Usage:     "Get metrics for a DNS zone",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    metricsAction("DNS zone", "/v2/dns"),
 		},
 		{
 			Name:      "logs",
 			Usage:     "View logs for a DNS zone",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Flags:     logFlags,
 			Action:    resourceLogsAction("DNS zone", "/v2/dns", logOptions{hasTail: true}),
 			Subcommands: []*cli.Command{
 				{
 					Name:      "tail",
 					Usage:     "View recent logs for a DNS zone",
-					ArgsUsage: "<id>",
+					ArgsUsage: "<name|id>",
 					Flags:     logFlags,
 					Action:    resourceLogsAction("DNS zone", "/v2/dns", logOptions{hasTail: true, forceTail: true}),
 				},
@@ -107,13 +107,10 @@ var dnsCommand = &cli.Command{
 				{
 					Name:      "ls",
 					Usage:     "List records in a DNS zone",
-					ArgsUsage: "<zone-id>",
+					ArgsUsage: "<zone-name|id>",
 					Action: func(c *cli.Context) error {
 						zoneId := c.Args().First()
-						if zoneId == "" {
-							return fmt.Errorf("DNS zone ID required")
-						}
-						client, err := requireAuth(c)
+						client, zoneId, err := resolveRef(c, refSpecs["/v2/dns"], zoneId)
 						if err != nil {
 							return err
 						}
@@ -132,14 +129,14 @@ var dnsCommand = &cli.Command{
 				{
 					Name:      "show",
 					Usage:     "Show a DNS record",
-					ArgsUsage: "<zone-id> <record-id>",
+					ArgsUsage: "<zone-name|id> <record-id>",
 					Action: func(c *cli.Context) error {
 						zoneId := c.Args().Get(0)
 						recordId := c.Args().Get(1)
 						if zoneId == "" || recordId == "" {
-							return fmt.Errorf("zone ID and record ID required")
+							return fmt.Errorf("zone name or ID and record ID required")
 						}
-						client, err := requireAuth(c)
+						client, zoneId, err := resolveRef(c, refSpecs["/v2/dns"], zoneId)
 						if err != nil {
 							return err
 						}
@@ -154,7 +151,7 @@ var dnsCommand = &cli.Command{
 				{
 					Name:      "create",
 					Usage:     "Create a DNS record",
-					ArgsUsage: "<zone-id>",
+					ArgsUsage: "<zone-name|id>",
 					Flags: []cli.Flag{
 						&cli.StringFlag{Name: "name", Required: true, Usage: "Record name (e.g. www or @)"},
 						&cli.StringFlag{Name: "type", Required: true, Usage: "Record type (A, AAAA, CNAME, MX, TXT, ...)"},
@@ -164,10 +161,7 @@ var dnsCommand = &cli.Command{
 					},
 					Action: func(c *cli.Context) error {
 						zoneId := c.Args().First()
-						if zoneId == "" {
-							return fmt.Errorf("DNS zone ID required")
-						}
-						client, err := requireAuth(c)
+						client, zoneId, err := resolveRef(c, refSpecs["/v2/dns"], zoneId)
 						if err != nil {
 							return err
 						}
@@ -196,7 +190,7 @@ var dnsCommand = &cli.Command{
 				{
 					Name:      "update",
 					Usage:     "Update a DNS record",
-					ArgsUsage: "<zone-id> <record-id>",
+					ArgsUsage: "<zone-name|id> <record-id>",
 					Flags: []cli.Flag{
 						&cli.StringFlag{Name: "name", Usage: "Record name"},
 						&cli.StringFlag{Name: "type", Usage: "Record type"},
@@ -208,9 +202,9 @@ var dnsCommand = &cli.Command{
 						zoneId := c.Args().Get(0)
 						recordId := c.Args().Get(1)
 						if zoneId == "" || recordId == "" {
-							return fmt.Errorf("zone ID and record ID required")
+							return fmt.Errorf("zone name or ID and record ID required")
 						}
-						client, err := requireAuth(c)
+						client, zoneId, err := resolveRef(c, refSpecs["/v2/dns"], zoneId)
 						if err != nil {
 							return err
 						}
@@ -248,14 +242,14 @@ var dnsCommand = &cli.Command{
 				{
 					Name:      "rm",
 					Usage:     "Delete a DNS record",
-					ArgsUsage: "<zone-id> <record-id>",
+					ArgsUsage: "<zone-name|id> <record-id>",
 					Action: func(c *cli.Context) error {
 						zoneId := c.Args().Get(0)
 						recordId := c.Args().Get(1)
 						if zoneId == "" || recordId == "" {
-							return fmt.Errorf("zone ID and record ID required")
+							return fmt.Errorf("zone name or ID and record ID required")
 						}
-						client, err := requireAuth(c)
+						client, zoneId, err := resolveRef(c, refSpecs["/v2/dns"], zoneId)
 						if err != nil {
 							return err
 						}

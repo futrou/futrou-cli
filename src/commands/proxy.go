@@ -49,7 +49,7 @@ var proxyCommand = &cli.Command{
 		{
 			Name:      "show",
 			Usage:     "Show a proxy by name or ID",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    showAction("proxy", "/v2/proxies"),
 		},
 		{
@@ -79,7 +79,7 @@ var proxyCommand = &cli.Command{
 		{
 			Name:      "update",
 			Usage:     "Update a proxy",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "domain", Usage: "Domain name"},
 				&cli.StringFlag{Name: "target", Usage: "Target host"},
@@ -106,19 +106,15 @@ var proxyCommand = &cli.Command{
 		{
 			Name:      "rm",
 			Usage:     "Delete a proxy",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    rmAction("proxy", "/v2/proxies"),
 		},
 		{
 			Name:      "purge",
 			Usage:     "Purge cached responses for a proxy",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action: func(c *cli.Context) error {
-				id := c.Args().First()
-				if id == "" {
-					return fmt.Errorf("proxy ID required")
-				}
-				client, err := requireAuth(c)
+				client, id, err := resolveRef(c, refSpecs["/v2/proxies"], c.Args().First())
 				if err != nil {
 					return err
 				}
@@ -136,20 +132,20 @@ var proxyCommand = &cli.Command{
 		{
 			Name:      "metrics",
 			Usage:     "Get metrics for a proxy",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Action:    metricsAction("proxy", "/v2/proxies"),
 		},
 		{
 			Name:      "logs",
 			Usage:     "View logs for a proxy",
-			ArgsUsage: "<id>",
+			ArgsUsage: "<name|id>",
 			Flags:     logFlags,
 			Action:    resourceLogsAction("proxy", "/v2/proxies", logOptions{hasTail: true}),
 			Subcommands: []*cli.Command{
 				{
 					Name:      "tail",
 					Usage:     "View recent logs for a proxy",
-					ArgsUsage: "<id>",
+					ArgsUsage: "<name|id>",
 					Flags:     logFlags,
 					Action:    resourceLogsAction("proxy", "/v2/proxies", logOptions{hasTail: true, forceTail: true}),
 				},

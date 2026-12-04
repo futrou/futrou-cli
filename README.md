@@ -79,7 +79,7 @@ Every option is set in [examples/futrou.json](examples/futrou.json), [examples/f
 
 ## Commands
 
-Commands use singular names with `ls` and `rm` (the older plural names, `list` and `delete` still work as hidden aliases). Flags can be written before or after the values (`futrou serverlet update <id> --cpu 1`). Everything after `--` is read as a value, and `exec` passes on its command unchanged, so put the flags of `exec` before the command.
+Commands use singular names with `ls` and `rm` (the older plural names, `list` and `delete` still work as hidden aliases). Flags can be written before or after the values (`futrou serverlet update <id> --cpu 1`). Everything after `--` is read as a value, and `exec` passes on its command unchanged, so put the flags of `exec` before the command. Every command that acts on a project, server, serverlet, network, proxy, DNS zone, storage or statico website takes its name (a domain for proxies and DNS zones) or its ID; a name is looked up among resources of that type, and when several share it the command lists their IDs and asks for one.
 
 <!-- cli-reference:start -->
 
@@ -110,18 +110,18 @@ futrou init config [--file|-f <string>] [--name <string>] [--image <string>]  # 
 futrou project ls [--workspace|-w <string>]                                                # List projects
 futrou project show <name|id>... [--workspace|-w <string>]                                 # Show a project by name or ID
 futrou project create --name <string> [--display-name <string>] [--workspace|-w <string>]  # Create a project
-futrou project update <id> [--name <string>] [--display-name <string>]                     # Update a project
+futrou project update <name|id> [--name <string>] [--display-name <string>] [--workspace|-w <string>]  # Update a project
 futrou project rm <name|id>... [--workspace|-w <string>]                                   # Delete a project
 
-futrou server shell <id> [--detached] [--attach <string>]                                      # Open an interactive shell on a server (exit ends it, Ctrl+C twice disconnects)
-futrou server exec <id> -- <command>                                                           # Run a command on a server and wait for it to exit
-futrou server ls [--workspace|-w <string>] [--region <string>]                                 # List servers
-futrou server show <name|id>... [--workspace|-w <string>]                                      # Show a server by name or ID
-futrou server create --name <string> [--region <string>] [--workspace|-w <string>]             # Create a server in the workspace
+futrou server shell <name|id> [--detached] [--attach <string>] [--workspace|-w <string>]  # Open an interactive shell on a server (exit ends it, Ctrl+C twice disconnects)
+futrou server exec [--workspace|-w <string>] <name|id> -- <command>                       # Run a command on a server and wait for it to exit
+futrou server ls [--workspace|-w <string>] [--region <string>]                            # List servers
+futrou server show <name|id>... [--workspace|-w <string>]                                 # Show a server by name or ID
+futrou server create --name <string> [--region <string>] [--workspace|-w <string>]        # Create a server in the workspace
 futrou server update <name|id>... [--name <string>] [--ipv4 <string>] [--ipv6 <string>] [--api-port <string>] [--workspace|-w <string>]  # Update a server
-futrou server rm <name|id>... [--workspace|-w <string>]                                        # Delete a server
-futrou server metrics <name|id>... [--workspace|-w <string>]                                   # Show server metrics
-futrou server logs <id> [--type <string>] [--id <string>] [--instance <string>] [LOG-OPTIONS]  # View server logs
+futrou server rm <name|id>... [--workspace|-w <string>]                                   # Delete a server
+futrou server metrics <name|id>... [--workspace|-w <string>]                              # Show server metrics
+futrou server logs <name|id> [--type <string>] [--id <string>] [--instance <string>] [--workspace|-w <string>] [LOG-OPTIONS]  # View server logs
 
 futrou serverlet ls [--workspace|-w <string>] [--project|-p <string>]                            # List serverlets (--project: only one project)
 futrou serverlet show <name|id>... [--workspace|-w <string>] [--project|-p <string>]             # Show a serverlet by name or ID
@@ -134,7 +134,7 @@ futrou serverlet restart <name|id> [--workspace|-w <string>] [--project|-p <stri
 futrou serverlet wake <name|id> [--workspace|-w <string>] [--project|-p <string>]                # Wake a sleeping serverlet
 futrou serverlet logs <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]  # View serverlet logs
 futrou serverlet metrics <name|id>... [--workspace|-w <string>] [--project|-p <string>]          # Show serverlet metrics
-futrou serverlet instance <name|id>                                                              # Manage serverlet instances
+futrou serverlet instance <name|id> [--workspace|-w <string>] [--project|-p <string>]            # Manage serverlet instances
 futrou serverlet instance ls <name|id> [--workspace|-w <string>] [--project|-p <string>]         # List serverlet instances
 futrou serverlet instance start <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>]  # Start a serverlet instance
 futrou serverlet instance stop <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>]  # Stop a serverlet instance
@@ -153,50 +153,50 @@ futrou network show <name|id>... [--workspace|-w <string>] [--project|-p <string
 futrou network create <name>... [--name <string>] [--ipv4 <string>] [--ipv6 <string>] [--internal] [--region <string>] [--workspace|-w <string>] [--project|-p <string>]  # Create networks in the default project, or in --project
 futrou network update <name|id>... [--name <string>] [--ipv4 <string>] [--ipv6 <string>] [--internal] [--workspace|-w <string>] [--project|-p <string>]  # Update a network
 futrou network rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]       # Delete a network
-futrou network devices <id>                                                            # List devices attached to a network
+futrou network devices <name|id> [--workspace|-w <string>] [--project|-p <string>]     # List devices attached to a network
 futrou network metrics <name|id>... [--workspace|-w <string>] [--project|-p <string>]  # Show network metrics
 
-futrou proxy ls [--workspace|-w <string>] [--project|-p <string>]                    # List proxies (--project: only one project)
-futrou proxy show <name|id>... [--workspace|-w <string>] [--project|-p <string>]     # Show a proxy by name or ID
+futrou proxy ls [--workspace|-w <string>] [--project|-p <string>]                                 # List proxies (--project: only one project)
+futrou proxy show <name|id>... [--workspace|-w <string>] [--project|-p <string>]                  # Show a proxy by name or ID
 futrou proxy create <domain>... [--workspace|-w <string>] [--project|-p <string>] [--domain <string>] --target <string> [--port <int>] [--type <string>] [--strategy <string>] [--https]  # Create proxies in the default project, or in --project
 futrou proxy update <name|id>... [--domain <string>] [--target <string>] [--port <int>] [--type <string>] [--https] [--workspace|-w <string>] [--project|-p <string>]  # Update a proxy
-futrou proxy rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]       # Delete a proxy
-futrou proxy purge <id>                                                              # Purge cached responses for a proxy
-futrou proxy metrics <name|id>... [--workspace|-w <string>] [--project|-p <string>]  # Get metrics for a proxy
-futrou proxy logs <id> [LOG-OPTIONS]                                                 # View logs for a proxy
-futrou proxy logs tail <id> [LOG-OPTIONS]                                            # View recent logs for a proxy
+futrou proxy rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]                    # Delete a proxy
+futrou proxy purge <name|id> [--workspace|-w <string>] [--project|-p <string>]                    # Purge cached responses for a proxy
+futrou proxy metrics <name|id>... [--workspace|-w <string>] [--project|-p <string>]               # Get metrics for a proxy
+futrou proxy logs <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]       # View logs for a proxy
+futrou proxy logs tail <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]  # View recent logs for a proxy
 
-futrou dns ls [--workspace|-w <string>] [--project|-p <string>]                                     # List DNS zones (--project: only one project)
-futrou dns show <name|id>... [--workspace|-w <string>] [--project|-p <string>]                      # Show a DNS zone by name or ID
-futrou dns create <domain>... [--name <string>] [--workspace|-w <string>] [--project|-p <string>]   # Create DNS zones in the default project, or in --project
-futrou dns update <name|id>... [--name <string>] [--workspace|-w <string>] [--project|-p <string>]  # Update a DNS zone
-futrou dns rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]                        # Delete a DNS zone
-futrou dns metrics <name|id>... [--workspace|-w <string>] [--project|-p <string>]                   # Get metrics for a DNS zone
-futrou dns logs <id> [LOG-OPTIONS]                                                                  # View logs for a DNS zone
-futrou dns logs tail <id> [LOG-OPTIONS]                                                             # View recent logs for a DNS zone
-futrou dns record ls <zone-id>                                                                      # List records in a DNS zone
-futrou dns record show <zone-id> <record-id>                                                        # Show a DNS record
-futrou dns record create <zone-id> --name <string> --type <string> --value <string> [--ttl <int>] [--priority <int>]  # Create a DNS record
-futrou dns record update <zone-id> <record-id> [--name <string>] [--type <string>] [--value <string>] [--ttl <int>] [--priority <int>]  # Update a DNS record
-futrou dns record rm <zone-id> <record-id>                                                          # Delete a DNS record
+futrou dns ls [--workspace|-w <string>] [--project|-p <string>]                                      # List DNS zones (--project: only one project)
+futrou dns show <name|id>... [--workspace|-w <string>] [--project|-p <string>]                       # Show a DNS zone by name or ID
+futrou dns create <domain>... [--name <string>] [--workspace|-w <string>] [--project|-p <string>]    # Create DNS zones in the default project, or in --project
+futrou dns update <name|id>... [--name <string>] [--workspace|-w <string>] [--project|-p <string>]   # Update a DNS zone
+futrou dns rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]                         # Delete a DNS zone
+futrou dns metrics <name|id>... [--workspace|-w <string>] [--project|-p <string>]                    # Get metrics for a DNS zone
+futrou dns logs <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]            # View logs for a DNS zone
+futrou dns logs tail <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]       # View recent logs for a DNS zone
+futrou dns record ls <zone-name|id> [--workspace|-w <string>] [--project|-p <string>]                # List records in a DNS zone
+futrou dns record show <zone-name|id> <record-id> [--workspace|-w <string>] [--project|-p <string>]  # Show a DNS record
+futrou dns record create <zone-name|id> --name <string> --type <string> --value <string> [--ttl <int>] [--priority <int>] [--workspace|-w <string>] [--project|-p <string>]  # Create a DNS record
+futrou dns record update <zone-name|id> <record-id> [--name <string>] [--type <string>] [--value <string>] [--ttl <int>] [--priority <int>] [--workspace|-w <string>] [--project|-p <string>]  # Update a DNS record
+futrou dns record rm <zone-name|id> <record-id> [--workspace|-w <string>] [--project|-p <string>]    # Delete a DNS record
 
-futrou storage ls [--workspace|-w <string>] [--project|-p <string>]                    # List storages (--project: only one project)
-futrou storage show <name|id>... [--workspace|-w <string>] [--project|-p <string>]     # Show a storage by name or ID
+futrou storage ls [--workspace|-w <string>] [--project|-p <string>]                                   # List storages (--project: only one project)
+futrou storage show <name|id>... [--workspace|-w <string>] [--project|-p <string>]                    # Show a storage by name or ID
 futrou storage create <name>... [--name <string>] [--size <string>] [--workspace|-w <string>] [--project|-p <string>]  # Create storages in the default project, or in --project
 futrou storage update <name|id>... [--name <string>] [--size <string>] [--workspace|-w <string>] [--project|-p <string>]  # Update a storage
-futrou storage rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]       # Delete a storage
-futrou storage instance <id>                                                           # Manage storage instances
-futrou storage instance ls <id>                                                        # List storage instances
-futrou storage metrics <name|id>... [--workspace|-w <string>] [--project|-p <string>]  # Get storage metrics
-futrou storage logs <id> [LOG-OPTIONS]                                                 # View storage logs
-futrou storage file ls <storage-id> [path-or-glob] [--query <string>]                  # List or search files in a storage; the path may be a glob (e.g. images/*, **/*.log)
-futrou storage file info <storage-id> <path>                                           # Inspect file or folder metadata
-futrou storage file download <storage-id> <remote-path-or-glob> <local-path>           # Download a file, folder, or glob match from a storage
-futrou storage file upload <storage-id> <local-path-or-glob> <remote-path>             # Upload a file, folder, or glob match to a storage
-futrou storage file mkdir <storage-id> <path>                                          # Create a folder in a storage
-futrou storage file move <storage-id> <path> <destination>                             # Move or rename a file or folder in a storage
-futrou storage file rm <storage-id> <path-or-glob> [--recursive]                       # Delete a file, folder, or glob match in a storage
-futrou storage sync <storage-id> [remote-path] [local-dir] [--dry-run]                 # Two-way sync between a local directory and a storage path by modification time
+futrou storage rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]                      # Delete a storage
+futrou storage instance <name|id> [--workspace|-w <string>] [--project|-p <string>]                   # Manage storage instances
+futrou storage instance ls <name|id> [--workspace|-w <string>] [--project|-p <string>]                # List storage instances
+futrou storage metrics <name|id>... [--workspace|-w <string>] [--project|-p <string>]                 # Get storage metrics
+futrou storage logs <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]         # View storage logs
+futrou storage file ls <storage-name|id> [path-or-glob] [--query <string>] [--workspace|-w <string>] [--project|-p <string>]  # List or search files in a storage; the path may be a glob (e.g. images/*, **/*.log)
+futrou storage file info <storage-name|id> <path> [--workspace|-w <string>] [--project|-p <string>]   # Inspect file or folder metadata
+futrou storage file download <storage-name|id> <remote-path-or-glob> <local-path> [--workspace|-w <string>] [--project|-p <string>]  # Download a file, folder, or glob match from a storage
+futrou storage file upload <storage-name|id> <local-path-or-glob> <remote-path> [--workspace|-w <string>] [--project|-p <string>]  # Upload a file, folder, or glob match to a storage
+futrou storage file mkdir <storage-name|id> <path> [--workspace|-w <string>] [--project|-p <string>]  # Create a folder in a storage
+futrou storage file move <storage-name|id> <path> <destination> [--workspace|-w <string>] [--project|-p <string>]  # Move or rename a file or folder in a storage
+futrou storage file rm <storage-name|id> <path-or-glob> [--recursive] [--workspace|-w <string>] [--project|-p <string>]  # Delete a file, folder, or glob match in a storage
+futrou storage sync <storage-name|id> [remote-path] [local-dir] [--dry-run] [--workspace|-w <string>] [--project|-p <string>]  # Two-way sync between a local directory and a storage path by modification time
 
 futrou statico ls [--workspace|-w <string>] [--project|-p <string>]                    # List statico websites (--project: only one project)
 futrou statico show <name|id> [--workspace|-w <string>] [--project|-p <string>]        # Show a statico website by name or ID, with its versions
