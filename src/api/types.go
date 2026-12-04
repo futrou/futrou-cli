@@ -1,5 +1,5 @@
 // Code generated from the Futrou OpenAPI spec. DO NOT EDIT.
-// Generated at: 2026-11-29T16:39:52Z
+// Generated at: 2026-12-04T10:00:34Z
 // Source: https://api.futrou.com/v2/openapi.json
 
 package api
@@ -53,6 +53,8 @@ type Activity struct {
 	ProjectIdLabel       string                 `json:"projectIdLabel,omitempty"`
 	RegionId             string                 `json:"regionId,omitempty"`
 	RegionIdLabel        string                 `json:"regionIdLabel,omitempty"`
+	RunnerId             string                 `json:"runnerId,omitempty"`
+	RunnerIdLabel        string                 `json:"runnerIdLabel,omitempty"`
 	ServerId             string                 `json:"serverId,omitempty"`
 	ServerIdLabel        string                 `json:"serverIdLabel,omitempty"`
 	ServerletId          string                 `json:"serverletId,omitempty"`
@@ -135,6 +137,9 @@ const (
 	ActivityTypeStorageCreated          ActivityType = "storage_created"
 	ActivityTypeStorageUpdated          ActivityType = "storage_updated"
 	ActivityTypeStorageDeleted          ActivityType = "storage_deleted"
+	ActivityTypeRunnerCreated           ActivityType = "runner_created"
+	ActivityTypeRunnerUpdated           ActivityType = "runner_updated"
+	ActivityTypeRunnerDeleted           ActivityType = "runner_deleted"
 	ActivityTypeStaticoCreated          ActivityType = "statico_created"
 	ActivityTypeStaticoUpdated          ActivityType = "statico_updated"
 	ActivityTypeStaticoDeleted          ActivityType = "statico_deleted"
@@ -584,37 +589,37 @@ type Server struct {
 
 // Serverlet Serverlet (Model)
 type Serverlet struct {
-	Arch                *Arch                  `json:"arch,omitempty"`
-	Cpu                 float64                `json:"cpu,omitempty"`
-	CreatedAt           time.Time              `json:"createdAt,omitempty"`
-	Cwd                 string                 `json:"cwd,omitempty"`
-	Entrypoint          string                 `json:"entrypoint,omitempty"`
-	Healthcheck         string                 `json:"healthcheck,omitempty"`
-	HealthcheckInterval float64                `json:"healthcheckInterval,omitempty"`
-	HealthcheckRetries  float64                `json:"healthcheckRetries,omitempty"`
-	HealthcheckTimeout  float64                `json:"healthcheckTimeout,omitempty"`
-	Id                  string                 `json:"id,omitempty"`
-	Image               string                 `json:"image,omitempty"`
-	MaxInstances        float64                `json:"maxInstances,omitempty"`
-	MinInstances        float64                `json:"minInstances,omitempty"`
-	Mounts              map[string]string      `json:"mounts,omitempty"`
-	Name                string                 `json:"name,omitempty"`
-	Needs               []string               `json:"needs,omitempty"`
-	Networks            []string               `json:"networks,omitempty"`
-	Project             *Project               `json:"project,omitempty"`
-	ProjectId           string                 `json:"projectId,omitempty"`
-	Ram                 float64                `json:"ram,omitempty"`
-	Region              *Region                `json:"region,omitempty"`
-	RegionId            string                 `json:"regionId,omitempty"`
-	Scaling             map[string]float64     `json:"scaling,omitempty"`
-	StartTimeout        float64                `json:"startTimeout,omitempty"`
-	Status              *ServerletStatus       `json:"status,omitempty"`
-	StopTimeout         float64                `json:"stopTimeout,omitempty"`
-	Strategy            map[string]interface{} `json:"strategy,omitempty"`
-	UpdatedAt           time.Time              `json:"updatedAt,omitempty"`
-	User                string                 `json:"user,omitempty"`
-	Workspace           *Workspace             `json:"workspace,omitempty"`
-	WorkspaceId         string                 `json:"workspaceId,omitempty"`
+	Arch                *Arch              `json:"arch,omitempty"`
+	Cpu                 float64            `json:"cpu,omitempty"`
+	CreatedAt           time.Time          `json:"createdAt,omitempty"`
+	Cwd                 string             `json:"cwd,omitempty"`
+	Entrypoint          string             `json:"entrypoint,omitempty"`
+	Healthcheck         string             `json:"healthcheck,omitempty"`
+	HealthcheckInterval float64            `json:"healthcheckInterval,omitempty"`
+	HealthcheckRetries  float64            `json:"healthcheckRetries,omitempty"`
+	HealthcheckTimeout  float64            `json:"healthcheckTimeout,omitempty"`
+	Id                  string             `json:"id,omitempty"`
+	Image               string             `json:"image,omitempty"`
+	MaxInstances        float64            `json:"maxInstances,omitempty"`
+	MinInstances        float64            `json:"minInstances,omitempty"`
+	Mounts              map[string]string  `json:"mounts,omitempty"`
+	Name                string             `json:"name,omitempty"`
+	Needs               []string           `json:"needs,omitempty"`
+	Networks            []string           `json:"networks,omitempty"`
+	Project             *Project           `json:"project,omitempty"`
+	ProjectId           string             `json:"projectId,omitempty"`
+	Ram                 float64            `json:"ram,omitempty"`
+	Region              *Region            `json:"region,omitempty"`
+	RegionId            string             `json:"regionId,omitempty"`
+	Scaling             map[string]float64 `json:"scaling,omitempty"`
+	StartTimeout        float64            `json:"startTimeout,omitempty"`
+	Status              *ServerletStatus   `json:"status,omitempty"`
+	StopTimeout         float64            `json:"stopTimeout,omitempty"`
+	Strategy            *ServerletStrategy `json:"strategy,omitempty"`
+	UpdatedAt           time.Time          `json:"updatedAt,omitempty"`
+	User                string             `json:"user,omitempty"`
+	Workspace           *Workspace         `json:"workspace,omitempty"`
+	WorkspaceId         string             `json:"workspaceId,omitempty"`
 }
 
 // ServerletStatus Serverlet Status enumeration
@@ -627,6 +632,14 @@ const (
 	ServerletStatusDeleting ServerletStatus = "deleting"
 	ServerletStatusDeleted  ServerletStatus = "deleted"
 	ServerletStatusFailed   ServerletStatus = "failed"
+)
+
+// ServerletStrategy How a new version replaces the running one: rolling or replace
+type ServerletStrategy string
+
+const (
+	ServerletStrategyRolling ServerletStrategy = "rolling"
+	ServerletStrategyReplace ServerletStrategy = "replace"
 )
 
 // StaffRole Staff roles, keyed in hierarchy order from lowest to highest privilege.
