@@ -543,6 +543,7 @@ func runShellWith(wsURL, token string, keys *shellKeys, state *shellState) error
 			if lived || result.ready {
 				quickLosses = 0
 			} else if quickLosses++; !worked && quickLosses > shellMaxReconnects {
+				os.Stdout.Write(result.notice) // why the server closed it, held back while dialing
 				return left(keys.giveUp(fmt.Errorf("the shell keeps closing right after it connects, giving up")))
 			}
 			reconnecting = true

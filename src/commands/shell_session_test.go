@@ -219,3 +219,22 @@ func TestShellIds(t *testing.T) {
 		}
 	}
 }
+
+// A shell that cannot be joined says why: Cloud's message is held back while dialing, not lost.
+func TestShellAttachThatCannotConnectSaysWhy(t *testing.T) {
+	quickReconnects(t)
+	refuse := func(conn *websocket.Conn) {
+		conn.WriteMessage(websocket.TextMessage, []byte("✗ Error: Server is not connected to Futrou Cloud\r\n"))
+		conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(4000, "remote unavailable"), time.Now().Add(time.Second))
+		time.Sleep(50 * time.Millisecond)
+	}
+	withPipedStdin(t)
+	s := newSessionServer(t, refuse, refuse, refuse, refuse, refuse, refuse)
+	var err error
+	out := captureStdout(t, func() {
+		err = runShellWith(s.url(), "tok", newShellKeys(os.Stdin), &shellState{attach: true, session: testSession})
+	})
+	if err == nil || !strings.Contains(out, "Server is not connected") {
+		t.Fatalf("err %v, output %q", err, out)
+	}
+}
