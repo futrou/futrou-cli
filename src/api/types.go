@@ -1,5 +1,5 @@
 // Code generated from the Futrou OpenAPI spec. DO NOT EDIT.
-// Generated at: 2026-12-04T10:00:34Z
+// Generated at: 2026-12-04T10:01:29Z
 // Source: https://api.futrou.com/v2/openapi.json
 
 package api
