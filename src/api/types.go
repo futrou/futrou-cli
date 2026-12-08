@@ -1,5 +1,5 @@
 // Code generated from the Futrou OpenAPI spec. DO NOT EDIT.
-// Generated at: 2026-12-04T10:01:29Z
+// Generated at: 2026-12-08T20:25:57Z
 // Source: https://api.futrou.com/v2/openapi.json
 
 package api
@@ -590,10 +590,14 @@ type Server struct {
 // Serverlet Serverlet (Model)
 type Serverlet struct {
 	Arch                *Arch              `json:"arch,omitempty"`
+	BeforeRestart       string             `json:"beforeRestart,omitempty"`
+	BeforeStart         string             `json:"beforeStart,omitempty"`
+	BeforeStop          string             `json:"beforeStop,omitempty"`
 	Cpu                 float64            `json:"cpu,omitempty"`
 	CreatedAt           time.Time          `json:"createdAt,omitempty"`
 	Cwd                 string             `json:"cwd,omitempty"`
 	Entrypoint          string             `json:"entrypoint,omitempty"`
+	GitClone            bool               `json:"gitClone,omitempty"`
 	Healthcheck         string             `json:"healthcheck,omitempty"`
 	HealthcheckInterval float64            `json:"healthcheckInterval,omitempty"`
 	HealthcheckRetries  float64            `json:"healthcheckRetries,omitempty"`
@@ -771,6 +775,7 @@ type Workspace struct {
 	DisplayName            string          `json:"displayName,omitempty"`
 	DnsLimit               float64         `json:"dnsLimit,omitempty"`
 	FeatureFlags           []string        `json:"featureFlags,omitempty"`
+	Icon                   string          `json:"icon,omitempty"`
 	Id                     string          `json:"id,omitempty"`
 	Language               *Language       `json:"language,omitempty"`
 	Name                   string          `json:"name,omitempty"`
