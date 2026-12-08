@@ -80,6 +80,9 @@ declarative `futrou.json` model in `src/config/`, its validators in
 - Only a 401 means "log in again"; never clear a token or advise `futrou login` for a 403 or a permission error.
 - A cancelled or timed-out request is not a transport failure (do not mark a host as no-QUIC); a `RoundTripper` never changes its request.
 - Names turned into folder names must stay unique (`folderName` adds a hash when it changes a name).
+- Every HTTP client and WebSocket comes from `src/httpclient` (`httpclient.New`, `NewTransfer`, `DialWebSocket`), never
+  `http.Client{}`, `http.DefaultClient`, `http.Get` or `websocket.DefaultDialer`: they add the TLS settings, the HTTP/3
+  fallback and the User-Agent `Futrou CLI/<version>` (`httpclient.UserAgent`).
 - Resolve the workspace once per plan (`planWorkspace`): config value, else the login default.
 - A doc comment goes directly above its function; check this when inserting code between them.
 

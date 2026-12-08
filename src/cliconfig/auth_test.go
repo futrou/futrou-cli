@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"futrou-cli/src/httpclient"
 )
 
 func TestErrCIRequiresToken_message(t *testing.T) {
@@ -773,5 +775,34 @@ func TestLoginKeepsAStoredDefaultTheAccountCanSee(t *testing.T) {
 	}
 	if got := cfg.DefaultWorkspaceFor(server.URL); got != "newer" {
 		t.Errorf("default = %q, want newer (still in the account)", got)
+	}
+}
+
+func TestLoginRequestsSendTheCliUserAgent(t *testing.T) {
+	var agents []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		agents = append(agents, r.Header.Get("User-Agent"))
+		switch r.URL.Path {
+		case "/v2/workspaces":
+			_, _ = w.Write([]byte(`[]`))
+		case "/s":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer ts.Close()
+
+	_, _ = fetchOAuthDiscovery(ts.URL)
+	_, _ = listWorkspaces(ts.URL, "token")
+	_ = RevokeToken(ts.URL, "token")
+	_ = shortAuthClientID(ts.URL+"/s", "http://127.0.0.1:1/callback", "challenge")
+	if len(agents) != 4 {
+		t.Fatalf("requests = %d, want 4", len(agents))
+	}
+	for i, agent := range agents {
+		if agent != httpclient.UserAgent() {
+			t.Errorf("request %d: User-Agent = %q, want %q", i, agent, httpclient.UserAgent())
+		}
 	}
 }

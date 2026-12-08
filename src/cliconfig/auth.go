@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"futrou-cli/src/constants"
+	"futrou-cli/src/httpclient"
 	"futrou-cli/src/logger"
 	"futrou-cli/src/utils"
 )
@@ -35,7 +36,9 @@ var ErrCIRequiresToken = errors.New("not logged in — CI environment requires a
 // for ever; tests shorten it.
 var oauthTimeout = 30 * time.Second
 
-func oauthClient() *http.Client { return &http.Client{Timeout: oauthTimeout} }
+func oauthClient() *http.Client {
+	return httpclient.New(oauthTimeout)
+}
 
 type oauthDiscovery struct {
 	AuthorizationEndpoint string `json:"authorization_endpoint"`
@@ -126,11 +129,9 @@ func buildShortAuthURL(apiUrl, challenge string, port int) string {
 // misconfigured or resolves to something unexpected (a server that merely shares
 // the default API's hostname), and the caller then registers its own client.
 func shortAuthClientID(shortURL, redirectURI, challenge string) string {
-	client := &http.Client{
-		Timeout: 10 * time.Second,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
+	client := httpclient.New(10 * time.Second)
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
 	}
 	resp, err := client.Get(shortURL)
 	if err != nil {

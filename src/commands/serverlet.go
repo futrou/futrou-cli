@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"futrou-cli/src/logger"
 	"futrou-cli/src/services"
+	"futrou-cli/src/httpclient"
 	"futrou-cli/src/utils"
 	"math/rand"
 	"net/http"
@@ -600,7 +601,7 @@ func reconnectPause(attempt int) time.Duration {
 func dialShell(wsURL, token string) (*websocket.Conn, error) {
 	header := http.Header{}
 	header.Set("Cookie", "authorization="+token)
-	conn, _, err := websocket.DefaultDialer.Dial(wsURL, header)
+	conn, _, err := httpclient.DialWebSocket(wsURL, header)
 	if err != nil {
 		return nil, fmt.Errorf("connecting to shell: %w", err)
 	}

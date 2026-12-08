@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bytes"
+	"futrou-cli/src/httpclient"
 	"futrou-cli/src/services"
 	"futrou-cli/src/utils"
 	"io"
@@ -349,9 +350,10 @@ func TestServerletLifecycleJSON(t *testing.T) {
 // authorization the client sent.
 type shellServer struct {
 	*httptest.Server
-	mu     sync.Mutex
-	cookie string
-	path   string
+	mu        sync.Mutex
+	cookie    string
+	userAgent string
+	path      string
 }
 
 func newShellServer(t *testing.T, handler func(*websocket.Conn)) *shellServer {
@@ -360,7 +362,7 @@ func newShellServer(t *testing.T, handler func(*websocket.Conn)) *shellServer {
 	upgrader := websocket.Upgrader{}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
-		s.cookie, s.path = r.Header.Get("Cookie"), r.URL.Path
+		s.cookie, s.path, s.userAgent = r.Header.Get("Cookie"), r.URL.Path, r.Header.Get("User-Agent")
 		s.mu.Unlock()
 		conn, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {
@@ -477,6 +479,9 @@ func TestDialShellSendsTheTokenAndRetries(t *testing.T) {
 	conn.Close()
 	if server.cookie != "authorization=secret" {
 		t.Fatalf("cookie = %q", server.cookie)
+	}
+	if server.userAgent != httpclient.UserAgent() {
+		t.Fatalf("User-Agent = %q, want %q", server.userAgent, httpclient.UserAgent())
 	}
 
 	// nothing listens: every attempt fails and the error says how often it tried
