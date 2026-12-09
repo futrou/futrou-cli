@@ -393,7 +393,7 @@ func TestStaticoActivateServesTheVersionNamed(t *testing.T) {
 	}
 	out, err := runArgs(t, ts, "statico", "activate", "--version", "v1", "docs")
 	assertNoError(t, err)
-	assertContains(t, out, "version v1 is live at https://")
+	assertContains(t, out, "version v1 is live\n  Version published at: https://")
 	if fake.ActiveFiles("docs")["index.html"] != "v1" {
 		t.Fatalf("served = %v", fake.ActiveFiles("docs"))
 	}
@@ -627,12 +627,12 @@ func TestStaticoUploadPrintsTheDomainOfTheWebsite(t *testing.T) {
 
 	out, err := runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", ".:./", "docs")
 	assertNoError(t, err)
-	assertContains(t, out, "✓ docs: version v1 is live at "+url)
+	assertContains(t, out, "✓ docs: version v1 is live (1 uploaded, 0 deleted, 0 unchanged)\n  Version published at: "+url)
 
 	// nothing changed: the success message still says where it is
 	out, err = runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", ".:./", "docs")
 	assertNoError(t, err)
-	assertContains(t, out, "✓ docs is already up to date at "+url)
+	assertContains(t, out, "✓ docs is already up to date\n  Version published at: "+url)
 
 	// a version that is not activated is not served, so there is no address to print
 	writeTree(t, dir, map[string]string{"index.html": "changed"})
@@ -718,7 +718,7 @@ func TestStaticoFirstUploadCreatesTheWebsite(t *testing.T) {
 	out, err := runArgs(t, ts, "statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "--html-to-folders=false", "--include", "./dist:./", "docs")
 	assertNoError(t, err)
 	assertContains(t, out, "✓ Created statico website docs")
-	assertContains(t, out, "is live at https://")
+	assertContains(t, out, "Version published at: https://")
 	st := fake.Statico("docs")
 	if st == nil || !st.Public || st.ProjectID != testProjectID || st.WorkspaceID != testWorkspaceID {
 		t.Fatalf("website = %+v", st)
@@ -1063,7 +1063,7 @@ func TestStaticoDeployFirstVersionOfANewWebsite(t *testing.T) {
 
 		out, err := runArgs(t, ts, "statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "--html-to-folders=false", "--include", "./site:./", "fresh")
 		assertNoError(t, err)
-		assertContains(t, out, "is live at https://")
+		assertContains(t, out, "Version published at: https://")
 		if got := fake.ActiveFiles("fresh"); len(got) != 2 || got["index.html"] != "<h1>" {
 			t.Errorf("status %d: active files = %v", status, got)
 		}
@@ -1082,7 +1082,7 @@ func TestStaticoDeployFallsBackToSingleFilesWhenArchivesAreRefused(t *testing.T)
 
 	out, err := runArgs(t, ts, "statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "--html-to-folders=false", "--include", "./site:./", "fresh")
 	assertNoError(t, err)
-	assertContains(t, out, "is live at https://")
+	assertContains(t, out, "Version published at: https://")
 	if got := fake.ActiveFiles("fresh"); len(got) != 3 || got["a/b.txt"] != "b" {
 		t.Errorf("active files = %v", got)
 	}

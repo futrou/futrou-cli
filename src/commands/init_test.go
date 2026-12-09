@@ -12,6 +12,9 @@ import (
 
 func initDir(t *testing.T) string {
 	t.Helper()
+	// no stored login: init must not ask the real API whether a name is taken
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("FUTROU_API_TOKEN", "")
 	dir := t.TempDir()
 	withWorkingDirectory(t, dir)
 	return dir

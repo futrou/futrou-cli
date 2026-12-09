@@ -67,7 +67,11 @@ var startCommand = projectRunCommand("start", "Run commands.start of the config 
 func runTogether(dir string, jobs []projectconfig.CommandJob) error {
 	if len(jobs) == 1 {
 		fmt.Fprintf(commandStdout, "Running%s: %s\n", jobLabel(jobs[0]), jobs[0].Command)
-		return runJob(context.Background(), dir, jobs[0], nil, commandStdout, commandStderr)
+		if err := runJob(context.Background(), dir, jobs[0], nil, commandStdout, commandStderr); err != nil {
+			// wrapped: the exit error of the command alone would make the CLI exit with its code at once
+			return fmt.Errorf("command %q failed: %w", jobs[0].Command, err)
+		}
+		return nil
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
