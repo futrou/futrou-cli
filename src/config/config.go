@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -35,6 +37,9 @@ type Config struct {
 	// pulledWorkspaceID and pulledProjectID are the IDs a Pull resolved; they are
 	// not part of the file (see Scope).
 	pulledWorkspaceID, pulledProjectID string
+	// lockedWorkspace and lockedProject are the names the lock file was made
+	// under; they are not part of the config file.
+	lockedWorkspace, lockedProject string
 
 	Schema    string `json:"$schema,omitempty"`
 	Workspace string `json:"workspace,omitempty"`
@@ -42,8 +47,13 @@ type Config struct {
 	// InstallCommand runs once on a device, before a deploy, until it has run
 	// there (again when the command changes). BuildCommand runs before every
 	// deploy. Both run in the folder of the config file.
+	// They are the older spelling of Commands.Install and Commands.Build,
+	// which win when both are set.
 	InstallCommand string `json:"installCommand,omitempty"`
 	BuildCommand   string `json:"buildCommand,omitempty"`
+	// Commands are the shell commands of the project: install and build run
+	// before a deploy, dev and start are run by `futrou dev` and `futrou start`.
+	Commands *ProjectCommands `json:"commands,omitempty"`
 	// Region (a region name or ID) is the default region of every resource in
 	// the project; a resource's own regionId takes precedence.
 	Region string `json:"region,omitempty"`
@@ -58,7 +68,7 @@ type Config struct {
 	Proxies    []ProxyConfig     `json:"proxies,omitempty"`
 	Storages   []StorageConfig   `json:"storages,omitempty"`
 	Crons      []CronConfig      `json:"crons,omitempty"`
-	// Staticos are static websites; `futrou deploy` uploads their files.
+	// Staticos are static websites; `futrou up` uploads their files.
 	Staticos []StaticoConfig `json:"statico,omitempty"`
 	// Template holds presentation metadata for the Futrou template store
 	// (title, description, category, icon, ...). The CLI does not use it; it
@@ -93,6 +103,12 @@ type StaticoConfig struct {
 	FallbackStatus int    `json:"fallbackStatus,omitempty"`
 	// Redirects come before those of a _redirects file in the uploaded folder.
 	Redirects []statico.Redirect `json:"redirects,omitempty"`
+	// Commands override the project's commands for this website, and Env and
+	// Secrets are merged over those of the project for its dev and start
+	// commands (see Config.CommandJobs). None of them is sent to the API.
+	Commands *ProjectCommands  `json:"commands,omitempty"`
+	Env      map[string]string `json:"env,omitempty"`
+	Secrets  map[string]string `json:"secrets,omitempty"`
 }
 
 // StaticoSelection is the files a website uploads. The config file itself is never uploaded.
@@ -102,6 +118,175 @@ func (cfg *Config) StaticoSelection(site StaticoConfig) statico.Selection {
 		sel.Ignore = []string{cfg.File}
 	}
 	return sel
+}
+
+// ProjectCommands are the shell commands of a project, run in the folder of
+// the config file.
+type ProjectCommands struct {
+	Install string `json:"install,omitempty"`
+	Build   string `json:"build,omitempty"`
+	Dev     string `json:"dev,omitempty"`
+	Start   string `json:"start,omitempty"`
+}
+
+// Install is the command that installs what the build needs: commands.install,
+// else the older installCommand.
+func (cfg *Config) Install() string {
+	if cfg.Commands != nil && cfg.Commands.Install != "" {
+		return cfg.Commands.Install
+	}
+	return cfg.InstallCommand
+}
+
+// Build is the command that builds the project: commands.build, else the older buildCommand.
+func (cfg *Config) Build() string {
+	if cfg.Commands != nil && cfg.Commands.Build != "" {
+		return cfg.Commands.Build
+	}
+	return cfg.BuildCommand
+}
+
+// Dev is the command that runs the project for development (`futrou dev`).
+func (cfg *Config) Dev() string {
+	if cfg.Commands == nil {
+		return ""
+	}
+	return cfg.Commands.Dev
+}
+
+// Start is the command that runs the project (`futrou start`).
+func (cfg *Config) Start() string {
+	if cfg.Commands == nil {
+		return ""
+	}
+	return cfg.Commands.Start
+}
+
+// CommandJob is one shell command of a project to run.
+type CommandJob struct {
+	// Name is the service the command belongs to; "" is the project's own command.
+	Name    string
+	Command string
+	// Env are the variables ("NAME=value") added to the environment of the
+	// command. Only dev and start get any.
+	Env []string
+}
+
+// CommandJobs lists what to run for kind ("install", "build", "dev" or
+// "start"). The command of the project runs once, first. A serverlet or
+// statico website with its own commands.<kind> overrides it: that command runs
+// for that service, with its name. The command of the project runs once for
+// all the services without their own, and is left out when every service has
+// its own (or only then, when there are services).
+//
+// The environment is like env in the config: the env and secrets of the project,
+// with those of the service on top (a name the service sets wins). Only dev
+// and start get it, install and build run with the environment of the shell.
+func (cfg *Config) CommandJobs(kind string) []CommandJob {
+	pick := func(c *ProjectCommands) string {
+		if c == nil {
+			return ""
+		}
+		switch kind {
+		case "install":
+			return c.Install
+		case "build":
+			return c.Build
+		case "dev":
+			return c.Dev
+		}
+		return c.Start
+	}
+	withEnv := kind == "dev" || kind == "start"
+	envOf := func(env, secrets map[string]string) []string {
+		if !withEnv {
+			return nil
+		}
+		merged := map[string]string{}
+		for _, layer := range []map[string]string{cfg.Env, cfg.Secrets, env, secrets} {
+			for k, v := range layer {
+				merged[k] = v
+			}
+		}
+		out := make([]string, 0, len(merged))
+		for k, v := range merged {
+			out = append(out, k+"="+v)
+		}
+		sort.Strings(out)
+		return out
+	}
+	type service struct {
+		name     string
+		commands *ProjectCommands
+		env      map[string]string
+		secrets  map[string]string
+	}
+	var services []service
+	for _, s := range cfg.Serverlets {
+		services = append(services, service{s.Name, s.Commands, s.Env, s.Secrets})
+	}
+	for _, s := range cfg.Staticos {
+		services = append(services, service{s.Name, s.Commands, s.Env, s.Secrets})
+	}
+	var own []CommandJob
+	shared := len(services) == 0
+	for _, s := range services {
+		if command := pick(s.commands); command != "" {
+			own = append(own, CommandJob{Name: s.name, Command: command, Env: envOf(s.env, s.secrets)})
+		} else {
+			shared = true
+		}
+	}
+	var jobs []CommandJob
+	if command := cfg.top(kind); command != "" && shared {
+		jobs = append(jobs, CommandJob{Command: command, Env: envOf(nil, nil)})
+	}
+	return append(jobs, own...)
+}
+
+// top is the command of the project itself for kind.
+func (cfg *Config) top(kind string) string {
+	switch kind {
+	case "install":
+		return cfg.Install()
+	case "build":
+		return cfg.Build()
+	case "dev":
+		return cfg.Dev()
+	}
+	return cfg.Start()
+}
+
+// LockedProjectName is the name the project had when the lock file was written,
+// "" when there is no lock file or it does not say.
+func (cfg *Config) LockedProjectName() string { return cfg.lockedProject }
+
+// FindLockedProject finds the project that the lock file knows under another
+// name: the one in the workspace whose ID matches the "project" lock. It is how
+// a project renamed in the config is told from a new one. Nil when there is none.
+func (cfg *Config) FindLockedProject(client APIRequester) (*api.Project, error) {
+	fingerprint := cfg.Locks["project"]
+	if fingerprint == "" {
+		return nil, nil
+	}
+	workspaceID, err := resolveCloudWorkspaceID(client, cfg.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	var projects []api.Project
+	path := "/v2/projects"
+	if workspaceID != "" {
+		path += "?workspaceId=" + url.QueryEscape(workspaceID)
+	}
+	if _, err := client.RequestInto("GET", path, nil, &projects); err != nil {
+		return nil, fmt.Errorf("listing projects: %w", err)
+	}
+	for i := range projects {
+		if LockHash(projects[i].Id) == fingerprint {
+			return &projects[i], nil
+		}
+	}
+	return nil, nil
 }
 
 // BaseDir is the folder include paths are relative to: the one holding the config file.
@@ -149,6 +334,8 @@ type ServerletConfig struct {
 	// directory, so an official image can run without building a new one.
 	Entrypoint Entrypoint `json:"entrypoint,omitempty"`
 	Cwd        string     `json:"cwd,omitempty"`
+	// Commands override the project's commands for this serverlet (see Config.CommandJobs).
+	Commands *ProjectCommands `json:"commands,omitempty"`
 }
 
 // MarshalJSON keeps declarative serverlet files stable and human-readable:
@@ -181,7 +368,8 @@ func (s ServerletConfig) MarshalJSON() ([]byte, error) {
 		StartTimeout        float64            `json:"startTimeout,omitempty"`
 		StopTimeout         float64            `json:"stopTimeout,omitempty"`
 		Strategy            string             `json:"strategy,omitempty"`
-	}{s.Name, s.Image, s.Cpu, s.Ram, s.WorkspaceId, s.ProjectId, s.RegionId, s.Env, s.Secrets, s.Mounts, s.Scaling, s.MinInstances, s.MaxInstances, s.Ports, s.Entrypoint, s.Cwd, s.User, s.Networks, s.Needs, s.Healthcheck, s.HealthcheckInterval, s.HealthcheckTimeout, s.HealthcheckRetries, s.StartTimeout, s.StopTimeout, s.Strategy})
+		Commands            *ProjectCommands   `json:"commands,omitempty"`
+	}{s.Name, s.Image, s.Cpu, s.Ram, s.WorkspaceId, s.ProjectId, s.RegionId, s.Env, s.Secrets, s.Mounts, s.Scaling, s.MinInstances, s.MaxInstances, s.Ports, s.Entrypoint, s.Cwd, s.User, s.Networks, s.Needs, s.Healthcheck, s.HealthcheckInterval, s.HealthcheckTimeout, s.HealthcheckRetries, s.StartTimeout, s.StopTimeout, s.Strategy, s.Commands})
 }
 
 // CPU is the CPU cores of a serverlet instance: a number or a string ("0.5").
@@ -519,10 +707,10 @@ func (cfg *Config) Pull(client APIRequester, selector string) error {
 	data, _ := json.Marshal(map[string]interface{}{"$schema": constants.ProjectConfigSchemaURL, "workspace": workspace, "project": project.Name, "networks": portableItems(networks), "serverlets": portableItems(serverlets), "dns": portableItems(dns), "proxies": portableItems(proxies), "storages": portableItems(storages), "crons": portableItems(crons), "statico": staticoWebsites(staticos), "locks": locks})
 	// JSON unmarshalling merges maps into an existing struct. Clear it first so
 	// locks and resources are a complete snapshot, never a partial merge.
-	region, install, build := cfg.Region, cfg.InstallCommand, cfg.BuildCommand
+	region, install, build, commands := cfg.Region, cfg.InstallCommand, cfg.BuildCommand, cfg.Commands
 	env, secrets := cfg.Env, cfg.Secrets
 	*cfg = Config{}
-	cfg.Region, cfg.InstallCommand, cfg.BuildCommand = region, install, build
+	cfg.Region, cfg.InstallCommand, cfg.BuildCommand, cfg.Commands = region, install, build, commands
 	cfg.Env, cfg.Secrets = env, secrets
 	if err := json.Unmarshal(data, cfg); err != nil {
 		return fmt.Errorf("reading pulled configuration: %w", err)
@@ -650,14 +838,18 @@ func resolveCloudWorkspaceID(client APIRequester, workspace string) (string, err
 	if _, err := client.RequestInto("GET", "/v2/workspaces", nil, &workspaces); err != nil {
 		return "", fmt.Errorf("listing workspaces: %w", err)
 	}
+	var names []string
 	for _, item := range workspaces {
+		if name, _ := item["name"].(string); name != "" {
+			names = append(names, name)
+		}
 		if item["name"] == workspace {
 			if id, _ := item["id"].(string); id != "" {
 				return id, nil
 			}
 		}
 	}
-	return "", fmt.Errorf("workspace %q not found", workspace)
+	return "", &WorkspaceNotFoundError{Name: workspace, Available: names}
 }
 
 func looksLikeResourceID(value string) bool {
@@ -717,8 +909,22 @@ func findCloudProject(client APIRequester, selector, workspaceID string) (*api.P
 			return &projects[i], nil
 		}
 	}
-	return nil, fmt.Errorf("project %q not found", selector)
+	return nil, &ProjectNotFoundError{Selector: selector}
 }
+
+// WorkspaceNotFoundError means the account has no workspace of that name; Available are the ones it has.
+type WorkspaceNotFoundError struct {
+	Name      string
+	Available []string
+}
+
+func (e *WorkspaceNotFoundError) Error() string { return fmt.Sprintf("workspace %q not found", e.Name) }
+
+// ProjectNotFoundError means the cloud has no project of that name or ID. A
+// deploy creates the project then, instead of failing.
+type ProjectNotFoundError struct{ Selector string }
+
+func (e *ProjectNotFoundError) Error() string { return fmt.Sprintf("project %q not found", e.Selector) }
 func pullCollection(client APIRequester, path string) ([]map[string]interface{}, error) {
 	var items []map[string]interface{}
 	if _, err := client.RequestInto("GET", path, nil, &items); err != nil {
@@ -865,6 +1071,14 @@ func (cfg *Config) LoadProject(dir, file, project string) (string, error) {
 	}
 	if project != "" && (!projectFile || loaded.Project == "") {
 		loaded.Project = project
+	}
+	// The locks live next to the config, in <config>.lock; one still written
+	// into the config itself by an older CLI is used until there is such a file.
+	if lock, ok, err := ReadLock(path); err != nil {
+		return "", err
+	} else if ok {
+		loaded.Locks = lock.Locks
+		loaded.lockedWorkspace, loaded.lockedProject = lock.Workspace, lock.Project
 	}
 	*cfg = *loaded
 	return path, nil
@@ -1157,23 +1371,175 @@ func (cfg *Config) Save(dir, file string) (string, error) {
 	} else if !filepath.IsAbs(file) {
 		file = filepath.Join(dir, file)
 	}
+	// The locks are not part of the config file: they are written to <config>.lock.
+	withoutLocks := *cfg
+	withoutLocks.Locks = nil
 	var err error
 	switch strings.ToLower(filepath.Ext(file)) {
 	case ".js", ".cjs", ".mjs", ".ts":
-		err = cfg.SaveJS(file)
+		err = withoutLocks.SaveJS(file)
 	case ".yaml", ".yml":
 		if IsComposeFile(file) {
 			err = fmt.Errorf("cannot save %s: a Docker Compose file is converted on load and never rewritten", file)
 		} else {
-			err = cfg.SaveYAML(file)
+			err = withoutLocks.SaveYAML(file)
 		}
 	default:
-		err = cfg.SaveJSON(file)
+		err = withoutLocks.SaveJSON(file)
 	}
 	if err != nil {
 		return "", err
 	}
+	// The lock file is made by a deploy; saving the config only keeps an existing one up to date.
+	if _, err := os.Stat(LockFilePath(file)); err == nil && len(cfg.Locks) > 0 {
+		if err := WriteLockFile(file, cfg.Locks, LockMeta{cfg.Workspace, cfg.Project}); err != nil {
+			return "", err
+		}
+	}
 	return file, nil
+}
+
+// LockFilePath is the file that holds the locks of the config at path: the
+// same name with ".lock" added (futrou.yml.lock).
+func LockFilePath(path string) string { return path + ".lock" }
+
+// lockFileComment is the explanation at the top of every lock file (JSON has
+// no comments, so it is a "$comment" key).
+const lockFileComment = "Futrou lock file. It holds the state of this project that Futrou needs to detect renames and deletions of its services correctly, and is written by `futrou up`. Commit it together with the config file and do not edit it."
+
+// lockFile is the lock file: a comment, what wrote it, the names of the
+// workspace and the project the locks are of, and the locks.
+type lockFile struct {
+	Comment string `json:"$comment"`
+	// CLIVersion is the version of the CLI that last changed the locks.
+	CLIVersion string `json:"cliVersion"`
+	// Lineage identifies the project this file was made for, and stays the same
+	// through every change; Serial counts the changes. As in the state of
+	// Terraform, a lock file with another lineage is another project's, and of
+	// two copies the one with the higher serial is the newer.
+	Lineage string `json:"lineage"`
+	Serial  int    `json:"serial"`
+	// Workspace and Project are the names the locks were made under, so that a
+	// project renamed in the config is recognized by its lock instead of being
+	// created again. Not written when not known.
+	Workspace string            `json:"workspace,omitempty"`
+	Project   string            `json:"project,omitempty"`
+	Locks     map[string]string `json:"locks"`
+	// Version is only read: the first lock files had a version of their format.
+	Version int `json:"version,omitempty"`
+}
+
+// LockMeta are the names of the workspace and the project of a lock file.
+type LockMeta struct{ Workspace, Project string }
+
+// LockData is what a lock file holds.
+type LockData struct {
+	Locks map[string]string
+	LockMeta
+}
+
+// ReadLock reads the lock file of the config at path. ok is false when there is none.
+func ReadLock(path string) (data *LockData, ok bool, err error) {
+	raw, err := os.ReadFile(LockFilePath(path))
+	if os.IsNotExist(err) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return &LockData{}, true, nil
+	}
+	var file lockFile
+	if err := json.Unmarshal(raw, &file); err != nil || (file.Locks == nil && file.Serial == 0 && file.CLIVersion == "") {
+		// a plain object of locks, as the first CLI wrote it
+		var locks map[string]string
+		if err := json.Unmarshal(raw, &locks); err != nil {
+			return nil, false, fmt.Errorf("reading %s: %w", LockFilePath(path), err)
+		}
+		return &LockData{Locks: locks}, true, nil
+	}
+	return &LockData{Locks: file.Locks, LockMeta: LockMeta{file.Workspace, file.Project}}, true, nil
+}
+
+// ReadLockFile reads the locks of the config at path. ok is false when there is no lock file.
+func ReadLockFile(path string) (map[string]string, bool, error) {
+	data, ok, err := ReadLock(path)
+	if err != nil || !ok {
+		return nil, ok, err
+	}
+	return data.Locks, true, nil
+}
+
+// RemoveLockFile deletes the lock file of the config at path, if there is one.
+func RemoveLockFile(path string) error {
+	if err := os.Remove(LockFilePath(path)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+// HasResourceLocks reports whether locks hold a resource, not only the
+// workspace and the project themselves.
+func HasResourceLocks(locks map[string]string) bool {
+	for key := range locks {
+		if key != "workspace" && key != "project" {
+			return true
+		}
+	}
+	return false
+}
+
+// readLockFileRaw reads the lock file as it is, or nil when there is none or it is not of the format.
+func readLockFileRaw(path string) (*lockFile, error) {
+	data, err := os.ReadFile(LockFilePath(path))
+	if err != nil {
+		return nil, err
+	}
+	var file lockFile
+	if err := json.Unmarshal(data, &file); err != nil || (file.Locks == nil && file.Serial == 0 && file.CLIVersion == "") {
+		return nil, nil
+	}
+	return &file, nil
+}
+
+// newLineage is a random identifier (a version 4 UUID) for a new lock file.
+func newLineage() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return ""
+	}
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+// WriteLockFile writes the locks of the config at path as JSON with a comment,
+// the names of the workspace and the project, and a serial; the keys of the
+// locks are sorted and there are none in an empty one. It leaves the file alone
+// when nothing changed.
+func WriteLockFile(path string, locks map[string]string, meta LockMeta) error {
+	if locks == nil {
+		locks = map[string]string{}
+	}
+	old, _ := readLockFileRaw(path)
+	// nothing to write when the locks and the names did not change, so the file
+	// keeps the version of the CLI that last changed them
+	if old != nil && old.CLIVersion != "" && old.Lineage != "" && old.Version == 0 && reflect.DeepEqual(old.Locks, locks) && old.Workspace == meta.Workspace && old.Project == meta.Project {
+		return nil
+	}
+	file := lockFile{Comment: lockFileComment, CLIVersion: constants.Version, Lineage: newLineage(), Serial: 1, Workspace: meta.Workspace, Project: meta.Project, Locks: locks}
+	if old != nil {
+		if old.Lineage != "" {
+			file.Lineage = old.Lineage
+		}
+		file.Serial = old.Serial + 1
+	}
+	data, err := json.MarshalIndent(file, "", "  ") // map keys are sorted
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	return os.WriteFile(LockFilePath(path), data, 0o644)
 }
 
 // CanSave reports whether Save can write a config in the format of path.

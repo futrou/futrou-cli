@@ -19,8 +19,9 @@ func initConfigValidator() *Validator {
 	v.Field("$schema").Description("URL of the Futrou JSON Schema used by editors for validation and completion.").Optional().String().URL()
 	v.Field("workspace").Description("Workspace name or ID that owns this project.").Optional().String().MinLength(1).MaxLength(255)
 	v.Field("project").Description("Project name or ID used as the deployment target.").Optional().String().MinLength(1).MaxLength(255)
-	v.Field("installCommand").Description("Shell command that installs what the build needs (for example `npm ci`). It runs in the folder of this file, once on a device before the first `futrou deploy` or `futrou statico up`, and again only when the command changes.").Optional().Custom(shellCommand)
-	v.Field("buildCommand").Description("Shell command that builds the project (for example `npm run build`). It runs in the folder of this file before every `futrou deploy` and `futrou statico up`, and a failure stops the deploy.").Optional().Custom(shellCommand)
+	v.Field("installCommand").Description("Older spelling of commands.install. Shell command that installs what the build needs (for example `npm ci`). It runs in the folder of this file, once on a device before the first `futrou up` or `futrou statico up`, and again only when the command changes.").Optional().Custom(shellCommand)
+	v.Field("buildCommand").Description("Older spelling of commands.build. Shell command that builds the project (for example `npm run build`). It runs in the folder of this file before every `futrou up` and `futrou statico up`, and a failure stops the deploy.").Optional().Custom(shellCommand)
+	v.Field("commands").Description("Shell commands of the project, run in the folder of this file: install, build, dev and start.").Optional().Object(initCommandsValidator())
 	v.Field("region").Description("Region name or ID applied to every resource in the project that does not set its own regionId.").Optional().String().MinLength(1).MaxLength(255)
 	v.Field("env").Description("Environment variables of every serverlet in the project, name to value. A serverlet's own env and secrets are merged on top (its value wins).").Optional().Custom(variableMap).
 		SchemaExtra(variableMapSchema)
@@ -32,9 +33,9 @@ func initConfigValidator() *Validator {
 	v.Field("proxies").Description("HTTP, TCP, or UDP proxies managed by this project.").Optional().Array(initProxyValidator()).Custom(uniqueNames("domain")).Custom(removedKey("proxyPlanId", "remove it"))
 	v.Field("storages").Description("Persistent storage volumes available to the project.").Optional().Array(initStorageValidator()).Custom(uniqueNames("name")).Custom(removedKey("storagePlanId", "set size (GB) instead"))
 	v.Field("crons").Description("Scheduled HTTP or code jobs for the project.").Optional().Array(initCronValidator()).Custom(uniqueNames("name"))
-	v.Field("statico").Description("Static websites. `futrou deploy` creates each one and uploads its files as a new version, which it activates when something changed.").Optional().Array(initStaticoValidator()).Custom(uniqueNames("name"))
+	v.Field("statico").Description("Static websites. `futrou up` creates each one and uploads its files as a new version, which it activates when something changed.").Optional().Array(initStaticoValidator()).Custom(uniqueNames("name"))
 	v.Field("template").Description("Presentation metadata for the Futrou template store (title, description, category, tags, icon, ...). Not used by the CLI.").Optional().Custom(isObject)
-	v.Field("locks").Description("Internal stable resource identifiers maintained by the CLI.").Optional().Custom(stringMap)
+	v.Field("locks").Description("Older place of the stable resource identifiers maintained by the CLI. They are now written to a lock file next to the config (futrou.yml.lock), which wins over this.").Optional().Custom(stringMap)
 	return v
 }
 
@@ -73,6 +74,15 @@ func commandString(value interface{}) error {
 }
 
 // shellCommand accepts a non-blank string without a null character, up to 4096 characters.
+func initCommandsValidator() *Validator {
+	v := NewValidator().Description("Shell commands of the project.")
+	v.Field("install").Description("Installs what the build needs (for example `npm ci`). It runs once on a device before the first `futrou up` or `futrou statico up`, and again only when the command changes.").Optional().Custom(shellCommand)
+	v.Field("build").Description("Builds the project (for example `npm run build`). It runs before every `futrou up` and `futrou statico up`, and a failure stops the deploy.").Optional().Custom(shellCommand)
+	v.Field("dev").Description("Runs the project for development (for example `npm run dev`); `futrou dev` runs it.").Optional().Custom(shellCommand)
+	v.Field("start").Description("Runs the built project (for example `npm run start`); `futrou start` runs it.").Optional().Custom(shellCommand)
+	return v
+}
+
 func shellCommand(value interface{}) error {
 	text, ok := value.(string)
 	switch {
@@ -452,6 +462,7 @@ func initServerletValidator() *Validator {
 	v.Field("arch").Optional()
 	v.Field("env").Description("Environment variables, name to value. Stored as variables of the serverlet: the ones listed here are exact, others of the serverlet are deleted.").Optional().Custom(variableMap).
 		SchemaExtra(variableMapSchema)
+	v.Field("commands").Description("Commands of this serverlet; they override the ones of the project for it, and run for it (the project's run once for the rest). dev and start get the env and secrets of the project and of this serverlet.").Optional().Object(initCommandsValidator())
 	v.Field("secrets").Description("Secret environment variables, name to value. Like env, but Cloud never returns the value (only a mask), so a secret is compared by that mask.").Optional().Custom(variableMap).
 		SchemaExtra(variableMapSchema)
 	v.Field("mounts").Description("Storage mounts, keyed by mount path to storage ID.").Optional().Custom(stringMap)
@@ -704,6 +715,9 @@ func initStaticoValidator() *Validator {
 	v.Field("workspaceId").Optional().String().MinLength(1).MaxLength(255)
 	v.Field("projectId").Optional().String().MinLength(1).MaxLength(255)
 	v.Field("regionId").Optional().String().MinLength(1).MaxLength(255)
+	v.Field("commands").Description("Commands of this website; they override the ones of the project for it, and run for it (the project's run once for the rest). dev and start get the env and secrets of the project and of this website.").Optional().Object(initCommandsValidator())
+	v.Field("env").Description("Environment variables of the dev and start commands of this website, over those of the project. They are not sent to the API.").Optional().Custom(variableMap).SchemaExtra(variableMapSchema)
+	v.Field("secrets").Description("Secret environment variables of the dev and start commands of this website, over those of the project. They are not sent to the API.").Optional().Custom(variableMap).SchemaExtra(variableMapSchema)
 	v.Field("public").Description("Anybody can read the website (default true); false makes it answer only to a request with an API token.").Optional().Bool()
 	v.Field("include").Description("The files of the website, as an object whose keys run in order. A key is a file, a folder or a glob (relative to this config file, or absolute; {a,b} and ** work). Its value is true (include: a folder's files land at the root of the website, a file or glob keeps its path relative to this file), a destination in the website (\"./\" is the root; a folder's files land below it, a file with a name as destination is renamed), or false (exclude what it matches from the files selected so far). Default: the folder of this file at the root. Hidden files and folders (such as .env and .git) and .map files found in a folder or glob are never uploaded; naming one as a source includes it. A _redirects file at the root of the website configures the redirects of the version and is not uploaded.").Optional().Custom(includeRules)
 	v.Field("htmlToFolders").Description("Also copy every page.html as page/index.html (and index.htm as index.html) unless that path exists, so a proxy serves /page (default true).").Optional().Bool()

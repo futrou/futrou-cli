@@ -97,10 +97,16 @@ func TestResourceCommandsRefreshTheLocalProjectConfig(t *testing.T) {
 	assertNoError(t, err)
 	_ = out
 	saved, _ := os.ReadFile(path)
-	for _, want := range []string{"networks", "backend", "locks"} {
+	for _, want := range []string{"networks", "backend"} {
 		if !strings.Contains(string(saved), want) {
 			t.Fatalf("the config should contain %q after the change:\n%s", want, saved)
 		}
+	}
+	if strings.Contains(string(saved), "locks") {
+		t.Fatalf("the locks belong in the lock file, not the config:\n%s", saved)
+	}
+	if _, err := os.Stat(path + ".lock"); err == nil {
+		t.Fatal("only a deploy makes the lock file, not a command on a resource")
 	}
 	if strings.HasPrefix(string(saved), "{") {
 		t.Fatalf("the YAML config must stay YAML:\n%s", saved)

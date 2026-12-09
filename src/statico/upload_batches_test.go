@@ -36,3 +36,33 @@ func TestBatchesGroupFilesForSending(t *testing.T) {
 		t.Fatalf("a huge file is alone: %v", got)
 	}
 }
+
+func TestBatchesForSharesTheFilesOverTheWorkers(t *testing.T) {
+	small := func(n int, size int64) []HashedFile {
+		out := make([]HashedFile, n)
+		for i := range out {
+			out[i] = HashedFile{LocalFile: LocalFile{Path: fmt.Sprintf("f%d", i), Size: size}}
+		}
+		return out
+	}
+	// a few thousand small files are shared over the workers, not one big archive
+	if got := batchesFor(small(4000, 10)); len(got) != 8 || len(got[0]) != 500 {
+		t.Fatalf("4000 small files = %d archives, the first of %d", len(got), len(got[0]))
+	}
+	// 150 files of 120 KiB (17.6 MiB, like a built website) go in several archives of 4 MiB or more
+	if got := batchesFor(small(150, 120<<10)); len(got) < 3 || len(got) > 8 {
+		t.Fatalf("a built website = %d archives", len(got))
+	}
+	// a handful stays one archive: a request to every one costs more than it saves
+	if got := batchesFor(small(30, 10)); len(got) != 1 {
+		t.Fatalf("30 files = %d archives", len(got))
+	}
+	// nothing is lost or reordered
+	var n int
+	for _, unit := range batchesFor(small(4001, 10)) {
+		n += len(unit)
+	}
+	if n != 4001 {
+		t.Fatalf("files in archives = %d", n)
+	}
+}

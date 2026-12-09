@@ -48,6 +48,25 @@ func appBadge(label string) string {
 	return badge
 }
 
+// phaseBadge renders the heading of a phase of a deploy ("Build", "Plan",
+// "Deploy", "Final") in the style of the badge of the CLI.
+func phaseBadge(name string) string {
+	title := fmt.Sprintf(" %s ", name)
+	if !logger.UseColors() {
+		return "── " + name + " ──"
+	}
+	return helpBgBlackBright + helpBold + helpWhiteBright + title + helpFgReset + helpBoldReset + helpBgReset
+}
+
+// printPhase prints the heading of a phase, between blank lines. The JSON
+// output is for scripts, so it gets none.
+func printPhase(c *cli.Context, name string) {
+	if isJSON(c) {
+		return
+	}
+	fmt.Printf("\n%s\n\n", phaseBadge(name))
+}
+
 func customAppHelpTemplate() string {
 	tpl := appBadge("help") + `
 
@@ -85,9 +104,7 @@ var helpGroupBreaks = map[string]bool{
 
 // helpDisplayNames overrides how a command is named in the top-level help;
 // the aliases are not listed after the name as usual.
-var helpDisplayNames = map[string]string{
-	"deploy": "up (deploy)",
-}
+var helpDisplayNames = map[string]string{}
 
 // commandLines renders the top-level command list, one line per command,
 // expanding the groups named in expandedGroups into one line per subcommand.
@@ -174,6 +191,16 @@ func setHelpTemplate(app *cli.App) {
 func commandBadge(helpName string) string {
 	label := strings.TrimSpace(strings.TrimPrefix(helpName, constants.Name))
 	return appBadge(label)
+}
+
+// printCommandBanner prints the badge of a running command (e.g. "deploy"), as
+// the help screens do. The JSON output is for scripts, so it gets none.
+func printCommandBanner(c *cli.Context, label string) {
+	if isJSON(c) {
+		return
+	}
+	fmt.Println(appBadge(label))
+	fmt.Println()
 }
 
 // clearBlankLines removes the padding the column alignment leaves on the

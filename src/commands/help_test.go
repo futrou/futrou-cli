@@ -59,7 +59,7 @@ func TestTopLevelHelpGroupsCommands(t *testing.T) {
 		}
 	}
 	want := [][]string{
-		{"up", "down"}, // "up (deploy)" in the help
+		{"up", "down", "plan"}, // "up" in the help
 		{"login", "logout", "whoami", "limits", "switch", "config"},
 		{"init mcp", "init skills", "init config"},
 		{"project", "server"},
@@ -115,19 +115,26 @@ func TestTopLevelHelpKeepsTheDescriptionsAligned(t *testing.T) {
 	}
 }
 
-func TestUpIsListedFirstWithDeployInBrackets(t *testing.T) {
+func TestUpIsListedFirstAndDeployIsHidden(t *testing.T) {
 	var found bool
 	for _, line := range commandList(t) {
-		if strings.HasPrefix(strings.TrimSpace(line), "up (deploy)") {
+		if strings.HasPrefix(strings.TrimSpace(line), "up") {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatal(`the help should list "up (deploy)"`)
+		t.Fatal(`the help should list "up"`)
 	}
-	out, err := captureRun([]string{"futrou", "up", "--help"})
-	assertNoError(t, err)
-	assertContains(t, out, "--dry-run")
+	for _, line := range commandList(t) {
+		if strings.HasPrefix(strings.TrimSpace(line), "deploy") {
+			t.Fatalf("deploy is a hidden alias of up, the help must not list it: %q", line)
+		}
+	}
+	for _, name := range []string{"up", "deploy"} {
+		out, err := captureRun([]string{"futrou", name, "--help"})
+		assertNoError(t, err)
+		assertContains(t, out, "--yes")
+	}
 }
 
 func TestHelpMentionsJSONAndYAMLConfig(t *testing.T) {

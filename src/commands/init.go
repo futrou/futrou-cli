@@ -98,8 +98,8 @@ var initConfigCommand = &cli.Command{
 
 		fmt.Printf("✓ Created %s\n", outFile)
 		fmt.Printf("\nNext steps:\n")
-		fmt.Printf("  futrou deploy        — deploy this serverlet\n")
-		fmt.Printf("  futrou deploy -y     — deploy without confirmation\n")
+		fmt.Printf("  futrou up        — deploy this serverlet\n")
+		fmt.Printf("  futrou up -y     — deploy without confirmation\n")
 		return nil
 	},
 }

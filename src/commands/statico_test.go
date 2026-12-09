@@ -124,7 +124,7 @@ func TestStaticoUploadSendsTheIncludedFolderAndActivates(t *testing.T) {
 
 	out, err := runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", "./dist:./", "--exclude", "./dist/*.map", "docs")
 	assertNoError(t, err)
-	assertContains(t, out, "is live at https://"+mock.PublicDomain(fake.Statico("docs"))+" (3 uploaded, 0 deleted, 0 unchanged)")
+	assertContains(t, out, "is live (3 uploaded, 0 deleted, 0 unchanged)\n  Version published at: https://"+mock.PublicDomain(fake.Statico("docs")))
 	got := fake.ActiveFiles("docs")
 	if len(got) != 3 || got["index.html"] != "<h1>" || got["img/a.png"] != "png" {
 		t.Fatalf("served = %v", got)
@@ -273,7 +273,7 @@ func TestStaticoUploadShowsProgressForEveryFile(t *testing.T) {
 	withWorkingDirectory(t, dir)
 	out, err := runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", ".:./", "docs")
 	assertNoError(t, err)
-	for _, want := range []string{"uploading 2 file(s)", "uploading a.txt", "uploading b.txt", "uploaded a.txt: ", "files, ", "100%"} {
+	for _, want := range []string{"Uploading 2 files", "Uploaded 2 files"} {
 		assertContains(t, out, want)
 	}
 	if strings.Contains(out, "\033[") {

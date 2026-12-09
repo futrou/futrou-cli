@@ -41,8 +41,8 @@ futrou login                       # sign in (opens the browser)
 futrou switch                      # change the default workspace (list, or: futrou switch acme)
 futrou limits                      # show the resource limits of the workspace
 futrou init config                 # create futrou.json (or: -f futrou.yaml)
-futrou deploy --dry-run            # show the plan
-futrou deploy                      # apply it after confirming (alias: futrou up)
+futrou plan                       # show the plan
+futrou up                      # apply it after confirming (alias: futrou deploy)
 futrou serverlet ls                # list serverlets
 futrou serverlet create web api    # create several serverlets at once (also show, update, rm, metrics)
 futrou serverlet env set web KEY=value --secret   # manage Cloud variables and secrets of a serverlet
@@ -56,24 +56,24 @@ Every resource has the same verbs: `ls`, `show`, `create`, `update` and `rm` (th
 
 ## Deploying
 
-`futrou deploy` validates `futrou.json`, prints a Terraform-style plan and asks `[y/N]` before applying it. Pass `-y` to skip the prompt (it is skipped automatically when `CI=true`) or `--dry-run` to only show the plan. `futrou up` is an alias. `futrou down` (alias `teardown`) plans the deletion of every resource in the project and then the project itself, with the same confirmation rules.
+`futrou up` validates `futrou.json`, prints a Terraform-style plan and asks `[y/N]` before applying it. Pass `-y` to skip the prompt (it is skipped automatically when `CI=true`) or run `futrou plan` to only show the plan. `futrou deploy` is an alias of `futrou up`. `futrou down` (alias `teardown`) plans the deletion of every resource in the project and then the project itself, with the same confirmation rules.
 
 ## Configuration
 
-The project is described in the first of these files found in the current directory (or the one given with `-f`): `futrou.json`, `futrou.js`, `futrou.cjs`, `futrou.mjs`, `futrou.ts`, `futrou.yaml`, `futrou.yml`, and last a Docker Compose file (`compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml`). YAML is converted to the JSON form and validated the same way. When the CLI updates the file (`config pull`, or the lock refresh after a deploy) it keeps the format; JS and TS configs are code and are never rewritten.
+The project is described in the first of these files found in the current directory (or the one given with `-f`): `futrou.json`, `futrou.js`, `futrou.cjs`, `futrou.mjs`, `futrou.ts`, `futrou.yaml`, `futrou.yml`, and last a Docker Compose file (`compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml`). YAML is converted to the JSON form and validated the same way. When the CLI updates the file (`config pull`) it keeps the format; JS and TS configs are code and are never rewritten. After a deploy the CLI writes the IDs of the existing resources to a lock file with the same name plus `.lock` (like Terraform's: it is deleted when nothing exists any more, and everything works without it, but renames then show as a create plus a delete) (`futrou.yml.lock`, JSON with an explanatory comment, the `cliVersion` that last changed it, a `lineage` that identifies the project, a `serial` that counts the changes, and the workspace and project names, so a project renamed in the config is renamed and not created again); commit it with the config and leave the config itself as you wrote it.
 
-- **Several projects in one directory:** `futrou deploy --project-name prod` (or `-p prod`) (also `down` and `config`) reads `futrou.prod.json` first (or `.js`, `.yaml`, ... in the usual order), so a directory can hold `futrou.dev.json`, `futrou.prod.json` and so on. A project file without its own `project` is named after the flag. If no such file exists, the default config is used and renamed to that project.
+- **Several projects in one directory:** `futrou up --project-name prod` (or `-p prod`) (also `down` and `config`) reads `futrou.prod.json` first (or `.js`, `.yaml`, ... in the usual order), so a directory can hold `futrou.dev.json`, `futrou.prod.json` and so on. A project file without its own `project` is named after the flag. If no such file exists, the default config is used and renamed to that project.
 - `region` sets the default region (name or ID) of every resource except DNS; a resource's own `regionId` wins.
-- **`installCommand`** (for example `npm ci`):
-  - Runs once per device and project folder, in the config's folder, and again only when the command changes or fails.
+- **`commands.install`** (for example `npm ci`; also spelled `installCommand`):
+  - Runs in the config's folder, and again only when the command, a lock file or a manifest of a common package manager (package-lock.json, yarn.lock, pnpm-lock.yaml, go.sum, Cargo.lock, ...) changes, node_modules is gone, or it failed.
   - Its output is streamed, and a failure stops the deploy before any request.
-- **`buildCommand`** (for example `npx astro build`):
-  - Runs before every `futrou deploy` and `futrou statico deploy`, also with `--dry-run`.
-  - With both set, `futrou deploy` alone builds and deploys.
+- **`commands.build`** (for example `npx astro build`; also spelled `buildCommand`); **`commands.dev`** and **`commands.start`** are run by `futrou dev` and `futrou start`:
+  - Runs before every `futrou up` and `futrou statico deploy`, also with `futrou plan`.
+  - With both set, `futrou up` alone builds and deploys.
 - A serverlet's `needs` lists the serverlets it waits for: `db`, `db:started` or `db:healthy`. They are created after, and deleted before, the ones they need.
 - Like services in Docker Compose, `networks`, `storages`, `statico`, `serverlets`, `proxies`, `dns` and `crons` can be a list of items or an object whose keys are the names (the domain for `proxies` and `dns`): `serverlets: { web: { image: nginx } }`. A `name` inside an item wins over its key. The CLI itself writes lists.
 - A serverlet's `entrypoint` is one string such as `node server.js`.
-- **Docker Compose:** with no futrou config, `futrou deploy` converts the Compose file: services become serverlets, networks and named volumes become networks and storages, `depends_on` becomes `needs`. Options without a Futrou equivalent are logged as warnings and skipped. Futrou-only settings such as `regionId` or a storage `size` go in `x-futrou` mappings; see [examples/docker-compose.yml](examples/docker-compose.yml). The Compose file is never rewritten.
+- **Docker Compose:** with no futrou config, `futrou up` converts the Compose file: services become serverlets, networks and named volumes become networks and storages, `depends_on` becomes `needs`. Options without a Futrou equivalent are logged as warnings and skipped. Futrou-only settings such as `regionId` or a storage `size` go in `x-futrou` mappings; see [examples/docker-compose.yml](examples/docker-compose.yml). The Compose file is never rewritten.
 
 Every option is set in [examples/futrou.json](examples/futrou.json), [examples/futrou.yaml](examples/futrou.yaml) and [examples/futrou.mjs](examples/futrou.mjs). `futrou init config` creates a starter file.
 
@@ -89,13 +89,14 @@ Generated by `make build-docs`; do not edit by hand. `[...]` is optional and `<.
 ```bash
 # global options: --api-url <string>, --api-token|--api-key <string>, --log-format <text|json> (default text), --log-level <string>, --local, --dev, --debug
 
-futrou deploy|up [--file|-f <string>] [--project-name|-p <string>] [--yes|-y] [--dry-run] [--destroy]  # Deploy or upgrade resources based on futrou.json|yaml config
-futrou down [--file|-f <string>] [--project-name|-p <string>] [--yes|-y] [--dry-run]  # Deprovision every resource in the project and delete the project
-futrou login [--workspace|-w <string>]                                                # Log in to Futrou Cloud on this machine
-futrou logout                                                                         # Log out from Futrou Cloud: destroys the token at the API and removes it from this machine
-futrou whoami                                                                         # Show the logged in user/API token and the current workspace
-futrou limits [--workspace|-w <string>]                                               # Show the resource limits of the current workspace (or --workspace)
-futrou switch [workspace]                                                             # Switch the current workspace
+futrou up [--file|-f <string>] [--project-name|-p <string>] [--yes|-y] [--skip-install] [--skip-build] [--destroy]  # Deploy or upgrade resources based on futrou.json|yaml config
+futrou down [--file|-f <string>] [--project-name|-p <string>] [--yes|-y]  # Deprovision every resource in the project and delete the project
+futrou plan [--file|-f <string>] [--project-name|-p <string>] [--skip-install] [--skip-build] [--destroy] [--down]  # Show the changes deploy would make, without applying them
+futrou login [--workspace|-w <string>]                                    # Log in to Futrou Cloud on this machine
+futrou logout                                                             # Log out from Futrou Cloud: destroys the token at the API and removes it from this machine
+futrou whoami                                                             # Show the logged in user/API token and the current workspace
+futrou limits [--workspace|-w <string>]                                   # Show the resource limits of the current workspace (or --workspace)
+futrou switch [workspace]                                                 # Switch the current workspace
 
 futrou config [--file|-f <string>] [--project-name|-p <string>]            # Display the loaded Futrou project configuration as JSON
 futrou config init [--file|-f <string>] [--project <string>]               # Create a new Futrou project config with the default project name

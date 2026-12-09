@@ -42,7 +42,7 @@ declarative `futrou.json` model in `src/config/`, its validators in
 2. **Config schema:** `make build-schema` regenerates `futrou.schema.json` after any
    change to the `futrou.json` model or its validators.
 3. **Validators:** every field of every model that can appear in `futrou.json` needs a
-   validator in `src/validators/config_validator.go`, and `futrou deploy` / `futrou down`
+   validator in `src/validators/config_validator.go`, and `futrou up` / `futrou down`
    must validate before touching the API.
 4. **Examples:** `examples/futrou.json`, `examples/futrou.yaml` and `examples/futrou.mjs` set
    every supported option and must stay equivalent (a test checks it). Add every new
@@ -100,7 +100,7 @@ declarative `futrou.json` model in `src/config/`, its validators in
   in nasua), and is set on the version after it is created, not uploaded.
 - `Resolve` (`files.go`) runs the rules (hidden files/folders and `.map` files found below an include are skipped by default, `defaultExcluded`; a source that names one takes it), adds `page/index.html` copies (HTML to folders), reads `_redirects`; `Stage` copies the
   result to `.futrou/statico/<name>/<version>`; `Sync`/`Check` (`upload.go`) are used by both `futrou statico deploy`
-  and `futrou deploy` (the deployer has no upload action: a changed website is a normal create/update with `Details`
+  and `futrou up` (the deployer has no upload action: a changed website is a normal create/update with `Details`
   lines and an `after` step). `.futrou` is cleared at the start of every deploy and upload except `.futrou/cache` (hash cache, install record: `utils.CacheDir(base)`); `.futrou` and `cache` are created only when something is written, with a self-ignoring `.gitignore`. A failed upload keeps its
   staged files. Progress is `statico.Progress` (`terminal.go`: live batch on a terminal, lines otherwise).
 - Files live in the storage `statico-<id>`, one folder per version; every request uses the CLI's normal API token (Cloud
@@ -109,7 +109,7 @@ declarative `futrou.json` model in `src/config/`, its validators in
 
 ## Install and build commands
 
-- Top-level `installCommand` / `buildCommand` (strings, `Config`). `runProjectCommands` (`commands/build.go`) runs them with
+- Top-level `commands` (`install`, `build`, `dev`, `start`; `Config.Commands`; read with `cfg.Install()` etc.) and the older `installCommand` / `buildCommand` strings, which `commands.*` wins over. `futrou dev` / `futrou start` (`commands/run.go`) run `commands.dev` / `commands.start` after the install. `--skip-install` / `--skip-build` skip them. `runProjectCommands` (`commands/build.go`) runs them with
   `utils.RunShell` (sh -c, cmd /C on Windows) in `Config.BaseDir()`, streaming stdout/stderr, in `deploy` (after validation,
   before login) and `statico deploy` (before anything). The install is remembered in `<config folder>/.futrou/cache/done-commands.json`
   (`utils.CommandDone`), keyed by the command, only after it succeeded; the build runs every time, also with
@@ -141,3 +141,9 @@ declarative `futrou.json` model in `src/config/`, its validators in
 - `make build` and `make test` must both pass. Fix failures instead of committing around them.
 - Commit messages are short and imperative. **Do not add a `Co-Authored-By` line** (or any
   other co-author/attribution trailer) to commits.
+
+## Locks
+
+- The stable resource identifiers (`Config.Locks`) are written to `<config file>.lock` (`futrou.yml.lock`) as JSON with a `$comment`, `cliVersion`, `lineage`, `serial`, the `workspace` and `project` names and the sorted `locks`; the project name lets a deploy rename a project (`FindLockedProject`) instead of creating another,
+  by `refreshDeploymentConfig` after a deploy (and `config pull`); `Config.Save` strips them from the config itself and only updates a lock file that exists. A deploy that leaves no resource, and `down`, delete it; `plan` never writes it. It is optional: without it resources are matched by name only, so a rename is a create plus a delete. `LoadProject` reads the lock
+  file; locks still inside the config (older CLI) are used until a lock file exists. Every config format gets a lock file, JS/TS and Compose included.

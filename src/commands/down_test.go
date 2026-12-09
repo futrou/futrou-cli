@@ -103,7 +103,7 @@ func TestDownConfirmation(t *testing.T) {
 
 			out, err := runArgs(t, ts, "down")
 			assertNoError(t, err)
-			assertContains(t, out, "including the project itself? [y/N]")
+			assertContains(t, out, "and everything in it? [y/N]")
 			if len(*deleted) != tc.deleted {
 				t.Fatalf("expected %d deletes, got %v", tc.deleted, *deleted)
 			}
@@ -115,7 +115,7 @@ func TestDownDryRunDeletesNothing(t *testing.T) {
 	writeDownConfig(t)
 	ts, deleted := downServer(t)
 
-	out, err := runArgs(t, ts, "down", "--dry-run", "--yes")
+	out, err := runArgs(t, ts, "plan", "--down")
 	assertNoError(t, err)
 	assertContains(t, out, "Delete (8)")
 	if len(*deleted) != 0 {
@@ -150,14 +150,15 @@ func TestDownStopsBeforeDeletingProjectWhenAResourceFails(t *testing.T) {
 	}
 }
 
-func TestDownUnknownProjectFails(t *testing.T) {
+func TestDownUnknownProjectHasNothingToDo(t *testing.T) {
 	writeDownConfig(t)
 	ts := newTestServer(t)
 	ts.on("GET", "/v2/projects", respond(http.StatusOK, []any{}))
 	ts.on("GET", "/v2/workspaces/"+downWorkspaceID, respond(http.StatusOK, map[string]any{"id": downWorkspaceID, "name": "acme"}))
-	_, err := runArgs(t, ts, "down", "--yes")
-	assertError(t, err)
-	assertContains(t, err.Error(), "not found")
+	out, err := runArgs(t, ts, "down", "--yes")
+	assertNoError(t, err)
+	assertContains(t, out, "Nothing to do.")
+	assertContains(t, out, "doesn't exist")
 }
 
 func TestDownJSONPrintsPlan(t *testing.T) {
@@ -186,4 +187,31 @@ func TestDownProjectSelectsTheMatchingConfigFile(t *testing.T) {
 	if len(*deleted) != 8 {
 		t.Fatalf("the project of futrou.prod.json must be torn down: %v", *deleted)
 	}
+}
+
+func TestDownOfAProjectThatDoesNotExistHasNothingToDo(t *testing.T) {
+	dir := t.TempDir()
+	withWorkingDirectory(t, dir)
+	config := strings.Replace(lifecycleConfigs["futrou.json"], `"project": "demo"`, `"project": "ghost"`, 1)
+	if err := os.WriteFile(filepath.Join(dir, "futrou.json"), []byte(config), 0644); err != nil {
+		t.Fatal(err)
+	}
+	// a lock file of a project that is gone is stale
+	if err := os.WriteFile(filepath.Join(dir, "futrou.json.lock"), []byte(`{"locks": {}}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ts, cloud := newCloudServer(t)
+	out, err := runArgs(t, ts, "down", "--yes")
+	assertNoError(t, err)
+	assertContains(t, out, `Nothing to do. The project "ghost" doesn't exist, so there is nothing to delete.`)
+	assertContains(t, out, "HINT: Did you mean to run `futrou up`?")
+	if len(cloud.mutations()) != 0 {
+		t.Fatalf("nothing may change: %v", cloud.mutations())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "futrou.json.lock")); err == nil {
+		t.Fatal("the lock file of a project that does not exist must go")
+	}
+	out, err = runArgs(t, ts, "plan", "--down")
+	assertNoError(t, err)
+	assertContains(t, out, "Nothing to do.")
 }

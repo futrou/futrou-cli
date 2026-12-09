@@ -51,6 +51,8 @@ type Server struct {
 	Log []string
 	// Archives counts archive uploads and ArchiveFiles the files in them; RecursiveDeletes counts folders deleted in one request.
 	Archives, ArchiveFiles, RecursiveDeletes int
+	// MaxArchiveFiles is the most files one archive held.
+	MaxArchiveFiles int
 	// MissingVersionStatus is the status for a version that does not exist (404 when 0): the real API answers 400 "Version not found".
 	MissingVersionStatus int
 	// RejectArchives answers an archive upload like an API whose Content-Type check does not exempt that route.
@@ -61,7 +63,7 @@ type Server struct {
 	FailTimes map[string]int
 	// FailWrites answers every file or archive upload with this status (0: none).
 	FailWrites int
-	// OmitDomain leaves publicDomain out of a website, like an API server that does not send it.
+	// OmitDomain leaves internalDomain out of a website, like an API server that does not send it.
 	OmitDomain bool
 	// Created holds the body of every website creation.
 	Created []map[string]interface{}
@@ -154,9 +156,9 @@ func (s *Server) Count(method, prefix string) int {
 func hash(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 
 func (s *Server) siteBody(statico *Statico) map[string]interface{} {
-	body := map[string]interface{}{"id": statico.ID, "name": statico.Name, "projectId": statico.ProjectID, "workspaceId": statico.WorkspaceID, "regionId": statico.RegionID, "public": statico.Public, "storage": "statico-" + statico.ID, "activeVersion": statico.Active, "publicDomain": PublicDomain(statico)}
+	body := map[string]interface{}{"id": statico.ID, "name": statico.Name, "projectId": statico.ProjectID, "workspaceId": statico.WorkspaceID, "regionId": statico.RegionID, "public": statico.Public, "storage": "statico-" + statico.ID, "activeVersion": statico.Active, "internalDomain": PublicDomain(statico)}
 	if s.OmitDomain {
-		delete(body, "publicDomain")
+		delete(body, "internalDomain")
 	}
 	return body
 }
@@ -518,6 +520,9 @@ func (s *Server) storage(w http.ResponseWriter, r *http.Request, path string) {
 		}
 		s.Archives++
 		s.ArchiveFiles += count
+		if count > s.MaxArchiveFiles {
+			s.MaxArchiveFiles = count
+		}
 		reply(w, 200, map[string]interface{}{"files": count})
 		return
 	}

@@ -112,7 +112,7 @@ func lineageBool(c *cli.Context, name string) bool {
 
 // perCommandFlags are cloned onto every command and subcommand (see
 // withGlobalFlags) so they're accepted after the command name too (e.g.
-// `futrou deploy --log-level debug`, not just
+// `futrou up --log-level debug`, not just
 // `futrou --log-level debug deploy`). Unlike appLevelFlags, nothing reads
 // these via lineage-walking helpers, so per-level shadowing isn't a concern.
 var perCommandFlags = []cli.Flag{
@@ -188,7 +188,7 @@ func applyGlobalFlagShorthands(c *cli.Context) error {
 // all of its subcommands, and ensures applyGlobalFlagShorthands runs
 // against the leaf command's own context. This is necessary because
 // urfave/cli only parses flags positioned before the first non-flag
-// argument on each flag set, so e.g. `futrou deploy --local` places
+// argument on each flag set, so e.g. `futrou up --local` places
 // --local on the deploy subcommand's flag set, invisible to the root
 // App's Before hook.
 func withGlobalFlags(command *cli.Command) *cli.Command {
@@ -273,8 +273,11 @@ func appCommands() []*cli.Command {
 	for _, command := range []*cli.Command{
 		// Keep in sync with helpGroupBreaks in help.go, which separates the
 		// groups with a blank line in the top-level help.
-		deployCommand,
+		upCommand,
 		downCommand,
+		planCommand,
+		devCommand,
+		startCommand,
 
 		loginCommand,
 		logoutCommand,

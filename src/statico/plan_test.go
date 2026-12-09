@@ -343,3 +343,29 @@ func TestHashCacheSurvivesADamagedFileAndAnUnwritableFolder(t *testing.T) {
 		t.Fatalf("a cache that cannot be written must not fail the upload: %v", err)
 	}
 }
+
+func TestPlanCountsTheSizeOfWhatIsDeletedAndKept(t *testing.T) {
+	local := []HashedFile{
+		{LocalFile: LocalFile{Path: "same.txt", Size: 10}, Hash: "h1"},
+		{LocalFile: LocalFile{Path: "new.txt", Size: 5}},
+	}
+	remote := []RemoteFile{
+		{Path: "same.txt", Size: 10, Hash: "h1"},
+		{Path: "old.txt", Size: 100, Hash: "h2"},
+		{Path: "gone/a.txt", Size: 1000, Hash: "h3"},
+		{Path: "gone/b.txt", Size: 2000, Hash: "h4"},
+	}
+	p := MakePlan(local, remote)
+	if p.Deleted != 3 || p.DeletedBytes != 3100 || p.Unchanged != 1 || p.UnchangedBytes != 10 {
+		t.Fatalf("plan = %+v", p)
+	}
+	d := &Diff{Plan: p}
+	if got := d.Include(); got != "1 file to upload (5 B), 3 files to delete (3.0 KiB), 1 file unchanged (10 B)" {
+		t.Fatalf("include = %q", got)
+	}
+	// an API that sends no sizes leaves them out
+	p = MakePlan(local, []RemoteFile{{Path: "same.txt", Hash: "h1"}, {Path: "old.txt", Hash: "h2"}})
+	if got := (&Diff{Plan: p}).Include(); !strings.Contains(got, "1 file to delete,") && !strings.Contains(got, "1 file to delete") || strings.Contains(got, "delete (") {
+		t.Fatalf("include = %q", got)
+	}
+}

@@ -51,16 +51,22 @@ type Statico struct {
 	Name          string `json:"name"`
 	Storage       string `json:"storage"`
 	ActiveVersion string `json:"activeVersion"`
-	// PublicDomain is where the website is served, such as statico-f372395487bc.futrou.cloud.
-	PublicDomain string `json:"publicDomain"`
+	// InternalDomain is where the website is served by Futrou, such as
+	// statico-f372395487bc.futrou.cloud. PublicDomain is the older name of it.
+	InternalDomain string `json:"internalDomain"`
+	PublicDomain   string `json:"publicDomain"`
 }
 
 // URL is the address of the website, or "" when the API did not say.
 func (s Statico) URL() string {
-	if s.PublicDomain == "" {
+	domain := s.InternalDomain
+	if domain == "" {
+		domain = s.PublicDomain
+	}
+	if domain == "" {
 		return ""
 	}
-	return "https://" + s.PublicDomain
+	return "https://" + domain
 }
 
 // StorageID is the storage that holds the website's files.

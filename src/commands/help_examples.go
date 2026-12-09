@@ -11,8 +11,9 @@ import (
 // has some (a test checks it), so a person or an agent reading `--help` can work
 // with the command without any other documentation.
 var commandExamples = map[string][]string{
-	"deploy":        {"futrou deploy --dry-run", "futrou deploy --yes", "futrou up -p staging"},
-	"down":          {"futrou down --dry-run", "futrou down --yes"},
+	"up":            {"futrou up", "futrou up --yes", "futrou up -p staging"},
+	"down":          {"futrou down --yes"},
+	"plan":          {"futrou plan", "futrou plan -p staging", "futrou plan --down"},
 	"login":         {"futrou login", "futrou login --workspace acme"},
 	"logout":        {"futrou logout"},
 	"whoami":        {"futrou whoami", "futrou whoami --log-format json"},

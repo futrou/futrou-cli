@@ -191,6 +191,7 @@ func ApplyVariables(client *services.ApiClient, projectID, serverletID string, c
 type serverletVariables struct {
 	name                 string
 	projectID            string
+	pending              *pendingProject // the project this deploy creates; its ID is set once it exists
 	env, secrets         map[string]string
 	manageEnv, manageSec bool
 }
@@ -198,7 +199,7 @@ type serverletVariables struct {
 // takeVariables removes env and secrets from the payload of a serverlet (Cloud
 // keeps them as variables, not as serverlet fields) and returns them, or nil
 // when the serverlet declares none.
-func takeVariables(payload map[string]interface{}, name string, remote *config.Config) (*serverletVariables, error) {
+func takeVariables(payload map[string]interface{}, name string, remote *config.Config, pending *pendingProject) (*serverletVariables, error) {
 	v := &serverletVariables{name: name, env: stringsOf(payload["env"]), secrets: stringsOf(payload["secrets"])}
 	delete(payload, "env")
 	delete(payload, "secrets")
@@ -209,7 +210,9 @@ func takeVariables(payload map[string]interface{}, name string, remote *config.C
 	if remote != nil {
 		_, v.projectID = remote.Scope()
 	}
-	if v.projectID == "" {
+	if v.projectID == "" && pending != nil {
+		v.pending = pending
+	} else if v.projectID == "" {
 		return nil, fmt.Errorf("serverlet %q declares env or secrets, which belong to a project: set \"project\" in the config", name)
 	}
 	return v, nil
@@ -230,6 +233,9 @@ func (v *serverletVariables) planCreate(action *Action) {
 	changes := DiffVariables(nil, v.env, v.secrets, v.manageEnv, v.manageSec)
 	action.Details = append(action.Details, changes.Describe()...)
 	action.after = func(client *services.ApiClient) error {
+		if v.pending != nil {
+			v.projectID = v.pending.id
+		}
 		id, err := serverletIDByName(client, v.projectID, v.name)
 		if err != nil {
 			return err

@@ -189,7 +189,7 @@ func (r *resolver) matches(source string, mustExist bool) ([]match, error) {
 			switch {
 			case err != nil && os.IsNotExist(err):
 				if mustExist {
-					return nil, fmt.Errorf("include %q does not exist", source)
+					return nil, &IncludeError{Source: source, Missing: true}
 				}
 				continue
 			case err != nil:
@@ -308,7 +308,7 @@ func Resolve(base string, sel Selection) (*Resolved, error) {
 			return nil, err
 		}
 		if len(found) == 0 {
-			return nil, fmt.Errorf("include %q matches no files", rule.Source)
+			return nil, &IncludeError{Source: rule.Source}
 		}
 		for _, m := range found {
 			p, err := destPath(rule, m)
@@ -407,4 +407,18 @@ func unwrapPathError(err error) error {
 		return pe.Err
 	}
 	return err
+}
+
+// IncludeError is an include of the website that selects nothing: its file or
+// folder does not exist (Missing), or its glob or folder holds no files.
+type IncludeError struct {
+	Source  string
+	Missing bool
+}
+
+func (e *IncludeError) Error() string {
+	if e.Missing {
+		return fmt.Sprintf("include %q does not exist", e.Source)
+	}
+	return fmt.Sprintf("include %q matches no files", e.Source)
 }

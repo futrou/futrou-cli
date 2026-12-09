@@ -143,6 +143,9 @@ func Log(l *log.Logger, level, color, format string, args ...interface{}) {
 	}
 }
 
+// DebugEnabled reports whether debug output is on (--debug, or LOG_LEVEL=debug).
+func DebugEnabled() bool { return logLevel <= LevelDebug }
+
 func Trace(format string, args ...interface{}) {
 	if logLevel <= LevelDebug {
 		Log(traceLogger, "TRACE", colorGray, format, args...)

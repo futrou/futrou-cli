@@ -676,8 +676,9 @@ func TestUploadSplitsArchivesAtTheFileLimit(t *testing.T) {
 	if _, err := Upload(client, staticoOf(t, client, "docs"), hashed(t, root, nil), UploadOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if fake.Archives != 2 || fake.ArchiveFiles != 2100 {
-		t.Fatalf("archives = %d (%d files), want 2 holding 2100", fake.Archives, fake.ArchiveFiles)
+	// the files are shared over the workers, never more than the limit in one archive
+	if fake.Archives < 2 || fake.ArchiveFiles != 2100 || fake.MaxArchiveFiles > 2000 {
+		t.Fatalf("archives = %d (%d files, at most %d in one), want several holding 2100", fake.Archives, fake.ArchiveFiles, fake.MaxArchiveFiles)
 	}
 }
 
@@ -928,5 +929,33 @@ func TestUploadFallsBackToBareFilesWhenTheAPIRefusesArchives(t *testing.T) {
 	}
 	if fake.Archives != 0 || fake.Count("PUT", "/v2/storages/") != 5 || len(fake.ActiveFiles("docs")) != 5 {
 		t.Fatalf("archives = %d, PUTs = %d", fake.Archives, fake.Count("PUT", "/v2/storages/"))
+	}
+}
+
+// stepRecorder remembers the steps an upload says it is working on.
+type stepRecorder struct {
+	silentProgress
+	steps *[]string
+}
+
+func (r stepRecorder) Working(text string) { *r.steps = append(*r.steps, text) }
+
+func TestUploadTellsEveryStepItIsWorkingOn(t *testing.T) {
+	fake, client := newFake(t)
+	fake.AddStatico("docs", map[string]string{"old.txt": "old"})
+	root := t.TempDir()
+	write(t, root, "new.txt", "new")
+	var steps []string
+	if _, err := Upload(client, staticoOf(t, client, "docs"), hashed(t, root, nil), UploadOptions{Progress: stepRecorder{steps: &steps}}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Creating new static version for docs", "Comparing the files with the new version", "Deleting 1 file", "Activating version ", ""}
+	if len(steps) != len(want) {
+		t.Fatalf("steps = %q", steps)
+	}
+	for i, w := range want {
+		if !strings.HasPrefix(steps[i], w) {
+			t.Errorf("step %d = %q, want %q…", i, steps[i], w)
+		}
 	}
 }

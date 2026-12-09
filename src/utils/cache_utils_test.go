@@ -98,3 +98,40 @@ func TestWorkFolders(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallKeyChangesWithTheCommandAndTheDependencyFiles(t *testing.T) {
+	dir := t.TempDir()
+	same := InstallKey(dir, "npm ci")
+	if InstallKey(dir, "npm ci") != same || InstallKey(dir, "npm i") == same {
+		t.Fatal("the key must follow the command")
+	}
+	os.WriteFile(filepath.Join(dir, "package-lock.json"), []byte("1"), 0o644)
+	locked := InstallKey(dir, "npm ci")
+	if locked == same {
+		t.Fatal("a lock file must change the key")
+	}
+	os.WriteFile(filepath.Join(dir, "package-lock.json"), []byte("2"), 0o644)
+	if InstallKey(dir, "npm ci") == locked {
+		t.Fatal("a changed lock file must change the key")
+	}
+	os.WriteFile(filepath.Join(dir, "README.md"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(dir, "yarn.lock"), []byte("x"), 0o644)
+	if InstallKey(dir, "npm ci") == locked {
+		t.Fatal("another package manager's lock file must count")
+	}
+}
+
+func TestDependenciesMissingNeedsNodeModulesOfAnNpmProject(t *testing.T) {
+	dir := t.TempDir()
+	if DependenciesMissing(dir) {
+		t.Fatal("not an npm project")
+	}
+	os.WriteFile(filepath.Join(dir, "package.json"), []byte("{}"), 0o644)
+	if !DependenciesMissing(dir) {
+		t.Fatal("node_modules is missing")
+	}
+	os.Mkdir(filepath.Join(dir, "node_modules"), 0o755)
+	if DependenciesMissing(dir) {
+		t.Fatal("node_modules is there")
+	}
+}

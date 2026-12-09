@@ -3,9 +3,11 @@ package deployer
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -47,6 +49,22 @@ type Action struct {
 
 type Plan struct {
 	Actions []Action `json:"actions"`
+	// pending is the project the plan creates; Apply fills its ID once it exists.
+	pending *pendingProject
+	// renamedProjectID is the ID of the project that this plan renames: it is
+	// not found by the new name yet.
+	renamedProjectID string
+	// Workspace and Project are the names of the workspace and project the plan
+	// is for, to show instead of their IDs. Empty when not known.
+	Workspace string `json:"-"`
+	Project   string `json:"-"`
+}
+
+// pendingProject is a project that does not exist yet. The resources created
+// with it need its ID, which the API only gives out when the project is created.
+type pendingProject struct {
+	id          string
+	workspaceID string
 }
 
 type resourceSpec struct {
@@ -114,11 +132,52 @@ func addScope(payload map[string]interface{}, pulled *config.Config) {
 func BuildPlan(client *services.ApiClient, cfg *config.Config, destroy bool) (*Plan, error) {
 	workspace := &planWorkspace{client: client, cfg: cfg}
 	var remoteConfig *config.Config
+	plan := &Plan{Workspace: cfg.Workspace, Project: cfg.Project}
 	if cfg.Project != "" {
 		remoteConfig = &config.Config{Workspace: cfg.Workspace, Project: cfg.Project}
 		if err := remoteConfig.Pull(client, ""); err != nil {
-			return nil, fmt.Errorf("pulling cloud configuration: %w", err)
+			var missing *config.ProjectNotFoundError
+			if !errors.As(err, &missing) {
+				return nil, pullError(cfg, err)
+			}
+			if destroy {
+				return plan, nil // nothing to destroy
+			}
+			// A project the lock file knows under another name was renamed in the
+			// config: it is renamed, not created again with everything in it.
+			if renamed, err := cfg.FindLockedProject(client); err != nil {
+				return nil, err
+			} else if renamed != nil {
+				remoteConfig = &config.Config{Workspace: cfg.Workspace, Project: cfg.Project}
+				if err := remoteConfig.Pull(client, renamed.Id); err != nil {
+					return nil, pullError(cfg, err)
+				}
+				plan.renamedProjectID = renamed.Id
+				plan.Actions = append(plan.Actions, Action{Type: Update, Resource: "project", Name: cfg.Project, RemoteName: renamed.Name, ID: renamed.Id, Changes: map[string]interface{}{"name": cfg.Project}, Previous: map[string]interface{}{"name": renamed.Name}, Path: "/v2/projects"})
+				return buildResourcePlan(client, cfg, destroy, workspace, remoteConfig, plan)
+			}
+			// A project that does not exist yet is created with the deploy.
+			workspaceID, err := workspace.get()
+			if err != nil {
+				return nil, err
+			}
+			payload := map[string]interface{}{"name": cfg.Project}
+			if workspaceID != "" {
+				payload["workspaceId"] = workspaceID
+			}
+			plan.pending = &pendingProject{workspaceID: workspaceID}
+			plan.Actions = append(plan.Actions, Action{Type: Create, Resource: "project", Name: cfg.Project, Payload: payload, Path: "/v2/projects"})
+			remoteConfig = &config.Config{Workspace: cfg.Workspace, Project: cfg.Project}
 		}
+	}
+	return buildResourcePlan(client, cfg, destroy, workspace, remoteConfig, plan)
+}
+
+// buildResourcePlan adds to plan the changes of the resources of cfg, compared
+// with those of the project that remoteConfig pulled (nil without a project).
+func buildResourcePlan(client *services.ApiClient, cfg *config.Config, destroy bool, workspace *planWorkspace, remoteConfig *config.Config, plan *Plan) (*Plan, error) {
+	if plan.Workspace == "" && remoteConfig != nil {
+		plan.Workspace = remoteConfig.Workspace // the name the pulled project came with
 	}
 	regionID := ""
 	if cfg.Region != "" {
@@ -127,7 +186,6 @@ func BuildPlan(client *services.ApiClient, cfg *config.Config, destroy bool) (*P
 			return nil, err
 		}
 	}
-	plan := &Plan{}
 	for _, spec := range resources {
 		desired, err := itemsAsMaps(spec.items(cfg))
 		if err != nil {
@@ -147,7 +205,9 @@ func BuildPlan(client *services.ApiClient, cfg *config.Config, destroy bool) (*P
 			continue
 		}
 		var remote []map[string]interface{}
-		if remoteConfig != nil {
+		if plan.pending != nil {
+			remote = nil // a new project has nothing yet
+		} else if remoteConfig != nil {
 			remote, err = itemsAsMaps(spec.items(remoteConfig))
 			if err != nil {
 				return nil, fmt.Errorf("reading cloud %s config: %w", spec.resource, err)
@@ -199,11 +259,11 @@ func BuildPlan(client *services.ApiClient, cfg *config.Config, destroy bool) (*P
 			if spec.resource == "serverlet" {
 				// env and secrets are variables of the serverlet, not fields of it
 				var err error
-				if variables, err = takeVariables(payload, name, remoteConfig); err != nil {
+				if variables, err = takeVariables(payload, name, remoteConfig, plan.pending); err != nil {
 					return nil, err
 				}
 			}
-			if match == nil && remoteConfig != nil {
+			if match == nil && remoteConfig != nil && plan.pending == nil {
 				addScope(payload, remoteConfig)
 			}
 			if spec.resource == "statico" {
@@ -215,7 +275,7 @@ func BuildPlan(client *services.ApiClient, cfg *config.Config, destroy bool) (*P
 					variables.planCreate(&action)
 				}
 				if spec.resource == "statico" {
-					if err := planStatico(client, cfg, workspace, item, false, &action); err != nil {
+					if err := planStatico(client, cfg, workspace, plan.pending, plan.renamedProjectID, item, false, &action); err != nil {
 						return nil, err
 					}
 				}
@@ -225,7 +285,7 @@ func BuildPlan(client *services.ApiClient, cfg *config.Config, destroy bool) (*P
 			changes := changedFields(payload, match)
 			if spec.resource == "statico" {
 				action := Action{Type: Update, Resource: spec.resource, Name: name, RemoteName: itemName(match, spec.nameKey), ID: stringValue(match["id"]), Changes: changes, Previous: previousFields(changes, match), Path: spec.path}
-				if err := planStatico(client, cfg, workspace, item, true, &action); err != nil {
+				if err := planStatico(client, cfg, workspace, plan.pending, plan.renamedProjectID, item, true, &action); err != nil {
 					return nil, err
 				}
 				if len(changes) > 0 || action.after != nil {
@@ -310,7 +370,7 @@ var Progress statico.Progress
 // Nothing is added when the served version already has these files and
 // answers. A missing file or an include that matches nothing fails the plan,
 // before the API is touched.
-func planStatico(client *services.ApiClient, cfg *config.Config, workspace *planWorkspace, item map[string]interface{}, exists bool, action *Action) error {
+func planStatico(client *services.ApiClient, cfg *config.Config, workspace *planWorkspace, pending *pendingProject, renamedProjectID string, item map[string]interface{}, exists bool, action *Action) error {
 	var site config.StaticoConfig
 	data, err := json.Marshal(item)
 	if err != nil {
@@ -324,7 +384,9 @@ func planStatico(client *services.ApiClient, cfg *config.Config, workspace *plan
 		return err
 	}
 	scope := statico.Scope{WorkspaceID: site.WorkspaceId, ProjectID: site.ProjectId}
-	if scope.ProjectID == "" && cfg.Project != "" {
+	if scope.ProjectID == "" && renamedProjectID != "" {
+		scope.ProjectID = renamedProjectID // the project is renamed by this deploy, so its new name is not found yet
+	} else if scope.ProjectID == "" && cfg.Project != "" && pending == nil {
 		project, err := cfg.ResolveProject(client)
 		if err != nil {
 			return err
@@ -353,20 +415,31 @@ func planStatico(client *services.ApiClient, cfg *config.Config, workspace *plan
 	sel, base, opts := cfg.StaticoSelection(site), cfg.BaseDir(), statico.UploadOptions{VersionOptions: answers}
 	diff, err := statico.Check(client, found, base, sel, opts)
 	if err != nil {
+		var include *statico.IncludeError
+		if errors.As(err, &include) {
+			return fmt.Errorf("statico %q: %w\n%s", site.Name, err, includeHelp(cfg, site, include))
+		}
 		return fmt.Errorf("statico %q: %w", site.Name, err)
 	}
 	if !diff.Changed() {
 		return nil
 	}
-	action.Details = append(action.Details, diff.Describe())
+	// "key: value" lines, shown under the website like its other fields
+	action.Details = append(action.Details, "include: "+diff.Include())
 	if n := len(diff.Options.Redirects); n > 0 {
-		action.Details = append(action.Details, fmt.Sprintf("%d redirect(s)", n))
+		action.Details = append(action.Details, fmt.Sprintf("redirects: %d", n))
+	}
+	for _, note := range diff.Notes() {
+		action.Details = append(action.Details, "skipped: "+note)
 	}
 	for _, warning := range diff.Resolved.Warnings {
 		action.Details = append(action.Details, "warning: "+warning)
 	}
 	action.after = func(client *services.ApiClient) error {
 		client.SetAfterMutation(nil)
+		if pending != nil && scope.ProjectID == "" {
+			scope.ProjectID = pending.id // the project was created by this deploy
+		}
 		st, err := statico.FindStatico(client, site.Name, scope)
 		if err != nil {
 			return fmt.Errorf("upload statico %q: %w", site.Name, err)
@@ -721,10 +794,26 @@ func apiBody(payload map[string]interface{}) map[string]interface{} {
 }
 
 // Apply executes every action in order.
+// Reporter is told while a plan is applied: Start when an action begins, and
+// Done once its API call is made, before the files of a website are uploaded.
+type Reporter interface {
+	Start(action Action)
+	Done(action Action)
+}
+
+// Report receives the progress of Apply; nil reports nothing.
+var Report Reporter
+
 func Apply(client *services.ApiClient, plan *Plan) error {
 	for _, action := range plan.Actions {
+		if Report != nil {
+			Report.Start(action)
+		}
 		// a website whose files changed but not its settings has nothing to send to the API itself
 		if action.Type == Update && len(action.Changes) == 0 && action.after != nil {
+			if Report != nil {
+				Report.Done(action)
+			}
 			if err := action.after(client); err != nil {
 				return err
 			}
@@ -735,6 +824,15 @@ func Apply(client *services.ApiClient, plan *Plan) error {
 		method := "POST"
 		switch action.Type {
 		case Create:
+			if plan.pending != nil && action.Resource != "project" && plan.pending.id != "" {
+				// the project was created by this deploy, so its ID is known only now
+				if _, ok := action.Payload["projectId"]; !ok {
+					action.Payload["projectId"] = plan.pending.id
+				}
+				if _, ok := action.Payload["workspaceId"]; !ok && plan.pending.workspaceID != "" {
+					action.Payload["workspaceId"] = plan.pending.workspaceID
+				}
+			}
 			body = apiBody(action.Payload)
 		case Update:
 			if action.ID == "" {
@@ -762,6 +860,18 @@ func Apply(client *services.ApiClient, plan *Plan) error {
 		}
 		if status >= 400 {
 			return fmt.Errorf("%s %s %q failed with status %d", action.Type, action.Resource, action.Name, status)
+		}
+		if plan.pending != nil && action.Type == Create && action.Resource == "project" {
+			created, _ := result.(map[string]interface{})
+			if plan.pending.id = stringValue(created["id"]); plan.pending.id == "" {
+				return fmt.Errorf("create project %q: the API returned no ID", action.Name)
+			}
+			if id := stringValue(created["workspaceId"]); id != "" {
+				plan.pending.workspaceID = id
+			}
+		}
+		if Report != nil {
+			Report.Done(action)
 		}
 		if action.after != nil {
 			if err := action.after(client); err != nil {
@@ -847,7 +957,7 @@ func writablePayload(item map[string]interface{}) map[string]interface{} {
 	payload := make(map[string]interface{}, len(item))
 	for key, value := range item {
 		switch key {
-		case "id", "createdAt", "updatedAt", "instances", "state", "records":
+		case "id", "createdAt", "updatedAt", "instances", "state", "records", "commands":
 			continue
 		}
 		payload[key] = value
@@ -885,3 +995,52 @@ func SortedActions(plan *Plan) []Action {
 	sort.SliceStable(actions, func(i, j int) bool { return actions[i].Resource+actions[i].Name < actions[j].Resource+actions[j].Name })
 	return actions
 }
+
+// includeHelp explains an include that selects nothing and what to do about it,
+// as the lines below the error.
+func includeHelp(cfg *config.Config, site config.StaticoConfig, include *statico.IncludeError) string {
+	base := cfg.BaseDir()
+	if abs, err := filepath.Abs(base); err == nil {
+		base = abs
+	}
+	var b strings.Builder
+	if include.Missing {
+		fmt.Fprintf(&b, "Nothing is at that path, looked for from %s (the folder of the config file).\n", base)
+	} else {
+		fmt.Fprintf(&b, "The path exists but holds no files to upload (hidden files and .map files are never uploaded).\n")
+	}
+	b.WriteString("What to do:\n")
+	if build := cfg.Build(); build != "" {
+		fmt.Fprintf(&b, "  - Build the website first: %s\n", build)
+		b.WriteString("    `futrou up` runs it for you, unless you passed --skip-build.\n")
+	} else {
+		b.WriteString("  - Build the website first, so the folder exists. Set commands.build in the config\n")
+		b.WriteString("    and `futrou up` runs it before every upload.\n")
+	}
+	fmt.Fprintf(&b, "  - Check the include of statico %q in the config: the path is relative to the config file.\n", site.Name)
+	b.WriteString("  - Make sure your build writes its output to that folder.")
+	return b.String()
+}
+
+// pullError is the error of reading the project from the cloud, with what to
+// do about it below it when that is known.
+func pullError(cfg *config.Config, err error) error {
+	message := fmt.Sprintf("Failed to pull configuration from Futrou Cloud: %v", err)
+	var missing *config.WorkspaceNotFoundError
+	if errors.As(err, &missing) {
+		if len(missing.Available) > 0 {
+			message += "\nYour workspaces: " + strings.Join(missing.Available, ", ")
+		}
+		message += "\nSet \"workspace\" in the config to one of them, or remove it to use your current workspace (`futrou whoami` shows it, `futrou switch` changes it)."
+	}
+	return &wrappedError{message: message, err: err}
+}
+
+// wrappedError is an error with a message of its own that still unwraps to the error it is about.
+type wrappedError struct {
+	message string
+	err     error
+}
+
+func (e *wrappedError) Error() string { return e.message }
+func (e *wrappedError) Unwrap() error { return e.err }

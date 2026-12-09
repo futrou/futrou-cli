@@ -48,7 +48,7 @@ func TestDeployCreatesEveryDeclaredResourceWithYes(t *testing.T) {
 
 	out, err := runArgs(t, ts, "deploy", "--yes")
 	assertNoError(t, err)
-	assertContains(t, out, "Changes:")
+	assertContains(t, out, "Pending changes:")
 	assertContains(t, out, "Applied 2 change(s).")
 	if strings.Join(created, ",") != "serverlet,storage" {
 		t.Fatalf("expected both creates, got %#v", created)
@@ -69,7 +69,7 @@ func TestDeployReportsUpToDateWithoutPrompt(t *testing.T) {
 
 	out, err := runArgs(t, ts, "deploy")
 	assertNoError(t, err)
-	assertContains(t, out, "No changes. Infrastructure is up to date.")
+	assertContains(t, out, "No changes. Your Futrou infrastructure is up to date.")
 	if strings.Contains(out, "Apply these changes?") {
 		t.Fatalf("must not prompt when there are no changes: %s", out)
 	}
@@ -241,7 +241,7 @@ func TestDeployDryRunOnlyShowsPlan(t *testing.T) {
 	writeDeployConfig(t)
 	ts, creates := deployServer(t)
 
-	out, err := runArgs(t, ts, "deploy", "--dry-run", "--yes")
+	out, err := runArgs(t, ts, "plan")
 	assertNoError(t, err)
 	assertContains(t, out, "Create (1)")
 	if *creates != 0 || strings.Contains(out, "Applied") {
@@ -279,7 +279,7 @@ func TestDeployShowsUpdateAndDeleteDetails(t *testing.T) {
 	out, err := runArgs(t, ts, "deploy", "--yes")
 	assertNoError(t, err)
 	assertContains(t, out, "Update (1)")
-	assertContains(t, out, `image: "nginx:1" → "nginx:2"`)
+	assertPlanLine(t, out, "image nginx:1 → nginx:2")
 	if patched["image"] != "nginx:2" || len(patched) != 1 {
 		t.Fatalf("only the changed field must be sent, got %#v", patched)
 	}
@@ -450,10 +450,17 @@ func TestDeployRefreshesTheConfigInItsOwnFormat(t *testing.T) {
 			if name == "futrou.yaml" && strings.HasPrefix(text, "{") {
 				t.Fatalf("a .yaml config must stay YAML: %s", text)
 			}
-			for _, want := range []string{"locks", "serverlets.web", "region", "europe"} {
+			for _, want := range []string{"region", "europe"} {
 				if !strings.Contains(text, want) {
-					t.Errorf("the refreshed config should contain %q:\n%s", want, text)
+					t.Errorf("the config should contain %q:\n%s", want, text)
 				}
+			}
+			if strings.Contains(text, "locks") {
+				t.Errorf("the locks belong in the lock file, not the config:\n%s", text)
+			}
+			lock, _ := os.ReadFile(filepath.Join(dir, name+".lock"))
+			if !strings.HasPrefix(string(lock), "{") || !strings.Contains(string(lock), `"serial": 1`) || !strings.Contains(string(lock), "serverlets.web") {
+				t.Errorf("%s.lock should record the serverlet:\n%s", name, lock)
 			}
 		})
 	}
@@ -496,11 +503,11 @@ func TestDeployShowsDNSZoneAndRecordChanges(t *testing.T) {
 		map[string]any{"id": "r-2", "name": "old", "type": "A", "value": "192.0.2.9", "ttl": 300, "priority": 0},
 	}))
 
-	out, err := runArgs(t, ts, "deploy", "--dry-run")
+	out, err := runArgs(t, ts, "plan")
 	assertNoError(t, err)
 	assertContains(t, out, "dns zone")
-	assertContains(t, out, "dns record")
-	assertContains(t, out, `value: "192.0.2.1" → "192.0.2.2"`)
+	assertPlanLine(t, out, "record ")
+	assertPlanLine(t, out, "value 192.0.2.1 → 192.0.2.2")
 }
 
 func TestDeployCreatesNeededServerletsFirst(t *testing.T) {
@@ -612,7 +619,7 @@ func TestDeployPrefersFutrouConfigOverDockerCompose(t *testing.T) {
 	}
 	ts := newTestServer(t)
 	ts.on("GET", "/v2/storages", respond(http.StatusOK, []any{}))
-	out, err := runArgs(t, ts, "deploy", "--dry-run")
+	out, err := runArgs(t, ts, "plan")
 	assertNoError(t, err)
 	assertContains(t, out, "Using config: futrou.yaml")
 	assertContains(t, out, "storage")
@@ -896,7 +903,7 @@ func TestDeployUpdatesChangedResourcesAndDeletesRemovedOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, err := runArgs(t, ts, "deploy", "--dry-run")
+	out, err := runArgs(t, ts, "plan")
 	assertNoError(t, err)
 	assertContains(t, out, "Update (1)")
 	assertContains(t, out, "Delete (1)")
@@ -939,9 +946,13 @@ func TestDeployRenameThroughLocksUpdatesInsteadOfRecreating(t *testing.T) {
 	assertNoError(t, err)
 
 	saved, _ := os.ReadFile(path)
+	locks, _ := os.ReadFile(path + ".lock")
+	if strings.Contains(string(saved), `"locks"`) {
+		t.Fatalf("the locks belong in futrou.json.lock:\n%s", saved)
+	}
 	for _, lock := range []string{`"serverlets.web"`, `"networks.backend"`, `"storages.data"`, `"crons.nightly"`, `"proxies.app.example.com"`} {
-		if !strings.Contains(string(saved), lock) {
-			t.Fatalf("the deployed config must record %s:\n%s", lock, saved)
+		if !strings.Contains(string(locks), lock) {
+			t.Fatalf("the lock file must record %s:\n%s", lock, locks)
 		}
 	}
 	if strings.Contains(string(saved), "0001-01-01") {
@@ -955,6 +966,7 @@ func TestDeployRenameThroughLocksUpdatesInsteadOfRecreating(t *testing.T) {
 	if err := os.WriteFile(path, []byte(renamed), 0644); err != nil {
 		t.Fatal(err)
 	}
+	// the lock keeps the old key; the lock hash is what ties the new name to the old resource
 	mark := len(cloud.mutations())
 	_, err = runArgs(t, ts, "deploy", "--yes")
 	assertNoError(t, err)
@@ -965,6 +977,77 @@ func TestDeployRenameThroughLocksUpdatesInsteadOfRecreating(t *testing.T) {
 	}
 	if names := cloud.named("/v2/serverlets"); strings.Join(names, ",") != "db,frontend" {
 		t.Fatalf("serverlets = %v", names)
+	}
+}
+
+func TestLockFileIsMadeByDeployAndDeletedWhenNothingExists(t *testing.T) {
+	dir := t.TempDir()
+	withWorkingDirectory(t, dir)
+	path := filepath.Join(dir, "futrou.json")
+	lockPath := path + ".lock"
+	if err := os.WriteFile(path, []byte(lifecycleConfigs["futrou.json"]), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ts, _ := newCloudServer(t)
+	exists := func() bool { _, err := os.Stat(lockPath); return err == nil }
+
+	if _, err := runArgs(t, ts, "plan"); err != nil || exists() {
+		t.Fatalf("plan must not make the lock file (%v)", err)
+	}
+	if _, err := runArgs(t, ts, "deploy", "--yes"); err != nil || !exists() {
+		t.Fatalf("deploy makes the lock file (%v)", err)
+	}
+	data, _ := os.ReadFile(lockPath)
+	for _, want := range []string{`"$comment"`, `"serial": 1`, `"serverlets.web"`} {
+		if !strings.Contains(string(data), want) {
+			t.Fatalf("lock file lacks %s:\n%s", want, data)
+		}
+	}
+	// nothing is left after a destroy, so the lock file goes
+	if _, err := runArgs(t, ts, "deploy", "--destroy", "--yes"); err != nil || exists() {
+		t.Fatalf("a deploy that destroys everything deletes the lock file (%v)", err)
+	}
+	if _, err := runArgs(t, ts, "deploy", "--yes"); err != nil || !exists() {
+		t.Fatalf("deploy makes it again (%v)", err)
+	}
+	if _, err := runArgs(t, ts, "down", "--yes"); err != nil || exists() {
+		t.Fatalf("down deletes the lock file (%v)", err)
+	}
+}
+
+func TestDeployWorksWithoutALockFileButCannotSeeRenames(t *testing.T) {
+	dir := t.TempDir()
+	withWorkingDirectory(t, dir)
+	path := filepath.Join(dir, "futrou.json")
+	if err := os.WriteFile(path, []byte(lifecycleConfigs["futrou.json"]), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ts, cloud := newCloudServer(t)
+	_, err := runArgs(t, ts, "deploy", "--yes")
+	assertNoError(t, err)
+	saved, _ := os.ReadFile(path)
+	if err := os.Remove(path + ".lock"); err != nil {
+		t.Fatal(err)
+	}
+	// without the lock file only names are compared: the rename is a create and a delete
+	renamed := strings.ReplaceAll(string(saved), `"web"`, `"frontend"`)
+	if err := os.WriteFile(path, []byte(renamed), 0644); err != nil {
+		t.Fatal(err)
+	}
+	mark := len(cloud.mutations())
+	_, err = runArgs(t, ts, "deploy", "--yes")
+	assertNoError(t, err)
+	var creates, deletes int
+	for _, call := range cloud.mutations()[mark:] {
+		if strings.HasPrefix(call, "POST /v2/serverlets") {
+			creates++
+		}
+		if strings.HasPrefix(call, "DELETE /v2/serverlets") {
+			deletes++
+		}
+	}
+	if creates != 1 || deletes != 1 {
+		t.Fatalf("a rename without locks is a create and a delete, got %v", cloud.mutations()[mark:])
 	}
 }
 
@@ -1058,7 +1141,7 @@ func TestDeployWarnsWhenTheConfigRefreshFails(t *testing.T) {
 	out, err := runArgs(t, ts, "deploy", "--yes")
 	assertNoError(t, err)
 	assertContains(t, out, "Applied 1 change(s).")
-	assertContains(t, out, "locks were not refreshed")
+	assertContains(t, out, "lock file was not refreshed")
 	if after, _ := os.ReadFile(path); string(after) != original {
 		t.Fatalf("a failed refresh must leave the config alone:\n%s", after)
 	}
@@ -1083,7 +1166,7 @@ func TestDeployWithDNSZoneIsATwoStepProcess(t *testing.T) {
 	}
 	out, err = runArgs(t, ts, "deploy", "--yes")
 	assertNoError(t, err)
-	assertContains(t, out, "dns record")
+	assertPlanLine(t, out, "record ")
 	assertContains(t, out, "Applied 2 change(s).")
 	zone := cloud.items["/v2/dns"][0]["id"].(string)
 	if len(cloud.records[zone]) != 2 {
@@ -1096,9 +1179,9 @@ func TestDeployWithDNSZoneIsATwoStepProcess(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "futrou.json"), []byte(changed), 0644); err != nil {
 		t.Fatal(err)
 	}
-	out, err = runArgs(t, ts, "deploy", "--dry-run")
+	out, err = runArgs(t, ts, "plan")
 	assertNoError(t, err)
-	assertContains(t, out, "dns record")
+	assertPlanLine(t, out, "record ")
 	assertContains(t, out, "192.0.2.99")
 
 	_, err = runArgs(t, ts, "deploy", "--yes")
@@ -1124,10 +1207,10 @@ func TestDeployCreatesTheWebsiteAndUploadsItsFiles(t *testing.T) {
 	ts, _, fake := deployStaticoServer(t)
 	writeStaticoProject(t, staticoProject, map[string]string{"dist/index.html": "i", "dist/a.js": "js", "dist/a.js.map": "m"})
 
-	out, err := runArgs(t, ts, "deploy", "--dry-run")
+	out, err := runArgs(t, ts, "plan")
 	assertNoError(t, err)
 	assertContains(t, out, "Create (1)")
-	assertContains(t, out, "2 file(s) selected: 2 to upload")
+	assertPlanLine(t, out, "include 2 files to upload")
 	if strings.Contains(out, "Upload (") {
 		t.Fatalf("there is no separate upload step in the plan:\n%s", out)
 	}
@@ -1140,9 +1223,12 @@ func TestDeployCreatesTheWebsiteAndUploadsItsFiles(t *testing.T) {
 
 	out, err = runArgs(t, ts, "deploy", "--yes")
 	assertNoError(t, err)
-	assertContains(t, out, "docs: version v1 is live at https://"+mock.PublicDomain(fake.Statico("docs"))+" (2 uploaded, 0 deleted, 0 unchanged)")
-	assertContains(t, out, "uploading a.js")
-	assertContains(t, out, "uploaded index.html")
+	assertContains(t, out, "docs: version v1 is live (2 uploaded, 0 deleted, 0 unchanged)\n  Version published at: https://"+mock.PublicDomain(fake.Statico("docs")))
+	assertPlanLine(t, ansi.ReplaceAllString(out, ""), "✓ Applied 1 change(s). + statico docs")
+	assertContains(t, out, "Uploaded 2 files")
+	if strings.Contains(out, "uploading a.js") {
+		t.Fatalf("a file is shown without --debug:\n%s", out)
+	}
 	got := fake.ActiveFiles("docs")
 	if len(got) != 2 || got["index.html"] != "i" || got["a.js"] != "js" {
 		t.Fatalf("served = %v", got)
@@ -1178,11 +1264,11 @@ func TestDeployUploadsAgainOnlyWhenTheFilesChange(t *testing.T) {
 	}
 
 	writeTree(t, dir, map[string]string{"dist/index.html": "changed", "dist/new.html": "n"})
-	out, err = runArgs(t, ts, "deploy", "--dry-run")
+	out, err = runArgs(t, ts, "plan")
 	assertNoError(t, err)
 	assertContains(t, out, "Update (1)")
-	assertContains(t, out, `~ statico: "docs"`)
-	assertContains(t, out, "2 file(s) selected: 2 to upload")
+	assertPlanLine(t, out, "~ statico docs")
+	assertPlanLine(t, out, "include 2 files to upload")
 	if strings.Contains(out, "regionId") {
 		t.Fatalf("only the files changed, not the website:\n%s", out)
 	}
@@ -1221,9 +1307,9 @@ func TestDeployChangedAnswersAloneMakeANewVersion(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "futrou.json"), []byte(config), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := runArgs(t, ts, "deploy", "--dry-run")
+	out, err := runArgs(t, ts, "plan")
 	assertNoError(t, err)
-	assertContains(t, out, "1 redirect(s)")
+	assertPlanLine(t, out, "redirects 1")
 	_, err = runArgs(t, ts, "deploy", "--yes")
 	assertNoError(t, err)
 	redirects, _ := fake.Statico("docs").Versions[1].Extra["redirects"].([]interface{})
@@ -1238,9 +1324,9 @@ func TestDeployChangedAnswersAloneMakeANewVersion(t *testing.T) {
 func TestDeployUsesTheRedirectsFileOfTheFolder(t *testing.T) {
 	ts, _, fake := deployStaticoServer(t)
 	writeStaticoProject(t, staticoProject, map[string]string{"dist/index.html": "i", "dist/_redirects": "/old /new 301\n/blog/* /news/:splat\n"})
-	out, err := runArgs(t, ts, "deploy", "--dry-run")
+	out, err := runArgs(t, ts, "plan")
 	assertNoError(t, err)
-	assertContains(t, out, "2 redirect(s)")
+	assertPlanLine(t, out, "redirects 2")
 	_, err = runArgs(t, ts, "deploy", "--yes")
 	assertNoError(t, err)
 	if _, served := fake.ActiveFiles("docs")["_redirects"]; served {
@@ -1254,10 +1340,10 @@ func TestDeployUsesTheRedirectsFileOfTheFolder(t *testing.T) {
 func TestDeployWarnsAboutRedirectLinesItCannotConvert(t *testing.T) {
 	ts, _, _ := deployStaticoServer(t)
 	writeStaticoProject(t, staticoProject, map[string]string{"dist/index.html": "i", "dist/_redirects": "/a /b 200\n/c /d\n"})
-	out, err := runArgs(t, ts, "deploy", "--dry-run")
+	out, err := runArgs(t, ts, "plan")
 	assertNoError(t, err)
-	assertContains(t, out, "warning: _redirects line 1")
-	assertContains(t, out, "1 redirect(s)")
+	assertPlanLine(t, out, "warning _redirects line 1")
+	assertPlanLine(t, out, "redirects 1")
 }
 
 func TestDeployIncludeRulesRunInTheOrderOfTheKeys(t *testing.T) {
@@ -1287,7 +1373,7 @@ func TestDeployClearsWhatEarlierRunsLeftInFutrou(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, ".futrou", ".gitignore"), []byte("*\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := runArgs(t, ts, "deploy", "--dry-run")
+	_, err := runArgs(t, ts, "plan")
 	assertNoError(t, err)
 	entries, _ := os.ReadDir(filepath.Join(dir, ".futrou"))
 	if len(entries) != 1 || entries[0].Name() != ".gitignore" {
@@ -1358,6 +1444,12 @@ func TestDeployFailsBeforeTouchingTheAPIWhenFilesAreMissing(t *testing.T) {
 	assertError(t, err)
 	if !strings.Contains(err.Error(), `statico "docs"`) || !strings.Contains(err.Error(), "does not exist") {
 		t.Fatalf("err = %v", err)
+	}
+	// the error explains the problem and what to do about it
+	for _, want := range []string{"Nothing is at that path", "What to do:", "Build the website first", "relative to the config file"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error lacks %q:\n%v", want, err)
+		}
 	}
 	if len(c.mutations()) != 0 || len(fake.Staticos) != 0 {
 		t.Fatalf("nothing may change when the files cannot be read: %v", c.mutations())
@@ -1465,21 +1557,84 @@ func TestDeployNeverPrintsSecretValues(t *testing.T) {
 	}
 
 	write(projectOne, serverletOne)
-	out := run("deploy", "--dry-run")
+	out := run("plan")
 	assertContains(t, out, "SENTRY=pr**************ne")
 	assertContains(t, out, "TOKEN=se****************ne")
 	run("deploy", "--yes")
 
 	write(projectTwo, serverletTwo)
-	out = run("deploy", "--dry-run")
+	out = run("plan")
 	assertContains(t, out, "TOKEN=se****************ne -> se****************wo")
 	assertContains(t, out, "SENTRY=pr**************ne -> pr**************wo")
 	run("deploy", "--yes")
-	run("deploy", "--dry-run", "--log-format", "json")
+	run("plan", "--log-format", "json")
 
 	for _, raw := range []string{projectOne, serverletOne, projectTwo, serverletTwo} {
 		if strings.Contains(all.String(), raw) {
 			t.Errorf("the output shows the secret %q:\n%s", raw, all.String())
+		}
+	}
+}
+
+func TestDeployRenamesAProjectByItsLockInsteadOfCreatingAnother(t *testing.T) {
+	dir := t.TempDir()
+	withWorkingDirectory(t, dir)
+	path := filepath.Join(dir, "futrou.json")
+	if err := os.WriteFile(path, []byte(lifecycleConfigs["futrou.json"]), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ts, cloud := newCloudServer(t)
+	_, err := runArgs(t, ts, "deploy", "--yes")
+	assertNoError(t, err)
+	lock, _ := os.ReadFile(path + ".lock")
+	if !strings.Contains(string(lock), `"project": "demo"`) || !strings.Contains(string(lock), `"workspace": "acme"`) {
+		t.Fatalf("the lock file must name the workspace and the project:\n%s", lock)
+	}
+	projects := len(cloud.items["/v2/projects"])
+
+	// the project is renamed in the config
+	renamed := strings.Replace(lifecycleConfigs["futrou.json"], `"project": "demo"`, `"project": "website"`, 1)
+	if renamed == lifecycleConfigs["futrou.json"] {
+		t.Fatal("the fixture does not name the project demo")
+	}
+	if err := os.WriteFile(path, []byte(renamed), 0644); err != nil {
+		t.Fatal(err)
+	}
+	mark := len(cloud.mutations())
+	out, err := runArgs(t, ts, "deploy", "--yes")
+	assertNoError(t, err)
+	assertPlanLine(t, ansi.ReplaceAllString(out, ""), "~ project website name demo → website")
+	for _, call := range cloud.mutations()[mark:] {
+		if strings.HasPrefix(call, "POST") || strings.HasPrefix(call, "DELETE") {
+			t.Fatalf("a renamed project is a PATCH, got %v", cloud.mutations()[mark:])
+		}
+	}
+	if len(cloud.items["/v2/projects"]) != projects {
+		t.Fatalf("no project may be created: %v", cloud.items["/v2/projects"])
+	}
+	if names := cloud.named("/v2/projects"); strings.Join(names, ",") != "website" {
+		t.Fatalf("projects = %v", names)
+	}
+	if lock, _ := os.ReadFile(path + ".lock"); !strings.Contains(string(lock), `"project": "website"`) {
+		t.Fatalf("the lock file must follow the rename:\n%s", lock)
+	}
+}
+
+func TestDeployExplainsAWorkspaceThatIsNotFound(t *testing.T) {
+	dir := t.TempDir()
+	withWorkingDirectory(t, dir)
+	config := strings.Replace(lifecycleConfigs["futrou.json"], `"workspace": "acme"`, `"workspace": "idk"`, 1)
+	if err := os.WriteFile(filepath.Join(dir, "futrou.json"), []byte(config), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ts, _ := newCloudServer(t)
+	_, err := runArgs(t, ts, "plan")
+	if err == nil {
+		t.Fatal("an unknown workspace must fail")
+	}
+	for _, want := range []string{`Failed to pull configuration from Futrou Cloud: workspace "idk" not found`, "Your workspaces: acme", "remove it to use your current workspace"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error lacks %q:\n%v", want, err)
 		}
 	}
 }

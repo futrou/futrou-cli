@@ -12,7 +12,7 @@ import (
 
 // serverCommand manages the servers that belong to a workspace. Servers are
 // infrastructure rather than project resources, so they are intentionally not
-// part of futrou.json and never touched by "futrou deploy".
+// part of futrou.json and never touched by "futrou up".
 var serverCommand = &cli.Command{
 	Name:  "server",
 	Usage: "Manage servers",

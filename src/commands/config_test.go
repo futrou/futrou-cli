@@ -206,7 +206,7 @@ func TestConfigShowsTheSelectedProjectFile(t *testing.T) {
 // config choose their config file with --project-name, and --project there is
 // only the old, hidden spelling of that.
 func TestProjectFlagMeansTheCloudProjectExceptWhereItIsTheOldConfigName(t *testing.T) {
-	for _, cmd := range []*cli.Command{deployCommand, downCommand, configCommand} {
+	for _, cmd := range []*cli.Command{upCommand, downCommand, configCommand} {
 		visible := map[string]bool{}
 		hidden := map[string]bool{}
 		for _, flag := range cmd.Flags {

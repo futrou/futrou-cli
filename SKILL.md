@@ -83,9 +83,9 @@ futrou switch acme                # set it by name or ID
 
 ### Deploy (declarative)
 
-Describe the project in `futrou.json`, `futrou.js`/`.cjs`/`.mjs`/`.ts` or `futrou.yaml`/`.yml` in your project root. The CLI uses the first one it finds, in that order, and as a last resort a Docker Compose file (`compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml`), which is converted to the same structure; YAML is converted to the equivalent JSON and validated the same way. When the CLI updates the config (`config pull`, lock refresh after a deploy) it writes it back in the same format, JSON or YAML; JS/TS configs are code and are never rewritten. Resources are arrays, or objects keyed by name like Docker Compose services (`serverlets: { web: { image: nginx } }`; the key is the domain for `proxies` and `dns`, and a `name` inside an item wins); `networks` are created before the serverlets that join them. The same project in each format, with every supported option (also in `examples/`):
+Describe the project in `futrou.json`, `futrou.js`/`.cjs`/`.mjs`/`.ts` or `futrou.yaml`/`.yml` in your project root. The CLI uses the first one it finds, in that order, and as a last resort a Docker Compose file (`compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml`), which is converted to the same structure; YAML is converted to the equivalent JSON and validated the same way. When the CLI updates the config (`config pull`) it writes it back in the same format, JSON or YAML; JS/TS configs are code and are never rewritten. After a deploy the IDs of the existing resources go to a lock file named like the config plus `.lock` (`futrou.yml.lock`, JSON with an explanatory comment, the `cliVersion` that last changed it, a `lineage` that identifies the project, a `serial` that counts the changes, and the workspace and project names, so a project renamed in the config is renamed and not created again), never into the config. Resources are arrays, or objects keyed by name like Docker Compose services (`serverlets: { web: { image: nginx } }`; the key is the domain for `proxies` and `dns`, and a `name` inside an item wins); `networks` are created before the serverlets that join them. The same project in each format, with every supported option (also in `examples/`):
 
-**Install and build.** `installCommand` (for example `npm ci`) and `buildCommand` (for example `npx astro build`) run in the folder of the config before `futrou deploy` or `futrou statico deploy` does anything else, with their output streamed. `installCommand` runs once per device and project folder (again when it changes or fails), `buildCommand` before every deploy, also with `--dry-run`; a failing command stops the deploy before any request. With them set, `futrou deploy` alone builds and deploys.
+**Install and build.** `commands.install` (for example `npm ci`) and `commands.build` (for example `npx astro build`) run in the folder of the config before `futrou up` or `futrou statico deploy` does anything else, with their output streamed (`--skip-install` and `--skip-build` skip them; the older `installCommand` and `buildCommand` still work). `commands.install` runs once per device and project folder (again when it changes or fails), `commands.build` before every deploy, also with `futrou plan`; a failing command stops the deploy before any request. With them set, `futrou up` alone builds and deploys.
 
 #### futrou.json
 
@@ -96,8 +96,12 @@ Describe the project in `futrou.json`, `futrou.js`/`.cjs`/`.mjs`/`.ts` or `futro
   "$schema": "https://futrou.com/futrou.schema.json",
   "workspace": "acme",
   "project": "website",
-  "installCommand": "npm ci",
-  "buildCommand": "npx astro build",
+  "commands": {
+    "install": "npm ci",
+    "build": "npx astro build",
+    "dev": "npx astro dev",
+    "start": "npx astro preview"
+  },
   "region": "<region-name-or-id>",
   "env": {
     "TZ": "UTC",
@@ -276,8 +280,11 @@ Describe the project in `futrou.json`, `futrou.js`/`.cjs`/`.mjs`/`.ts` or `futro
 $schema: https://futrou.com/futrou.schema.json
 workspace: acme # workspace name or ID
 project: website # project name or ID; the deploy target
-installCommand: npm ci # runs once on a device before the first deploy (again when it changes)
-buildCommand: npx astro build # runs before every futrou deploy / futrou statico deploy; a failure stops the deploy
+commands:
+  install: npm ci # runs once on a device before the first deploy (again when it changes)
+  build: npx astro build # runs before every futrou deploy / futrou statico deploy; a failure stops the deploy
+  dev: npx astro dev # futrou dev
+  start: npx astro preview # futrou start
 region: <region-name-or-id> # default region (name or ID) of every resource below
 
 env: # variables of every serverlet; a serverlet's own env and secrets are merged on top (its value wins)
@@ -426,8 +433,12 @@ export default {
   "$schema": "https://futrou.com/futrou.schema.json",
   "workspace": "acme",
   "project": "website",
-  "installCommand": "npm ci",
-  "buildCommand": "npx astro build",
+  "commands": {
+    "install": "npm ci",
+    "build": "npx astro build",
+    "dev": "npx astro dev",
+    "start": "npx astro preview"
+  },
   "region": region,
   "env": {
     "TZ": "UTC",
@@ -593,20 +604,22 @@ Then deploy. `deploy` validates `futrou.json` first, then works like Terraform: 
 futrou init config                # creates futrou.json (or futrou.yaml with -f futrou.yaml)
 futrou init mcp                   # adds the Futrou MCP server to .mcp.json and .cursor/mcp.json
 futrou init skills                # installs the Futrou agent skill
-futrou deploy                     # plan, confirm, apply (alias: futrou up)
-futrou deploy --dry-run           # show the plan only
-futrou deploy -y                  # apply without asking (also automatic when CI=true)
-futrou deploy --destroy           # delete only the resources declared in futrou.json
-futrou deploy -f custom.json      # use a specific config file
+futrou up                     # plan, confirm, apply (alias: futrou deploy)
+futrou plan                      # show the plan only
+futrou up -y                  # apply without asking (also automatic when CI=true)
+futrou up --destroy           # delete only the resources declared in futrou.json
+futrou up -f custom.json      # use a specific config file
 futrou config                     # print the loaded configuration
 futrou config pull --project demo # write the cloud project to futrou.json
 ```
 
-Tear a project down with `futrou down` (alias `futrou teardown`). It plans the deletion of every cron, proxy, serverlet, storage, network and DNS zone in the project, then the project itself, and asks `[y/N]` first. It accepts the same `-y`, `--dry-run` and `-f` options and also skips the prompt when `CI=true`.
+Tear a project down with `futrou down` (alias `futrou teardown`). It plans the deletion of every cron, proxy, serverlet, storage, network and DNS zone in the project, then the project itself, and asks `[y/N]` first. It accepts the same `-y` and `-f` options and also skips the prompt when `CI=true`.
 
 ```bash
-futrou down --dry-run             # show what would be deleted
+futrou plan --down                # show what would be deleted
 futrou down -y                    # delete everything and the project
+futrou dev                        # run commands.dev of the config
+futrou start                      # run commands.start of the config
 ```
 
 Top-level `region` (a region name or ID) is the default region of every network, serverlet, proxy, storage and cron in the project; a resource that sets its own `regionId` keeps it. An unknown region fails the deploy before anything is changed.
@@ -728,7 +741,7 @@ A statico website serves a folder of files (single or multi page) from `statico-
 
 **Staging.** The selected files are copied to `.futrou/statico/<name>/<version>` next to the config and uploaded from there, so a file edited during the upload cannot make a half-new version. `.futrou` is cleared at the start of every `deploy` and `statico deploy` (its `cache` folder, with the hashes and the install record, is kept; `.futrou` is made only when needed and ignores itself), and the staged files are removed when the upload worked; after a failure they stay for inspection. A terminal shows the batch being sent with a percentage per file and a total; otherwise each file is printed as it starts and finishes, with the total so far.
 
-A website declared under `statico` in `futrou.json` is uploaded by `futrou deploy` every time (the plan shows what changes: a change of the files or of how the website answers; nothing happens when the served version already has exactly these files and answers). `futrou statico deploy` with no `--include` uses the declared selection.
+A website declared under `statico` in `futrou.json` is uploaded by `futrou up` every time (the plan shows what changes: a change of the files or of how the website answers; nothing happens when the served version already has exactly these files and answers). `futrou statico deploy` with no `--include` uses the declared selection.
 
 ```bash
 futrou statico deploy                                # the folder's files, to a website named like the folder
@@ -818,7 +831,7 @@ futrou license
 
 ### Docker Compose
 
-Without a futrou config, `futrou deploy` and `futrou down` use a Compose file: services become serverlets (`image`, `command`/`entrypoint` joined into `entrypoint`, `environment`, container `ports`, `networks`, `working_dir`, `user`, `healthcheck`, `stop_grace_period`, `deploy.replicas`, `deploy.resources.limits` as `cpu` and `ram`; a `memory` number without a unit is MB, or bytes when above 1048576), `depends_on` becomes `needs` (`service_healthy` becomes `db:healthy`), top-level `networks` become networks and named `volumes` become storages and mounts. `${VARIABLES}` are expanded. Everything else (`build`, `restart`, bind mounts, `env_file`, ...) is logged as a warning and skipped. Compose has no regions, so set them (and a storage `size`) in `x-futrou` mappings (top level, on a service, or on a volume); the file is never rewritten.
+Without a futrou config, `futrou up` and `futrou down` use a Compose file: services become serverlets (`image`, `command`/`entrypoint` joined into `entrypoint`, `environment`, container `ports`, `networks`, `working_dir`, `user`, `healthcheck`, `stop_grace_period`, `deploy.replicas`, `deploy.resources.limits` as `cpu` and `ram`; a `memory` number without a unit is MB, or bytes when above 1048576), `depends_on` becomes `needs` (`service_healthy` becomes `db:healthy`), top-level `networks` become networks and named `volumes` become storages and mounts. `${VARIABLES}` are expanded. Everything else (`build`, `restart`, bind mounts, `env_file`, ...) is logged as a warning and skipped. Compose has no regions, so set them (and a storage `size`) in `x-futrou` mappings (top level, on a service, or on a volume); the file is never rewritten.
 
 ```yaml
 name: website
@@ -839,13 +852,14 @@ Generated by `make build-docs`; do not edit by hand. `[...]` is optional and `<.
 ```bash
 # global options: --api-url <string>, --api-token|--api-key <string>, --log-format <text|json> (default text), --log-level <string>, --local, --dev, --debug
 
-futrou deploy|up [--file|-f <string>] [--project-name|-p <string>] [--yes|-y] [--dry-run] [--destroy]  # Deploy or upgrade resources based on futrou.json|yaml config
-futrou down [--file|-f <string>] [--project-name|-p <string>] [--yes|-y] [--dry-run]  # Deprovision every resource in the project and delete the project
-futrou login [--workspace|-w <string>]                                                # Log in to Futrou Cloud on this machine
-futrou logout                                                                         # Log out from Futrou Cloud: destroys the token at the API and removes it from this machine
-futrou whoami                                                                         # Show the logged in user/API token and the current workspace
-futrou limits [--workspace|-w <string>]                                               # Show the resource limits of the current workspace (or --workspace)
-futrou switch [workspace]                                                             # Switch the current workspace
+futrou up [--file|-f <string>] [--project-name|-p <string>] [--yes|-y] [--skip-install] [--skip-build] [--destroy]  # Deploy or upgrade resources based on futrou.json|yaml config
+futrou down [--file|-f <string>] [--project-name|-p <string>] [--yes|-y]  # Deprovision every resource in the project and delete the project
+futrou plan [--file|-f <string>] [--project-name|-p <string>] [--skip-install] [--skip-build] [--destroy] [--down]  # Show the changes deploy would make, without applying them
+futrou login [--workspace|-w <string>]                                    # Log in to Futrou Cloud on this machine
+futrou logout                                                             # Log out from Futrou Cloud: destroys the token at the API and removes it from this machine
+futrou whoami                                                             # Show the logged in user/API token and the current workspace
+futrou limits [--workspace|-w <string>]                                   # Show the resource limits of the current workspace (or --workspace)
+futrou switch [workspace]                                                 # Switch the current workspace
 
 futrou config [--file|-f <string>] [--project-name|-p <string>]            # Display the loaded Futrou project configuration as JSON
 futrou config init [--file|-f <string>] [--project <string>]               # Create a new Futrou project config with the default project name

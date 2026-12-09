@@ -10,8 +10,12 @@ export default {
   "$schema": "https://futrou.com/futrou.schema.json",
   "workspace": "acme",
   "project": "website",
-  "installCommand": "npm ci",
-  "buildCommand": "npx astro build",
+  "commands": {
+    "install": "npm ci",
+    "build": "npx astro build",
+    "dev": "npx astro dev",
+    "start": "npx astro preview"
+  },
   "region": region,
   "env": {
     "TZ": "UTC",

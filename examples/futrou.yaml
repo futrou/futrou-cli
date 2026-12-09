@@ -12,8 +12,11 @@
 $schema: https://futrou.com/futrou.schema.json
 workspace: acme # workspace name or ID
 project: website # project name or ID; the deploy target
-installCommand: npm ci # runs once on a device before the first deploy (again when it changes)
-buildCommand: npx astro build # runs before every futrou deploy / futrou statico deploy; a failure stops the deploy
+commands:
+  install: npm ci # runs once on a device before the first deploy (again when it changes)
+  build: npx astro build # runs before every futrou deploy / futrou statico deploy; a failure stops the deploy
+  dev: npx astro dev # futrou dev
+  start: npx astro preview # futrou start
 region: <region-name-or-id> # default region (name or ID) of every resource below
 
 env: # variables of every serverlet; a serverlet's own env and secrets are merged on top (its value wins)

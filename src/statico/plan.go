@@ -53,6 +53,9 @@ type Plan struct {
 	UnchangedDirs int
 	// Deleted counts the files removed, those in deleted folders included.
 	Deleted int
+	// DeletedBytes and UnchangedBytes are the sizes of those files as the API
+	// reports them; 0 when it does not.
+	DeletedBytes, UnchangedBytes int64
 }
 
 // Empty reports whether the website already has exactly these files.
@@ -81,6 +84,7 @@ type node struct {
 	digested bool
 	digest   string // empty when a file's hash is not known
 	count    int    // files below
+	bytes    int64  // their size
 }
 
 func newNode() *node { return &node{files: map[string]leaf{}, dirs: map[string]*node{}} }
@@ -103,6 +107,16 @@ func (n *node) insert(p string, l leaf) {
 // equal digests mean equal contents) and the number of files in it. The digest is
 // empty when some file below it has no hash yet: such a folder differs.
 func (n *node) sum() (string, int) {
+	return n.sumAll()
+}
+
+// size is the size of the files in the folder and below it.
+func (n *node) size() int64 {
+	n.sumAll()
+	return n.bytes
+}
+
+func (n *node) sumAll() (string, int) {
 	if n.digested {
 		return n.digest, n.count
 	}
@@ -117,6 +131,7 @@ func (n *node) sum() (string, int) {
 	for _, name := range names {
 		l := n.files[name]
 		n.count++
+		n.bytes += l.size
 		if l.hash == "" {
 			known = false
 			continue
@@ -131,6 +146,7 @@ func (n *node) sum() (string, int) {
 	for _, name := range dirNames {
 		digest, count := n.dirs[name].sum()
 		n.count += count
+		n.bytes += n.dirs[name].bytes
 		if digest == "" {
 			known = false
 			continue
@@ -167,6 +183,7 @@ func diffNodes(l, r *node, prefix string, p *Plan) {
 	if ld, count := l.sum(); ld != "" {
 		if rd, _ := r.sum(); ld == rd {
 			p.Unchanged += count
+			p.UnchangedBytes += r.size()
 			if prefix != "" {
 				p.UnchangedDirs++
 			}
@@ -178,9 +195,11 @@ func diffNodes(l, r *node, prefix string, p *Plan) {
 			_, count := rd.sum()
 			p.DeleteDirs = append(p.DeleteDirs, join(prefix, name))
 			p.Deleted += count
+			p.DeletedBytes += rd.size()
 		}
 		if rf, ok := r.files[name]; ok && lf.hash != "" && rf.hash == lf.hash && rf.size == lf.size {
 			p.Unchanged++
+			p.UnchangedBytes += rf.size
 			continue
 		}
 		p.Upload = append(p.Upload, *lf.local)
@@ -191,6 +210,7 @@ func diffNodes(l, r *node, prefix string, p *Plan) {
 		}
 		p.Delete = append(p.Delete, join(prefix, name)) // gone, or a file that becomes a folder
 		p.Deleted++
+		p.DeletedBytes += r.files[name].size
 	}
 	for name, ld := range l.dirs {
 		diffNodes(ld, r.dirs[name], join(prefix, name), p)
@@ -205,6 +225,7 @@ func diffNodes(l, r *node, prefix string, p *Plan) {
 		_, count := rd.sum()
 		p.DeleteDirs = append(p.DeleteDirs, join(prefix, name))
 		p.Deleted += count
+		p.DeletedBytes += rd.size()
 	}
 }
 

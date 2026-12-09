@@ -10,7 +10,26 @@
       "type": "string"
     },
     "buildCommand": {
-      "description": "Shell command that builds the project (for example `npm run build`). It runs in the folder of this file before every `futrou deploy` and `futrou statico up`, and a failure stops the deploy."
+      "description": "Older spelling of commands.build. Shell command that builds the project (for example `npm run build`). It runs in the folder of this file before every `futrou up` and `futrou statico up`, and a failure stops the deploy."
+    },
+    "commands": {
+      "additionalProperties": true,
+      "description": "Shell commands of the project.",
+      "properties": {
+        "build": {
+          "description": "Builds the project (for example `npm run build`). It runs before every `futrou up` and `futrou statico up`, and a failure stops the deploy."
+        },
+        "dev": {
+          "description": "Runs the project for development (for example `npm run dev`); `futrou dev` runs it."
+        },
+        "install": {
+          "description": "Installs what the build needs (for example `npm ci`). It runs once on a device before the first `futrou up` or `futrou statico up`, and again only when the command changes."
+        },
+        "start": {
+          "description": "Runs the built project (for example `npm run start`); `futrou start` runs it."
+        }
+      },
+      "type": "object"
     },
     "crons": {
       "description": "Scheduled HTTP or code jobs for the project.",
@@ -429,7 +448,7 @@
       "type": "object"
     },
     "installCommand": {
-      "description": "Shell command that installs what the build needs (for example `npm ci`). It runs in the folder of this file, once on a device before the first `futrou deploy` or `futrou statico up`, and again only when the command changes."
+      "description": "Older spelling of commands.install. Shell command that installs what the build needs (for example `npm ci`). It runs in the folder of this file, once on a device before the first `futrou up` or `futrou statico up`, and again only when the command changes."
     },
     "locks": {
       "additionalProperties": {
@@ -857,6 +876,25 @@
             "description": "Common Futrou API resource fields.",
             "properties": {
               "arch": {},
+              "commands": {
+                "additionalProperties": true,
+                "description": "Shell commands of the project.",
+                "properties": {
+                  "build": {
+                    "description": "Builds the project (for example `npm run build`). It runs before every `futrou up` and `futrou statico up`, and a failure stops the deploy."
+                  },
+                  "dev": {
+                    "description": "Runs the project for development (for example `npm run dev`); `futrou dev` runs it."
+                  },
+                  "install": {
+                    "description": "Installs what the build needs (for example `npm ci`). It runs once on a device before the first `futrou up` or `futrou statico up`, and again only when the command changes."
+                  },
+                  "start": {
+                    "description": "Runs the built project (for example `npm run start`); `futrou start` runs it."
+                  }
+                },
+                "type": "object"
+              },
               "cpu": {
                 "description": "CPU cores of every instance, a number or a string, for example 0.5.",
                 "minimum": 0.001,
@@ -1062,6 +1100,25 @@
             "description": "Common Futrou API resource fields.",
             "properties": {
               "arch": {},
+              "commands": {
+                "additionalProperties": true,
+                "description": "Shell commands of the project.",
+                "properties": {
+                  "build": {
+                    "description": "Builds the project (for example `npm run build`). It runs before every `futrou up` and `futrou statico up`, and a failure stops the deploy."
+                  },
+                  "dev": {
+                    "description": "Runs the project for development (for example `npm run dev`); `futrou dev` runs it."
+                  },
+                  "install": {
+                    "description": "Installs what the build needs (for example `npm ci`). It runs once on a device before the first `futrou up` or `futrou statico up`, and again only when the command changes."
+                  },
+                  "start": {
+                    "description": "Runs the built project (for example `npm run start`); `futrou start` runs it."
+                  }
+                },
+                "type": "object"
+              },
               "cpu": {
                 "description": "CPU cores of every instance, a number or a string, for example 0.5.",
                 "minimum": 0.001,
@@ -1265,13 +1322,32 @@
       ]
     },
     "statico": {
-      "description": "Static websites. `futrou deploy` creates each one and uploads its files as a new version, which it activates when something changed.",
+      "description": "Static websites. `futrou up` creates each one and uploads its files as a new version, which it activates when something changed.",
       "oneOf": [
         {
           "items": {
             "additionalProperties": true,
             "description": "Common Futrou API resource fields.",
             "properties": {
+              "commands": {
+                "additionalProperties": true,
+                "description": "Shell commands of the project.",
+                "properties": {
+                  "build": {
+                    "description": "Builds the project (for example `npm run build`). It runs before every `futrou up` and `futrou statico up`, and a failure stops the deploy."
+                  },
+                  "dev": {
+                    "description": "Runs the project for development (for example `npm run dev`); `futrou dev` runs it."
+                  },
+                  "install": {
+                    "description": "Installs what the build needs (for example `npm ci`). It runs once on a device before the first `futrou up` or `futrou statico up`, and again only when the command changes."
+                  },
+                  "start": {
+                    "description": "Runs the built project (for example `npm run start`); `futrou start` runs it."
+                  }
+                },
+                "type": "object"
+              },
               "defaultFile": {
                 "description": "File served for a folder (default /index.html).",
                 "maxLength": 255,
@@ -1292,6 +1368,18 @@
                 "maxLength": 255,
                 "minLength": 1,
                 "type": "string"
+              },
+              "env": {
+                "additionalProperties": {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                "description": "Environment variables of the dev and start commands of this website, over those of the project. They are not sent to the API.",
+                "propertyNames": {
+                  "maxLength": 255,
+                  "pattern": "^[a-zA-Z0-9_-]+$"
+                },
+                "type": "object"
               },
               "fallbackFile": {
                 "description": "File served for a path that is not found (default /404.html); with fallbackStatus 200 and /index.html it serves a single page app.",
@@ -1359,6 +1447,18 @@
                 "maxLength": 255,
                 "minLength": 1,
                 "type": "string"
+              },
+              "secrets": {
+                "additionalProperties": {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                "description": "Secret environment variables of the dev and start commands of this website, over those of the project. They are not sent to the API.",
+                "propertyNames": {
+                  "maxLength": 255,
+                  "pattern": "^[a-zA-Z0-9_-]+$"
+                },
+                "type": "object"
               },
               "workspaceId": {
                 "maxLength": 255,
@@ -1375,6 +1475,25 @@
             "additionalProperties": true,
             "description": "Common Futrou API resource fields.",
             "properties": {
+              "commands": {
+                "additionalProperties": true,
+                "description": "Shell commands of the project.",
+                "properties": {
+                  "build": {
+                    "description": "Builds the project (for example `npm run build`). It runs before every `futrou up` and `futrou statico up`, and a failure stops the deploy."
+                  },
+                  "dev": {
+                    "description": "Runs the project for development (for example `npm run dev`); `futrou dev` runs it."
+                  },
+                  "install": {
+                    "description": "Installs what the build needs (for example `npm ci`). It runs once on a device before the first `futrou up` or `futrou statico up`, and again only when the command changes."
+                  },
+                  "start": {
+                    "description": "Runs the built project (for example `npm run start`); `futrou start` runs it."
+                  }
+                },
+                "type": "object"
+              },
               "defaultFile": {
                 "description": "File served for a folder (default /index.html).",
                 "maxLength": 255,
@@ -1395,6 +1514,18 @@
                 "maxLength": 255,
                 "minLength": 1,
                 "type": "string"
+              },
+              "env": {
+                "additionalProperties": {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                "description": "Environment variables of the dev and start commands of this website, over those of the project. They are not sent to the API.",
+                "propertyNames": {
+                  "maxLength": 255,
+                  "pattern": "^[a-zA-Z0-9_-]+$"
+                },
+                "type": "object"
               },
               "fallbackFile": {
                 "description": "File served for a path that is not found (default /404.html); with fallbackStatus 200 and /index.html it serves a single page app.",
@@ -1462,6 +1593,18 @@
                 "maxLength": 255,
                 "minLength": 1,
                 "type": "string"
+              },
+              "secrets": {
+                "additionalProperties": {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                "description": "Secret environment variables of the dev and start commands of this website, over those of the project. They are not sent to the API.",
+                "propertyNames": {
+                  "maxLength": 255,
+                  "pattern": "^[a-zA-Z0-9_-]+$"
+                },
+                "type": "object"
               },
               "workspaceId": {
                 "maxLength": 255,

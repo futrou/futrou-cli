@@ -221,7 +221,7 @@ func staticoActivateAction(c *cli.Context) error {
 	if isJSON(c) {
 		return printJSON(map[string]string{"version": version, "url": st.URL()})
 	}
-	fmt.Printf("✓ %s: version %s is live%s\n", st.Name, version, liveAt(st.URL()))
+	fmt.Printf("✓ %s: version %s is live%s\n", st.Name, version, publishedAt(st.URL()))
 	return nil
 }
 
@@ -242,12 +242,13 @@ func staticoVersionsAction(c *cli.Context) error {
 	return nil
 }
 
-// liveAt is " at <address>" for a success message, or nothing when the address is unknown.
-func liveAt(url string) string {
+// publishedAt is the line below a success message that says where the version is
+// published, or nothing when the address is unknown.
+func publishedAt(url string) string {
 	if url == "" {
 		return ""
 	}
-	return " at " + url
+	return "\n  Version published at: " + url
 }
 
 func scopeQuery(scope statico.Scope) string {
@@ -512,7 +513,7 @@ func runStaticoDeploy(c *cli.Context) error {
 			if isJSON(c) {
 				return printJSON(map[string]string{"version": version, "url": st.URL()})
 			}
-			fmt.Printf("✓ %s: version %s is live%s\n", st.Name, version, liveAt(st.URL()))
+			fmt.Printf("✓ %s: version %s is live%s\n", st.Name, version, publishedAt(st.URL()))
 			return nil
 		}
 	}

@@ -2,13 +2,24 @@ package utils
 
 import (
 	"bytes"
+	"fmt"
+	"futrou-cli/src/logger"
 	"os"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
+// debugOn shows every file of a transfer, as --debug does.
+func debugOn(t *testing.T) {
+	t.Helper()
+	logger.SetLogLevel("debug")
+	t.Cleanup(func() { logger.SetLogLevel("info") })
+}
+
 func TestPlainProgressPrintsAFilePerLineWithTheTotal(t *testing.T) {
+	debugOn(t)
 	var out bytes.Buffer
 	p := NewTransferProgress(&out, false)
 	p.Message("Created version v1")
@@ -22,7 +33,7 @@ func TestPlainProgressPrintsAFilePerLineWithTheTotal(t *testing.T) {
 	p.End()
 	text := out.String()
 	for _, want := range []string{
-		"Created version v1", "uploading 2 file(s), 200 B", "uploading a.txt", "uploaded a.txt: 1/2 files, 50%", "uploading b.txt", "uploaded b.txt: 2/2 files, 100%",
+		"Created version v1", "Uploading 2 files, 200 B", "uploading a.txt", "uploaded a.txt: 1/2 files, 50%", "uploading b.txt", "uploaded b.txt: 2/2 files, 100%",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("output lacks %q:\n%s", want, text)
@@ -34,6 +45,7 @@ func TestPlainProgressPrintsAFilePerLineWithTheTotal(t *testing.T) {
 }
 
 func TestInteractiveProgressDrawsBatchesWithPercentagesAndATotal(t *testing.T) {
+	debugOn(t)
 	var out bytes.Buffer
 	p := NewTransferProgress(&out, true)
 	p.Begin(2, 200)
@@ -92,13 +104,14 @@ func TestProgressIsSafeFromManyGoroutines(t *testing.T) {
 		}
 		wg.Wait()
 		p.End()
-		if !strings.Contains(out.String(), "40/40") {
-			t.Errorf("interactive=%v: the total must reach 40/40: %q", interactive, out.String())
+		if !strings.Contains(out.String(), "Uploaded 40 files") {
+			t.Errorf("interactive=%v: the total must reach 40 files: %q", interactive, out.String())
 		}
 	}
 }
 
 func TestProgressShortensLongPaths(t *testing.T) {
+	debugOn(t)
 	var out bytes.Buffer
 	p := NewTransferProgress(&out, true)
 	long := strings.Repeat("dir/", 40) + "file.txt"
@@ -116,7 +129,7 @@ func TestProgressZeroByteFileCountsAsDone(t *testing.T) {
 	p.Begin(1, 0)
 	p.FileStart("empty.txt", 0)
 	p.FileDone("empty.txt")
-	if !strings.Contains(out.String(), "1/1 files, 100%") {
+	if !strings.Contains(out.String(), "Uploaded 1 file · 0 B") {
 		t.Fatalf("output = %q", out.String())
 	}
 }
@@ -137,5 +150,75 @@ func TestIsTerminalAndHumanBytes(t *testing.T) {
 		if got := HumanBytes(n); got != want {
 			t.Errorf("HumanBytes(%d) = %q, want %q", n, got, want)
 		}
+	}
+}
+
+func TestProgressShowsASummaryNotEveryFileWithoutDebug(t *testing.T) {
+	for _, interactive := range []bool{false, true} {
+		var out bytes.Buffer
+		p := NewTransferProgress(&out, interactive)
+		p.Begin(40, 4000)
+		for i := 0; i < 40; i++ {
+			name := fmt.Sprintf("dir/file%d.txt", i)
+			p.FileStart(name, 100)
+			p.FileBytes(name, 100)
+			p.FileDone(name)
+		}
+		p.End()
+		text := out.String()
+		if strings.Contains(text, "file7.txt") || strings.Contains(text, "uploading dir/") {
+			t.Errorf("interactive=%v: a file of the transfer is shown without --debug:\n%s", interactive, text)
+		}
+		for _, want := range []string{"Uploaded 40 files · 3.9 KiB"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("interactive=%v: output lacks %q:\n%q", interactive, want, text)
+			}
+		}
+	}
+}
+
+func TestProgressSpeedAppearsOnceThereIsSomethingToMeasure(t *testing.T) {
+	p := NewTransferProgress(&bytes.Buffer{}, false)
+	p.Begin(1, 10<<20)
+	p.sent = 5 << 20
+	if p.speed() != "" {
+		t.Fatalf("too early: %q", p.speed())
+	}
+	p.start = p.start.Add(-2 * time.Second)
+	if got := p.speed(); !strings.HasSuffix(got, " Mbps") {
+		t.Fatalf("speed = %q", got)
+	}
+}
+
+func TestHumanDurationIsRoundedToWhatAPersonReads(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		200 * time.Microsecond:                        "<1ms",
+		42 * time.Millisecond:                         "42ms",
+		853 * time.Millisecond:                        "850ms",
+		4234 * time.Millisecond:                       "4.2s",
+		42600 * time.Millisecond:                      "43s",
+		72 * time.Second:                              "1m 12s",
+		59*time.Minute + 40*time.Second:               "59m 40s",
+		65*time.Minute + 20*time.Second:               "1h 5m",
+		3*time.Hour + 59*time.Minute + 40*time.Second: "4h 0m",
+	} {
+		if got := HumanDuration(d); got != want {
+			t.Errorf("HumanDuration(%v) = %q, want %q", d, got, want)
+		}
+	}
+}
+
+func TestWorkingShowsAStepOnATerminalOnly(t *testing.T) {
+	var out bytes.Buffer
+	NewTransferProgress(&out, false).Working("Deleting 3 files")
+	if out.Len() != 0 {
+		t.Fatalf("a log shows the message that follows the step, not the step: %q", out.String())
+	}
+	p := NewTransferProgress(&out, true)
+	p.Working("Deleting 3 files")
+	p.Working("")
+	p.Message("✓ Deleted 3 files")
+	if !strings.Contains(out.String(), "✓ Deleted 3 files") {
+		t.Fatalf("output = %q", out.String())
 	}
 }

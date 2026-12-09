@@ -876,6 +876,44 @@ func TestBuildPlanCreatesEveryResourceTypeInOrder(t *testing.T) {
 	}
 }
 
+func TestDeployCreatesAProjectThatDoesNotExist(t *testing.T) {
+	f := projectFake(t)
+	cfg := fullConfig()
+	cfg.DNS = nil
+	cfg.Project = "ghost"
+	plan, err := BuildPlan(f.client(), cfg, false)
+	if err != nil {
+		t.Fatalf("an unknown project must be created, not fail: %v", err)
+	}
+	if plan.Actions[0].Resource != "project" || plan.Actions[0].Type != Create || plan.Actions[0].Name != "ghost" {
+		t.Fatalf("the project must be created first, got %v", actionKinds(plan))
+	}
+	if err := Apply(f.client(), plan); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.collections["/v2/projects"]) != 2 {
+		t.Fatalf("projects = %v", f.collections["/v2/projects"])
+	}
+	for _, item := range f.collections["/v2/networks"] {
+		if item["projectId"] == nil || item["projectId"] == "" {
+			t.Fatalf("a resource of the new project carries no projectId: %v", item)
+		}
+	}
+	if again, err := BuildPlan(f.client(), cfg, false); err != nil || len(again.Actions) != 0 {
+		t.Fatalf("a second plan must be empty, got %v, %v", actionKinds(again), err)
+	}
+}
+
+func TestDestroyOfAProjectThatDoesNotExistIsEmpty(t *testing.T) {
+	f := projectFake(t)
+	cfg := fullConfig()
+	cfg.Project = "ghost"
+	plan, err := BuildPlan(f.client(), cfg, true)
+	if err != nil || len(plan.Actions) != 0 {
+		t.Fatalf("plan = %v, err = %v", plan, err)
+	}
+}
+
 func TestPlanApplyAndReplanIsStable(t *testing.T) {
 	f := projectFake(t)
 	cfg := fullConfig()
@@ -1020,11 +1058,6 @@ func TestBuildPlanErrors(t *testing.T) {
 		cfg   func() *config.Config
 		want  string
 	}{
-		"unknown project": {
-			setup: func(f *fakeAPI) {},
-			cfg:   func() *config.Config { c := fullConfig(); c.Project = "ghost"; return c },
-			want:  "pulling cloud configuration",
-		},
 		"unknown workspace": {
 			setup: func(f *fakeAPI) {},
 			cfg:   func() *config.Config { c := fullConfig(); c.Workspace = "nobody"; return c },

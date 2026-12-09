@@ -171,6 +171,10 @@ var configPullCommand = &cli.Command{
 			return err
 		}
 		writtenPath, err := projectconfig.SaveConfig(".", file, cfg)
+		if err == nil && projectconfig.HasResourceLocks(cfg.Locks) {
+			// a pulled project exists, so its lock file is written with the config
+			err = projectconfig.WriteLockFile(writtenPath, cfg.Locks, projectconfig.LockMeta{Workspace: cfg.Workspace, Project: cfg.Project})
+		}
 		if err != nil {
 			return err
 		}

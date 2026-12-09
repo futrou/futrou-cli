@@ -14,6 +14,7 @@ var legacyNames = map[string][]string{
 	"network":   {"networks"},
 	"server":    {"servers"},
 	"init":      {"setup"},
+	"up":        {"deploy"},
 	"down":      {"teardown"},
 	"record":    {"records"},
 	"user":      {"users"},

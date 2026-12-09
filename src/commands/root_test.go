@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -491,6 +492,15 @@ func assertContains(t *testing.T, s, substr string) {
 	t.Helper()
 	if !strings.Contains(s, substr) {
 		t.Errorf("expected output to contain %q\ngot: %s", substr, s)
+	}
+}
+
+// assertPlanLine checks a line of the plan, whose columns are aligned with padding: runs of spaces count as one.
+func assertPlanLine(t *testing.T, out, want string) {
+	t.Helper()
+	squashed := regexp.MustCompile(`\s+`).ReplaceAllString(out, " ")
+	if !strings.Contains(squashed, want) {
+		t.Errorf("expected the plan to contain %q\ngot: %s", want, out)
 	}
 }
 

@@ -63,7 +63,7 @@ func TestBuildCommandOutputIsStreamedFromStdoutAndStderr(t *testing.T) {
 	ts, _, _ := deployStaticoServer(t)
 	buildProject(t, `{"workspace": "acme", "project": "demo", "buildCommand": "echo to-stdout; echo to-stderr 1>&2"}`, nil)
 	out, errOut := captureCommandOutput(t)
-	_, err := runArgs(t, ts, "deploy", "--dry-run")
+	_, err := runArgs(t, ts, "plan")
 	assertNoError(t, err)
 	if !strings.Contains(out.String(), "\nto-stdout\n") || strings.Contains(out.String(), "\nto-stderr\n") {
 		t.Fatalf("stdout = %q", out)
@@ -78,7 +78,7 @@ func TestInstallCommandRunsOnceAndAgainWhenItChanges(t *testing.T) {
 	dir := buildProject(t, `{"workspace": "acme", "project": "demo", "installCommand": "echo installed >> installs.txt", "buildCommand": "echo b >> builds.txt"}`, nil)
 	out, _ := captureCommandOutput(t)
 	for i := 0; i < 3; i++ {
-		_, err := runArgs(t, ts, "deploy", "--dry-run")
+		_, err := runArgs(t, ts, "plan")
 		assertNoError(t, err)
 	}
 	if n := len(lines(filepath.Join(dir, "installs.txt"))); n != 1 {
@@ -87,14 +87,14 @@ func TestInstallCommandRunsOnceAndAgainWhenItChanges(t *testing.T) {
 	if n := len(lines(filepath.Join(dir, "builds.txt"))); n != 3 {
 		t.Fatalf("build ran %d times, want every time", n)
 	}
-	if !strings.Contains(out.String(), "Already installed on this device") {
+	if !strings.Contains(out.String(), "Skipping install") {
 		t.Fatalf("stdout = %q", out)
 	}
 	// a changed command is a new install
 	if err := os.WriteFile(filepath.Join(dir, "futrou.json"), []byte(`{"workspace": "acme", "project": "demo", "installCommand": "echo reinstalled >> installs.txt"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := runArgs(t, ts, "deploy", "--dry-run")
+	_, err := runArgs(t, ts, "plan")
 	assertNoError(t, err)
 	if got := lines(filepath.Join(dir, "installs.txt")); len(got) != 2 || got[1] != "reinstalled" {
 		t.Fatalf("installs = %v", got)
@@ -106,10 +106,10 @@ func TestInstallIsRememberedPerProjectFolder(t *testing.T) {
 	config := `{"workspace": "acme", "project": "demo", "installCommand": "echo x >> installs.txt"}`
 	first := buildProject(t, config, nil)
 	captureCommandOutput(t)
-	_, err := runArgs(t, ts, "deploy", "--dry-run")
+	_, err := runArgs(t, ts, "plan")
 	assertNoError(t, err)
 	second := buildProject(t, config, nil)
-	_, err = runArgs(t, ts, "deploy", "--dry-run")
+	_, err = runArgs(t, ts, "plan")
 	assertNoError(t, err)
 	if len(lines(filepath.Join(first, "installs.txt"))) != 1 || len(lines(filepath.Join(second, "installs.txt"))) != 1 {
 		t.Fatal("each folder is installed once")
@@ -123,7 +123,7 @@ func TestFailedInstallIsNotRememberedAndStopsTheDeploy(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		_, err := runArgs(t, ts, "deploy", "--yes")
 		assertError(t, err)
-		if !strings.Contains(err.Error(), "installCommand") || !strings.Contains(err.Error(), "exit status 3") {
+		if !strings.Contains(err.Error(), "install command") || !strings.Contains(err.Error(), "exit status 3") {
 			t.Fatalf("err = %v", err)
 		}
 	}
@@ -141,7 +141,7 @@ func TestFailedBuildStopsTheDeployBeforeAnyRequest(t *testing.T) {
 	_, errOut := captureCommandOutput(t)
 	_, err := runArgs(t, ts, "deploy", "--yes")
 	assertError(t, err)
-	if !strings.Contains(err.Error(), "buildCommand") || !strings.Contains(errOut.String(), "broken") {
+	if !strings.Contains(err.Error(), "build command") || !strings.Contains(errOut.String(), "broken") {
 		t.Fatalf("err = %v stderr = %q", err, errOut)
 	}
 	if len(c.log) != 0 || len(fake.Staticos) != 0 || len(fake.Log) != 0 {
@@ -153,7 +153,7 @@ func TestBuildRunsBeforeLoginIsNeeded(t *testing.T) {
 	ts, _, _ := deployStaticoServer(t)
 	dir := buildProject(t, `{"workspace": "acme", "project": "demo", "buildCommand": "echo b >> builds.txt"}`, nil)
 	captureCommandOutput(t)
-	_, err := runArgsNoAuth(t, ts, "deploy", "--dry-run")
+	_, err := runArgsNoAuth(t, ts, "plan")
 	assertError(t, err) // not logged in
 	if len(lines(filepath.Join(dir, "builds.txt"))) != 1 {
 		t.Fatal("the build runs before anything else, login included")
@@ -206,7 +206,7 @@ func TestCommandOutputGoesToStderrInJSONMode(t *testing.T) {
 	ts, _, _ := deployStaticoServer(t)
 	buildProject(t, `{"workspace": "acme", "project": "demo", "buildCommand": "echo building"}`, nil)
 	out, errOut := captureCommandOutput(t)
-	_, err := runArgs(t, ts, "--log-format", "json", "deploy", "--dry-run")
+	_, err := runArgs(t, ts, "--log-format", "json", "plan")
 	assertNoError(t, err)
 	if out.Len() != 0 || !strings.Contains(errOut.String(), "building") {
 		t.Fatalf("stdout must stay free for JSON: stdout %q stderr %q", out, errOut)
@@ -223,7 +223,7 @@ func TestProjectCommandsValidation(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ts, c, _ := deployStaticoServer(t)
 			buildProject(t, config, nil)
-			_, err := runArgs(t, ts, "deploy", "--dry-run")
+			_, err := runArgs(t, ts, "plan")
 			assertError(t, err)
 			if len(c.log) != 0 {
 				t.Fatalf("an invalid config must not run or request anything: %v", c.log)

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"futrou-cli/src/logger"
 	"futrou-cli/src/services"
 	"futrou-cli/src/utils"
 )
@@ -25,6 +26,10 @@ const (
 	// An archive holds at most this many files and bytes (a bigger file is an archive of its own).
 	batchFiles = 2000
 	batchBytes = 32 << 20
+	// The files of an upload are shared out over about Workers archives, but
+	// an archive is not smaller than this, as there is a request to every one.
+	minBatchFiles = 500
+	minBatchBytes = 4 << 20
 )
 
 func decode(from, to interface{}) error {
@@ -94,6 +99,17 @@ func (silent) FileStart(string, int64) {}
 func (silent) FileBytes(string, int64) {}
 func (silent) FileDone(string)         {}
 func (silent) End()                    {}
+
+// workingProgress is implemented by a Progress that shows a step that is
+// running, such as a spinner with "Deleting 46 files…", until the next message.
+type workingProgress interface{ Working(text string) }
+
+// working tells progress that a step is running; an empty text ends it.
+func working(p Progress, text string) {
+	if w, ok := p.(workingProgress); ok {
+		w.Working(text)
+	}
+}
 
 // Silent returns the Progress that reports nothing (JSON output).
 func Silent() Progress { return silent{} }
@@ -263,12 +279,54 @@ func (d *Diff) Describe() string {
 	p := d.Plan
 	text := fmt.Sprintf("%d file(s) selected: %d to upload (%s), %d unchanged, %d to delete", len(d.Resolved.Files), len(p.Upload), utils.HumanBytes(p.Bytes()), p.Unchanged, p.Deleted)
 	if p.UnchangedDirs > 0 {
-		text += fmt.Sprintf("; %d unchanged folder(s) skipped", p.UnchangedDirs)
+		text += fmt.Sprintf("; %d unchanged folder(s)", p.UnchangedDirs)
 	}
 	if d.Resolved.Skipped > 0 {
-		text += fmt.Sprintf("; %d hidden or .map file(s) left out", d.Resolved.Skipped)
+		text += fmt.Sprintf("; %d hidden or .map file(s)", d.Resolved.Skipped)
 	}
 	return text
+}
+
+// Include is what the files change, for a plan: "153 files to upload (17.8 MiB),
+// 48 files to delete (4.1 MiB), 392 files unchanged (2.3 MiB)". The sizes of the
+// files to delete and the unchanged ones come from the API; they are left out
+// when it does not send any.
+func (d *Diff) Include() string {
+	p := d.Plan
+	text := fmt.Sprintf("%s to upload (%s), %s to delete%s", files(len(p.Upload)), utils.HumanBytes(p.Bytes()), files(p.Deleted), sizeOf(p.DeletedBytes))
+	if p.Unchanged > 0 {
+		text += fmt.Sprintf(", %s unchanged%s", files(p.Unchanged), sizeOf(p.UnchangedBytes))
+	}
+	return text
+}
+
+// sizeOf is " (4.1 MiB)", or nothing for a size that is not known.
+func sizeOf(bytes int64) string {
+	if bytes <= 0 {
+		return ""
+	}
+	return " (" + utils.HumanBytes(bytes) + ")"
+}
+
+// files is "1 file" or "12 files".
+func files(n int) string {
+	if n == 1 {
+		return "1 file"
+	}
+	return fmt.Sprintf("%d files", n)
+}
+
+// Notes are what the selection left out, for a plan: folders found unchanged
+// without reading them, and hidden or .map files that are never uploaded.
+func (d *Diff) Notes() []string {
+	var notes []string
+	if d.Plan.UnchangedDirs > 0 {
+		notes = append(notes, fmt.Sprintf("%d unchanged folder(s)", d.Plan.UnchangedDirs))
+	}
+	if d.Resolved.Skipped > 0 {
+		notes = append(notes, fmt.Sprintf("%d hidden or .map file(s)", d.Resolved.Skipped))
+	}
+	return notes
 }
 
 // withFileRedirects adds the rules of a _redirects file after the declared ones.
@@ -331,17 +389,17 @@ type Result struct {
 }
 
 // Message is the success line of an upload, the same for `futrou statico upload`
-// and `futrou deploy`.
+// and `futrou up`.
 func (r Result) Message(name string) string {
 	where := ""
 	if r.URL != "" {
-		where = " at " + r.URL
+		where = "\n  Version published at: " + r.URL
 	}
 	switch {
 	case r.Skipped:
 		return fmt.Sprintf("✓ %s is already up to date%s", name, where)
 	case r.Activated:
-		return fmt.Sprintf("✓ %s: version %s is live%s (%d uploaded, %d deleted, %d unchanged)", name, r.Version, where, r.Uploaded, r.Deleted, r.Unchanged)
+		return fmt.Sprintf("✓ %s: version %s is live (%d uploaded, %d deleted, %d unchanged)%s", name, r.Version, r.Uploaded, r.Deleted, r.Unchanged, where)
 	}
 	return fmt.Sprintf("✓ %s: version %s uploaded, not activated (%s)", name, r.Version, ActivateHint(name, r.Version))
 }
@@ -376,6 +434,7 @@ func Upload(c Client, st Statico, local []LocalFile, opts UploadOptions) (*Resul
 	}
 
 	var version StaticoVersion
+	working(progress, "Creating new static version for "+st.Name)
 	status, err := c.RequestInto("POST", st.Path()+"/versions", opts.create(), &version)
 	if err := failed("creating a version", status, err); err != nil {
 		return nil, err
@@ -384,7 +443,7 @@ func Upload(c Client, st Statico, local []LocalFile, opts UploadOptions) (*Resul
 		return nil, fmt.Errorf("creating a version: the API returned no version name")
 	}
 	versionPath := st.Path() + "/versions/" + url.PathEscape(version.Name)
-	progress.Message("Created version " + version.Name)
+	progress.Message(fmt.Sprintf("✓ Created new static version for %s (%s)", st.Name, version.Name))
 
 	var staged *Staged
 	fail := func(cause error) (*Result, error) {
@@ -407,6 +466,7 @@ func Upload(c Client, st Statico, local []LocalFile, opts UploadOptions) (*Resul
 	}
 	// the redirects of the version are set once it exists, before anything is sent
 	if len(opts.Redirects) > 0 {
+		working(progress, "Setting the redirects of the version")
 		status, err := c.RequestInto("PATCH", versionPath, map[string]interface{}{"redirects": opts.Redirects}, &struct{}{})
 		if err := failed("setting the redirects", status, err); err != nil {
 			return fail(err)
@@ -414,6 +474,7 @@ func Upload(c Client, st Statico, local []LocalFile, opts UploadOptions) (*Resul
 	}
 
 	// the version's own files are those compared above, unless a draft was replaced
+	working(progress, "Comparing the files with the new version")
 	remote, err := Hashes(c, st, version)
 	if err != nil {
 		return fail(err)
@@ -432,6 +493,9 @@ func Upload(c Client, st Statico, local []LocalFile, opts UploadOptions) (*Resul
 
 	// what is gone first: a path that changes between a file and a folder must be free
 	deletions := append(append([]string{}, plan.DeleteDirs...), plan.Delete...)
+	if len(deletions) > 0 {
+		working(progress, "Deleting "+files(plan.Deleted))
+	}
 	err = parallel(len(deletions), func(i int) error {
 		path := filePath(storage, version.Name, deletions[i])
 		if i < len(plan.DeleteDirs) {
@@ -443,8 +507,14 @@ func Upload(c Client, st Statico, local []LocalFile, opts UploadOptions) (*Resul
 	if err != nil {
 		return fail(err)
 	}
-	for _, p := range deletions {
-		progress.Message("deleted " + p)
+	// a summary, and with --debug every path
+	if len(deletions) > 0 {
+		if logger.DebugEnabled() {
+			for _, p := range deletions {
+				progress.Message("  - " + p)
+			}
+		}
+		progress.Message(fmt.Sprintf("  ✓ Deleted %s%s", files(plan.Deleted), sizeOf(plan.DeletedBytes)))
 	}
 
 	var total int64
@@ -494,7 +564,9 @@ func Upload(c Client, st Statico, local []LocalFile, opts UploadOptions) (*Resul
 		staged.Remove()
 		return result, nil
 	}
+	working(progress, "Activating version "+version.Name)
 	status, err = c.RequestInto("POST", versionPath+"/activate", nil, &struct{}{})
+	working(progress, "")
 	if err := failed("activating version "+version.Name, status, err); err != nil {
 		return nil, err // the API marks a refused activation failed itself
 	}
@@ -512,7 +584,7 @@ var (
 
 // sendAll sends the files in compressed archives, several at once.
 func sendAll(c Client, storage, version string, files []HashedFile, progress Progress) error {
-	units := batches(files)
+	units := batchesFor(files)
 	return parallel(len(units), func(i int) error { return sendUnit(c, storage, version, units[i], progress) })
 }
 
@@ -538,6 +610,44 @@ func remaining(todo []HashedFile, staged *Staged, previous []HashedFile) []Hashe
 // batchBytes bytes each; a file bigger than batchBytes is a batch of its own.
 // Every batch is sent as one compressed archive.
 func batches(files []HashedFile) [][]HashedFile {
+	return splitBatches(files, batchFiles, batchBytes)
+}
+
+// batchesFor is batches with smaller archives when there are not enough of
+// them to keep every worker busy: the files are shared out over about Workers
+// archives (not smaller than minBatchFiles and minBatchBytes), so that they are
+// packed, sent and unpacked at the same time instead of as one big archive.
+func batchesFor(files []HashedFile) [][]HashedFile {
+	var total int64
+	for _, f := range files {
+		total += f.Size
+	}
+	maxFiles := (len(files) + Workers - 1) / Workers
+	maxBytes := (total + Workers - 1) / Workers
+	return splitBatches(files, clampInt(maxFiles, minBatchFiles, batchFiles), clamp64(maxBytes, minBatchBytes, batchBytes))
+}
+
+func clampInt(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func clamp64(v, lo, hi int64) int64 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func splitBatches(files []HashedFile, maxFiles int, maxBytes int64) [][]HashedFile {
 	var units [][]HashedFile
 	var current []HashedFile
 	var bytes int64
@@ -548,7 +658,7 @@ func batches(files []HashedFile) [][]HashedFile {
 		}
 	}
 	for _, f := range files {
-		if len(current) >= batchFiles || bytes+f.Size > batchBytes {
+		if len(current) >= maxFiles || bytes+f.Size > maxBytes {
 			flush()
 		}
 		current = append(current, f)
