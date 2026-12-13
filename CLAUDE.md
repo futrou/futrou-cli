@@ -99,7 +99,7 @@ declarative `futrou.json` model in `src/config/`, its validators in
   is converted to the node's `if`/`then` rules, with named regex groups that the node fills into `to` (`PathMatcher.Expand`
   in nasua), and is set on the version after it is created, not uploaded.
 - `Resolve` (`files.go`) runs the rules (hidden files/folders and `.map` files found below an include are skipped by default, `defaultExcluded`; a source that names one takes it), adds `page/index.html` copies (HTML to folders), reads `_redirects`; `Stage` copies the
-  result to `.futrou/statico/<name>/<version>`; `Sync`/`Check` (`upload.go`) are used by both `futrou statico deploy`
+  result to `.futrou/statico/<name>/<version>`; `Sync`/`Check` (`upload.go`) are used by both `futrou statico upload`
   and `futrou up` (the deployer has no upload action: a changed website is a normal create/update with `Details`
   lines and an `after` step). `.futrou` is cleared at the start of every deploy and upload except `.futrou/cache` (hash cache, install record: `utils.CacheDir(base)`); `.futrou` and `cache` are created only when something is written, with a self-ignoring `.gitignore`. A failed upload keeps its
   staged files. Progress is `statico.Progress` (`terminal.go`: live batch on a terminal, lines otherwise).
@@ -111,7 +111,7 @@ declarative `futrou.json` model in `src/config/`, its validators in
 
 - Top-level `commands` (`install`, `build`, `dev`, `start`; `Config.Commands`; read with `cfg.Install()` etc.) and the older `installCommand` / `buildCommand` strings, which `commands.*` wins over. `futrou dev` / `futrou start` (`commands/run.go`) run `commands.dev` / `commands.start` after the install. `--skip-install` / `--skip-build` skip them. `runProjectCommands` (`commands/build.go`) runs them with
   `utils.RunShell` (sh -c, cmd /C on Windows) in `Config.BaseDir()`, streaming stdout/stderr, in `deploy` (after validation,
-  before login) and `statico deploy` (before anything). The install is remembered in `<config folder>/.futrou/cache/done-commands.json`
+  before login) and `statico upload` (before anything). The install is remembered in `<config folder>/.futrou/cache/done-commands.json`
   (`utils.CommandDone`), keyed by the command, only after it succeeded; the build runs every time, also with
   `--dry-run`. A failure stops the deploy before any API request. JSON mode sends their output to stderr.
 

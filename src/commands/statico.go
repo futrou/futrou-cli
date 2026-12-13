@@ -32,7 +32,6 @@ var staticoVersionFlags = []cli.Flag{
 	&cli.IntFlag{Name: "default-status", Usage: "Status of a default file answer (default 200)"},
 	&cli.StringFlag{Name: "fallback-file", Usage: "File served for a path that is not found (default /404.html)"},
 	&cli.IntFlag{Name: "fallback-status", Usage: "Status of a fallback answer (default 404)"},
-	&cli.BoolFlag{Name: "dry-run", Usage: "Show what would change without sending anything"},
 }
 
 // staticoCreateFlags apply when an upload creates the website, which it does on the first upload.
@@ -129,9 +128,8 @@ var staticoCommand = &cli.Command{
 			},
 		},
 		{
-			Name:      "deploy",
-			Aliases:   []string{"up"},
-			Usage:     "Upload files as a new version of a statico website and serve it (the first deploy creates the website; the name defaults to the folder)",
+			Name:      "upload",
+			Usage:     "Upload files as a new version of a statico website and serve it (the first upload creates the website; the name defaults to the folder)",
 			ArgsUsage: "[name|id]",
 			Description: "Selects the files with --include (SOURCE or SOURCE:DESTINATION; files, folders and globs relative to the\n" +
 				"   current directory, in order) minus --exclude, sends the ones that differ\n" +
@@ -142,7 +140,7 @@ var staticoCommand = &cli.Command{
 				"   A folder's files land at the root of the website; a file or glob keeps its path (SOURCE:DESTINATION moves it). A _redirects file at the\n" +
 				"   root of the website (Cloudflare Pages syntax) sets the redirects of the version and is not uploaded.\n" +
 				"   --version names the version; an existing version of that name is served instead, without an upload.\n\n" +
-				"   Example: futrou statico deploy --include ./dist --exclude '*.map' docs",
+				"   Example: futrou statico upload --include ./dist --exclude '*.map' docs",
 			Flags: append(append(append([]cli.Flag{workspaceFlag, projectFlag}, staticoSelectFlags...), staticoVersionFlags...), staticoCreateFlags...),
 			Action: func(c *cli.Context) error {
 				return runStaticoDeploy(c)
@@ -150,7 +148,7 @@ var staticoCommand = &cli.Command{
 		},
 		{
 			Name:      "version",
-			Usage:     "List and serve the versions of a statico website",
+			Usage:     "List, serve and delete the versions of a statico website",
 			ArgsUsage: "[name|id]",
 			// without a subcommand it lists, so `statico versions docs` keeps working
 			Flags:  []cli.Flag{workspaceFlag, projectFlag},
@@ -166,9 +164,17 @@ var staticoCommand = &cli.Command{
 				{
 					Name:      "activate",
 					Usage:     "Serve a version of a statico website (an older one is a rollback)",
-					ArgsUsage: "[name|id]",
+					ArgsUsage: "[name|id] [version]",
 					Flags:     staticoActivateFlags,
 					Action:    staticoActivateAction,
+				},
+				{
+					Name:      "rm",
+					Usage:     "Delete a version of a statico website with its files (the served version cannot be deleted)",
+					ArgsUsage: "[name|id] [version]",
+					Flags: []cli.Flag{workspaceFlag, projectFlag,
+						&cli.StringFlag{Name: "version", Usage: "Name of the version to delete (see: futrou statico version ls); also accepted as the second value"}},
+					Action: staticoVersionRmAction,
 				},
 			},
 		},
@@ -177,29 +183,31 @@ var staticoCommand = &cli.Command{
 			Name:      "activate",
 			Hidden:    true,
 			Usage:     "Serve a version of a statico website (an older one is a rollback)",
-			ArgsUsage: "[name|id]",
+			ArgsUsage: "[name|id] [version]",
 			Flags:     staticoActivateFlags,
 			Action:    staticoActivateAction,
 		},
 		{
 			Name:      "download",
-			Usage:     "Download a version of a statico website (the served one by default) as <name>-<version>.tar.gz",
-			ArgsUsage: "[name|id]",
+			Usage:     "Download a version of a statico website (the latest one by default) as <name>-<version>.tar.gz, or into the file or folder given (.zip makes a zip)",
+			ArgsUsage: "[name|id] [file|folder]",
 			Flags: []cli.Flag{workspaceFlag, projectFlag,
-				&cli.StringFlag{Name: "version", Usage: "Version to download (default: the served one)"}},
+				&cli.StringFlag{Name: "version", Usage: "Version to download (default: the latest; \"active\" is the served one)"}},
 			Action: func(c *cli.Context) error {
 				client, st, err := staticoTarget(c)
 				if err != nil {
 					return err
 				}
-				version, err := statico.DownloadArchive(client, *st, c.String("version"), "")
+				target := strings.TrimSpace(c.Args().Get(1))
+				version, err := statico.DownloadArchive(client, *st, c.String("version"), target)
 				if err != nil {
 					return err
 				}
+				file := statico.ArchivePath(*st, version, target)
 				if isJSON(c) {
-					return printJSON(map[string]string{"version": version, "file": statico.ArchiveName(*st, version)})
+					return printJSON(map[string]string{"version": version, "file": file})
 				}
-				fmt.Printf("✓ Downloaded version %s of %s to %s\n", version, st.Name, statico.ArchiveName(*st, version))
+				fmt.Printf("✓ Downloaded version %s of %s to %s\n", version, st.Name, file)
 				return nil
 			},
 		},
@@ -207,14 +215,34 @@ var staticoCommand = &cli.Command{
 }
 
 var staticoActivateFlags = []cli.Flag{workspaceFlag, projectFlag,
-	&cli.StringFlag{Name: "version", Required: true, Usage: "Name of the version to serve (see: futrou statico version ls)"}}
+	&cli.StringFlag{Name: "version", Usage: "Name of the version to serve (see: futrou statico version ls); also accepted as the second value"}}
+
+// staticoVersionTarget resolves the website and the version named by --version
+// or, without it, by the second value (`<name|id> <version>`).
+func staticoVersionTarget(c *cli.Context) (*services.ApiClient, *statico.Statico, string, error) {
+	version := strings.TrimSpace(c.String("version"))
+	ref := strings.TrimSpace(c.Args().First())
+	if version == "" {
+		version = strings.TrimSpace(c.Args().Get(1))
+	}
+	if version == "" {
+		return nil, nil, "", fmt.Errorf("version required: --version <name> or <name|id> <version> (see: futrou statico version ls)")
+	}
+	if ref == "" {
+		var err error
+		if ref, err = defaultStaticoName(); err != nil {
+			return nil, nil, "", err
+		}
+	}
+	client, st, err := staticoTargetNamed(c, ref)
+	return client, st, version, err
+}
 
 func staticoActivateAction(c *cli.Context) error {
-	client, st, err := staticoTarget(c)
+	client, st, version, err := staticoVersionTarget(c)
 	if err != nil {
 		return err
 	}
-	version := c.String("version")
 	if err := statico.ActivateVersion(client, *st, version); err != nil {
 		return err
 	}
@@ -222,6 +250,21 @@ func staticoActivateAction(c *cli.Context) error {
 		return printJSON(map[string]string{"version": version, "url": st.URL()})
 	}
 	fmt.Printf("✓ %s: version %s is live%s\n", st.Name, version, publishedAt(st.URL()))
+	return nil
+}
+
+func staticoVersionRmAction(c *cli.Context) error {
+	client, st, version, err := staticoVersionTarget(c)
+	if err != nil {
+		return err
+	}
+	if err := statico.DeleteVersion(client, *st, version); err != nil {
+		return err
+	}
+	if isJSON(c) {
+		return printJSON(map[string]string{"status": "deleted", "version": version})
+	}
+	fmt.Printf("✓ %s: version %s deleted\n", st.Name, version)
 	return nil
 }
 
@@ -527,33 +570,6 @@ func runStaticoDeploy(c *cli.Context) error {
 	}
 	if !isJSON(c) {
 		opts.Progress = utils.NewTransferProgress(os.Stdout, utils.IsTerminal(os.Stdout))
-	}
-
-	if c.Bool("dry-run") {
-		diff, err := statico.Check(client, st, base, sel, opts)
-		if err != nil {
-			return err
-		}
-		if st == nil {
-			fmt.Printf("The statico website %s does not exist yet: the upload would create it\n", name)
-		}
-		fmt.Println(diff.Describe())
-		for _, f := range diff.Plan.Upload {
-			fmt.Printf("  ↑ %s\n", f.Path)
-		}
-		for _, p := range diff.Plan.Delete {
-			fmt.Printf("  ✗ %s\n", p)
-		}
-		if n := len(diff.Options.Redirects); n > 0 {
-			fmt.Printf("  %d redirect(s)\n", n)
-		}
-		for _, w := range diff.Resolved.Warnings {
-			fmt.Printf("  warning: %s\n", w)
-		}
-		if !diff.Changed() {
-			fmt.Printf("%s is already up to date\n", name)
-		}
-		return nil
 	}
 	if st == nil {
 		// find out the files are fine before a website is made for them

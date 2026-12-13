@@ -69,7 +69,7 @@ The project is described in the first of these files found in the current direct
   - Runs in the config's folder, and again only when the command, a lock file or a manifest of a common package manager (package-lock.json, yarn.lock, pnpm-lock.yaml, go.sum, Cargo.lock, ...) changes, node_modules is gone, or it failed.
   - Its output is streamed, and a failure stops the deploy before any request.
 - **`commands.build`** (for example `npx astro build`; also spelled `buildCommand`); **`commands.dev`** and **`commands.start`** are run by `futrou dev` and `futrou start`:
-  - Runs before every `futrou up` and `futrou statico deploy`, also with `futrou plan`.
+  - Runs before every `futrou up` and `futrou statico upload`, also with `futrou plan`.
   - With both set, `futrou up` alone builds and deploys.
 - A serverlet's `needs` lists the serverlets it waits for: `db`, `db:started` or `db:healthy`. They are created after, and deleted before, the ones they need.
 - Like services in Docker Compose, `networks`, `storages`, `statico`, `serverlets`, `proxies`, `dns` and `crons` can be a list of items or an object whose keys are the names (the domain for `proxies` and `dns`): `serverlets: { web: { image: nginx } }`. A `name` inside an item wins over its key. The CLI itself writes lists.
@@ -214,11 +214,12 @@ futrou cron logs tail <name|id> [--workspace|-w <string>] [--project|-p <string>
 futrou statico ls [--workspace|-w <string>] [--project|-p <string>]                    # List statico websites (--project: only one project)
 futrou statico show <name|id> [--workspace|-w <string>] [--project|-p <string>]        # Show a statico website by name or ID, with its versions
 futrou statico rm <name|id> [--workspace|-w <string>] [--project|-p <string>]          # Delete a statico website with all its versions and files
-futrou statico deploy|up [name|id] [--workspace|-w <string>] [--project|-p <string>] [--include|-i <string>...] [--exclude|-e <string>...] [--version <string>] [--empty] [--activate=false] [--html-to-folders=false] [--default-file <string>] [--default-status <int>] [--fallback-file <string>] [--fallback-status <int>] [--dry-run] [--region <string>] [--public=false]  # Upload files as a new version of a statico website and serve it (the first deploy creates the website; the name defaults to the folder)
-futrou statico version [name|id] [--workspace|-w <string>] [--project|-p <string>]     # List and serve the versions of a statico website
+futrou statico upload [name|id] [--workspace|-w <string>] [--project|-p <string>] [--include|-i <string>...] [--exclude|-e <string>...] [--version <string>] [--empty] [--activate=false] [--html-to-folders=false] [--default-file <string>] [--default-status <int>] [--fallback-file <string>] [--fallback-status <int>] [--region <string>] [--public=false]  # Upload files as a new version of a statico website and serve it (the first upload creates the website; the name defaults to the folder)
+futrou statico version [name|id] [--workspace|-w <string>] [--project|-p <string>]     # List, serve and delete the versions of a statico website
 futrou statico version ls [name|id] [--workspace|-w <string>] [--project|-p <string>]  # List all the versions of a statico website, newest first
-futrou statico version activate [name|id] [--workspace|-w <string>] [--project|-p <string>] --version <string>  # Serve a version of a statico website (an older one is a rollback)
-futrou statico download [name|id] [--workspace|-w <string>] [--project|-p <string>] [--version <string>]  # Download a version of a statico website (the served one by default) as <name>-<version>.tar.gz
+futrou statico version activate [name|id] [version] [--workspace|-w <string>] [--project|-p <string>] [--version <string>]  # Serve a version of a statico website (an older one is a rollback)
+futrou statico version rm [name|id] [version] [--workspace|-w <string>] [--project|-p <string>] [--version <string>]  # Delete a version of a statico website with its files (the served version cannot be deleted)
+futrou statico download [name|id] [file|folder] [--workspace|-w <string>] [--project|-p <string>] [--version <string>]  # Download a version of a statico website (the latest one by default) as <name>-<version>.tar.gz, or into the file or folder given (.zip makes a zip)
 
 futrou logs <name-or-id> [--type|-t <string>] [--instance <string>] [--ls] [LOG-OPTIONS]  # Browse logs of all services
 futrou upgrade [version]                                                                  # Upgrade Futrou CLI to the latest or a specific version

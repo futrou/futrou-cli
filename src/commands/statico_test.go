@@ -91,10 +91,10 @@ func TestStaticoCommandErrors(t *testing.T) {
 		want string
 	}{
 		"unknown website":          {[]string{"statico", "show", "nope"}, "not found"},
-		"deploy an empty folder":   {[]string{"statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "--include", ".", "docs"}, "matches no files"},
-		"deploy without include":   {[]string{"statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "docs"}, "no files or folders were included"},
-		"deploy only an exclude":   {[]string{"statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "--exclude", "*.map", "docs"}, "no files or folders were included"},
-		"deploy missing include":   {[]string{"statico", "deploy", "--include", "nope", "docs"}, "does not exist"},
+		"deploy an empty folder":   {[]string{"statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "--include", ".", "docs"}, "matches no files"},
+		"deploy without include":   {[]string{"statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "docs"}, "no files or folders were included"},
+		"deploy only an exclude":   {[]string{"statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "--exclude", "*.map", "docs"}, "no files or folders were included"},
+		"deploy missing include":   {[]string{"statico", "upload", "--include", "nope", "docs"}, "does not exist"},
 		"activate needs --version": {[]string{"statico", "activate", "docs"}, "version"},
 		"activate unknown version": {[]string{"statico", "activate", "--version", "nope", "docs"}, ""},
 		"download unknown version": {[]string{"statico", "download", "--version", "nope", "docs"}, ""},
@@ -122,7 +122,7 @@ func TestStaticoUploadSendsTheIncludedFolderAndActivates(t *testing.T) {
 	writeTree(t, dir, map[string]string{"dist/index.html": "<h1>", "dist/app.js": "js", "dist/app.js.map": "map", "dist/img/a.png": "png"})
 	withWorkingDirectory(t, dir)
 
-	out, err := runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", "./dist:./", "--exclude", "./dist/*.map", "docs")
+	out, err := runArgs(t, ts, "statico", "upload", "--html-to-folders=false", "--include", "./dist:./", "--exclude", "./dist/*.map", "docs")
 	assertNoError(t, err)
 	assertContains(t, out, "is live (3 uploaded, 0 deleted, 0 unchanged)\n  Version published at: https://"+mock.PublicDomain(fake.Statico("docs")))
 	got := fake.ActiveFiles("docs")
@@ -140,7 +140,7 @@ func TestStaticoUploadIncludeOfAFolderWithoutADestinationIsItsFilesAtTheRoot(t *
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"dist/index.html": "i", "other/a.txt": "a"})
 	withWorkingDirectory(t, dir)
-	_, err := runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", "./dist", "--include", "./other/a.txt:renamed.txt", "docs")
+	_, err := runArgs(t, ts, "statico", "upload", "--html-to-folders=false", "--include", "./dist", "--include", "./other/a.txt:renamed.txt", "docs")
 	assertNoError(t, err)
 	want := map[string]string{"index.html": "i", "renamed.txt": "a"}
 	if got := fake.ActiveFiles("docs"); !reflect.DeepEqual(got, want) {
@@ -154,7 +154,7 @@ func TestStaticoUploadExcludesRunAfterTheIncludes(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"src/a.js": "a", "src/b.css": "b", "src/c.html": "c", "src/img/d.jpg": "d"})
 	withWorkingDirectory(t, dir)
-	_, err := runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", "./src:./", "--exclude", "./src/*.{js,css}", "--exclude", "./src/img", "docs")
+	_, err := runArgs(t, ts, "statico", "upload", "--html-to-folders=false", "--include", "./src:./", "--exclude", "./src/*.{js,css}", "--exclude", "./src/img", "docs")
 	assertNoError(t, err)
 	if got := fake.ActiveFiles("docs"); !reflect.DeepEqual(got, map[string]string{"c.html": "c"}) {
 		t.Fatalf("served = %v", got)
@@ -167,7 +167,7 @@ func TestStaticoUploadIncludesAreRunInTheOrderGiven(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"a/index.html": "from a", "b/index.html": "from b"})
 	withWorkingDirectory(t, dir)
-	_, err := runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", "./a:./", "--include", "./b:./", "docs")
+	_, err := runArgs(t, ts, "statico", "upload", "--html-to-folders=false", "--include", "./a:./", "--include", "./b:./", "docs")
 	assertNoError(t, err)
 	if got := fake.ActiveFiles("docs")["index.html"]; got != "from b" {
 		t.Fatalf("the later include wins: %q", got)
@@ -180,7 +180,7 @@ func TestStaticoFlagValuesWithCommasAreNotSplit(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"a,b/index.html": "i", "a.js": "x", "a.css": "y", "a.txt": "z"})
 	withWorkingDirectory(t, dir)
-	_, err := runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", "./a,b:./", "--include", "./a.{js,css,txt}:./", "--exclude", "./a.{js,css}", "docs")
+	_, err := runArgs(t, ts, "statico", "upload", "--html-to-folders=false", "--include", "./a,b:./", "--include", "./a.{js,css,txt}:./", "--exclude", "./a.{js,css}", "docs")
 	assertNoError(t, err)
 	want := map[string]string{"index.html": "i", "a.txt": "z"}
 	if got := fake.ActiveFiles("docs"); !reflect.DeepEqual(got, want) {
@@ -194,7 +194,7 @@ func TestStaticoUploadPositionalPathsAndAnswers(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"dist/index.html": "i"})
 	withWorkingDirectory(t, dir)
-	_, err := runArgs(t, ts, "statico", "deploy", "--version", "release-1", "--default-file", "/home.html", "--default-status", "200",
+	_, err := runArgs(t, ts, "statico", "upload", "--version", "release-1", "--default-file", "/home.html", "--default-status", "200",
 		"--fallback-file", "/index.html", "--fallback-status", "200", "--include", "./dist:./", "docs")
 	assertNoError(t, err)
 	v := fake.Statico("docs").Versions[0]
@@ -208,7 +208,7 @@ func TestStaticoCommandsAreDeployVersionDownloadAndTheWebsiteBasics(t *testing.T
 	for _, cmd := range staticoCommand.Subcommands {
 		names = append(names, cmd.Name)
 	}
-	if want := []string{"ls", "show", "rm", "deploy", "version", "activate", "download"}; !reflect.DeepEqual(names, want) {
+	if want := []string{"ls", "show", "rm", "upload", "version", "activate", "download"}; !reflect.DeepEqual(names, want) {
 		t.Fatalf("commands = %v, want %v (upload, sync and create are part of deploy)", names, want)
 	}
 }
@@ -236,12 +236,12 @@ func TestStaticoUploadCopiesPagesAsFolderIndexesUnlessTurnedOff(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"site/index.html": "home", "site/about.html": "about"})
 	withWorkingDirectory(t, dir)
-	_, err := runArgs(t, ts, "statico", "deploy", "--include", "./site:./", "docs")
+	_, err := runArgs(t, ts, "statico", "upload", "--include", "./site:./", "docs")
 	assertNoError(t, err)
 	if got := fake.ActiveFiles("docs"); got["about/index.html"] != "about" || got["about.html"] != "about" {
 		t.Fatalf("served = %v", got)
 	}
-	_, err = runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", "./site:./", "plain")
+	_, err = runArgs(t, ts, "statico", "upload", "--html-to-folders=false", "--include", "./site:./", "plain")
 	assertNoError(t, err)
 	if got := fake.ActiveFiles("plain"); len(got) != 2 {
 		t.Fatalf("--no-html-to-folders: served = %v", got)
@@ -254,7 +254,7 @@ func TestStaticoUploadReadsTheRedirectsFile(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"site/index.html": "i", "site/_redirects": "/old /new 301\n/blog/* /news/:splat\n/x /y 200\n"})
 	withWorkingDirectory(t, dir)
-	out, err := runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", "./site:./", "docs")
+	out, err := runArgs(t, ts, "statico", "upload", "--html-to-folders=false", "--include", "./site:./", "docs")
 	assertNoError(t, err)
 	assertContains(t, out, "warning: _redirects line 3")
 	if _, served := fake.ActiveFiles("docs")["_redirects"]; served {
@@ -271,7 +271,7 @@ func TestStaticoUploadShowsProgressForEveryFile(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"a.txt": "aaaa", "b.txt": "bb"})
 	withWorkingDirectory(t, dir)
-	out, err := runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", ".:./", "docs")
+	out, err := runArgs(t, ts, "statico", "upload", "--html-to-folders=false", "--include", ".:./", "docs")
 	assertNoError(t, err)
 	for _, want := range []string{"Uploading 2 files", "Uploaded 2 files"} {
 		assertContains(t, out, want)
@@ -288,7 +288,7 @@ func TestStaticoUploadClearsFutrouAndKeepsTheStagedFilesOfAFailure(t *testing.T)
 	writeTree(t, dir, map[string]string{"index.html": "i", ".futrou/statico/old/v1/x": "stale", ".futrou/tmp/y": "stale"})
 	withWorkingDirectory(t, dir)
 	fake.FailWrites = 500
-	_, err := runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", ".:./", "--exclude", ".futrou", "docs")
+	_, err := runArgs(t, ts, "statico", "upload", "--html-to-folders=false", "--include", ".:./", "--exclude", ".futrou", "docs")
 	assertError(t, err)
 	if _, statErr := os.Stat(filepath.Join(dir, ".futrou", "statico", "old")); !os.IsNotExist(statErr) {
 		t.Fatal("the leftovers of earlier runs must be cleared first")
@@ -307,29 +307,14 @@ func TestStaticoUploadSecondRunIsUpToDateAndSendsNothing(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"index.html": "i"})
 	withWorkingDirectory(t, dir)
-	_, err := runArgs(t, ts, "statico", "deploy", "--include", ".", "docs")
+	_, err := runArgs(t, ts, "statico", "upload", "--include", ".", "docs")
 	assertNoError(t, err)
 	puts := fake.Count("PUT", "/v2/storages/")
-	out, err := runArgs(t, ts, "statico", "deploy", "--include", ".", "docs")
+	out, err := runArgs(t, ts, "statico", "upload", "--include", ".", "docs")
 	assertNoError(t, err)
 	assertContains(t, out, "already up to date")
 	if fake.Count("PUT", "/v2/storages/") != puts || len(fake.Statico("docs").Versions) != 1 {
 		t.Fatal("an unchanged folder must send nothing and create no version")
-	}
-}
-
-func TestStaticoUploadDryRunChangesNothing(t *testing.T) {
-	ts, fake := staticoServer(t)
-	fake.AddStatico("docs", map[string]string{"old.txt": "o"})
-	dir := t.TempDir()
-	writeTree(t, dir, map[string]string{"new.txt": "n"})
-	withWorkingDirectory(t, dir)
-	out, err := runArgs(t, ts, "statico", "deploy", "--dry-run", "--include", ".", "docs")
-	assertNoError(t, err)
-	assertContains(t, out, "↑ new.txt")
-	assertContains(t, out, "✗ old.txt")
-	if len(fake.Statico("docs").Versions) != 1 || fake.Count("POST", "/v2/staticos/") != 0 {
-		t.Fatal("a dry run changed something")
 	}
 }
 
@@ -339,7 +324,7 @@ func TestStaticoDeployNotActivatedThenServedByVersion(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"index.html": "v2"})
 	withWorkingDirectory(t, dir)
-	out, err := runArgs(t, ts, "statico", "deploy", "--activate=false", "--include", ".", "docs")
+	out, err := runArgs(t, ts, "statico", "upload", "--activate=false", "--include", ".", "docs")
 	assertNoError(t, err)
 	assertContains(t, out, "not activated")
 	if fake.ActiveFiles("docs")["index.html"] != "v1" {
@@ -347,7 +332,7 @@ func TestStaticoDeployNotActivatedThenServedByVersion(t *testing.T) {
 	}
 	// naming an existing version serves it, without an upload
 	puts := fake.Count("PUT", "/v2/storages/") + fake.Archives
-	out, err = runArgs(t, ts, "statico", "deploy", "--version", "v2", "docs")
+	out, err = runArgs(t, ts, "statico", "upload", "--version", "v2", "docs")
 	assertNoError(t, err)
 	assertContains(t, out, "version v2 is live")
 	if fake.ActiveFiles("docs")["index.html"] != "v2" || fake.Count("PUT", "/v2/storages/")+fake.Archives != puts {
@@ -361,7 +346,7 @@ func TestStaticoDeployWithANewVersionNameUploadsIt(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"index.html": "named"})
 	withWorkingDirectory(t, dir)
-	_, err := runArgs(t, ts, "statico", "deploy", "--version", "release-9", "--include", ".", "docs")
+	_, err := runArgs(t, ts, "statico", "upload", "--version", "release-9", "--include", ".", "docs")
 	assertNoError(t, err)
 	if fake.Statico("docs").Versions[len(fake.Statico("docs").Versions)-1].Name != "release-9" || fake.ActiveFiles("docs")["index.html"] != "named" {
 		t.Fatalf("versions = %+v", fake.Statico("docs").Versions)
@@ -374,7 +359,7 @@ func TestStaticoDeployBooleanFlagsDefaultToTrue(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"about.html": "a"})
 	withWorkingDirectory(t, dir)
-	_, err := runArgs(t, ts, "statico", "deploy", "--activate=true", "--html-to-folders=true", "--include", ".:./", "docs")
+	_, err := runArgs(t, ts, "statico", "upload", "--activate=true", "--html-to-folders=true", "--include", ".:./", "docs")
 	assertNoError(t, err)
 	if got := fake.ActiveFiles("docs"); got["about/index.html"] != "a" {
 		t.Fatalf("served = %v", got)
@@ -388,7 +373,7 @@ func TestStaticoActivateServesTheVersionNamed(t *testing.T) {
 	withWorkingDirectory(t, dir)
 	for _, content := range []string{"v2", "v3"} {
 		writeTree(t, dir, map[string]string{"index.html": content})
-		_, err := runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", "index.html", "docs")
+		_, err := runArgs(t, ts, "statico", "upload", "--html-to-folders=false", "--include", "index.html", "docs")
 		assertNoError(t, err)
 	}
 	out, err := runArgs(t, ts, "statico", "activate", "--version", "v1", "docs")
@@ -415,7 +400,7 @@ func TestStaticoNotActivatedHintIsACommandThatWorks(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"index.html": "v9"})
 	withWorkingDirectory(t, dir)
-	out, err := runArgs(t, ts, "statico", "deploy", "--activate=false", "--version", "v9", "--include", ".", "docs")
+	out, err := runArgs(t, ts, "statico", "upload", "--activate=false", "--version", "v9", "--include", ".", "docs")
 	assertNoError(t, err)
 	start := strings.Index(out, "(futrou ")
 	end := start + strings.Index(out[start:], ")")
@@ -446,7 +431,7 @@ func TestStaticoVersionGroupAndItsOlderNames(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"index.html": "v2"})
 	withWorkingDirectory(t, dir)
-	_, err := runArgs(t, ts, "statico", "deploy", "--include", ".", "docs")
+	_, err := runArgs(t, ts, "statico", "upload", "--include", ".", "docs")
 	assertNoError(t, err)
 	for _, args := range [][]string{
 		{"statico", "version", "ls", "docs"},
@@ -495,7 +480,7 @@ func TestStaticoUploadUsesTheDeclaredWebsite(t *testing.T) {
 	}
 	withWorkingDirectory(t, dir)
 	ts.on("GET", "/v2/workspaces", respond(200, []any{map[string]any{"id": testWorkspaceID, "name": "acme"}}))
-	_, err := runArgs(t, ts, "statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "docs")
+	_, err := runArgs(t, ts, "statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "docs")
 	assertNoError(t, err)
 	got := fake.ActiveFiles("docs")
 	if len(got) != 1 || got["index.html"] != "i" {
@@ -521,7 +506,7 @@ func TestStaticoUploadExcludeRefinesTheDeclaredSelection(t *testing.T) {
 	}
 	withWorkingDirectory(t, dir)
 	ts.on("GET", "/v2/workspaces", respond(200, []any{map[string]any{"id": testWorkspaceID, "name": "acme"}}))
-	_, err := runArgs(t, ts, "statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "--exclude", "./public/*.bin", "docs")
+	_, err := runArgs(t, ts, "statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "--exclude", "./public/*.bin", "docs")
 	assertNoError(t, err)
 	if got := fake.ActiveFiles("docs"); len(got) != 1 || got["index.html"] != "i" {
 		t.Fatalf("served = %v", got)
@@ -534,7 +519,7 @@ func TestStaticoUploadJSONOutput(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"a.txt": "a"})
 	withWorkingDirectory(t, dir)
-	out, err := runArgs(t, ts, "--log-format", "json", "statico", "deploy", "--include", ".", "docs")
+	out, err := runArgs(t, ts, "--log-format", "json", "statico", "upload", "--include", ".", "docs")
 	assertNoError(t, err)
 	assertContains(t, out, `\"uploaded\": 1`)
 	assertContains(t, out, `\"activated\": true`)
@@ -587,7 +572,7 @@ func TestStaticoDownloadASpecificVersion(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"new.txt": "n"})
 	withWorkingDirectory(t, dir)
-	_, err := runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", "new.txt", "docs")
+	_, err := runArgs(t, ts, "statico", "upload", "--html-to-folders=false", "--include", "new.txt", "docs")
 	assertNoError(t, err)
 	_, err = runArgs(t, ts, "statico", "download", "--version", "v1", "docs")
 	assertNoError(t, err)
@@ -625,18 +610,18 @@ func TestStaticoUploadPrintsTheDomainOfTheWebsite(t *testing.T) {
 	withWorkingDirectory(t, dir)
 	url := "https://" + mock.PublicDomain(st)
 
-	out, err := runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", ".:./", "docs")
+	out, err := runArgs(t, ts, "statico", "upload", "--html-to-folders=false", "--include", ".:./", "docs")
 	assertNoError(t, err)
 	assertContains(t, out, "✓ docs: version v1 is live (1 uploaded, 0 deleted, 0 unchanged)\n  Version published at: "+url)
 
 	// nothing changed: the success message still says where it is
-	out, err = runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", ".:./", "docs")
+	out, err = runArgs(t, ts, "statico", "upload", "--html-to-folders=false", "--include", ".:./", "docs")
 	assertNoError(t, err)
 	assertContains(t, out, "✓ docs is already up to date\n  Version published at: "+url)
 
 	// a version that is not activated is not served, so there is no address to print
 	writeTree(t, dir, map[string]string{"index.html": "changed"})
-	out, err = runArgs(t, ts, "statico", "deploy", "--activate=false", "--html-to-folders=false", "--include", ".:./", "docs")
+	out, err = runArgs(t, ts, "statico", "upload", "--activate=false", "--html-to-folders=false", "--include", ".:./", "docs")
 	assertNoError(t, err)
 	assertContains(t, out, "uploaded, not activated")
 	if strings.Contains(out, "https://") {
@@ -651,7 +636,7 @@ func TestStaticoUploadWithoutADomainFromTheAPIPrintsNoAddress(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"index.html": "i"})
 	withWorkingDirectory(t, dir)
-	out, err := runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", ".:./", "docs")
+	out, err := runArgs(t, ts, "statico", "upload", "--html-to-folders=false", "--include", ".:./", "docs")
 	assertNoError(t, err)
 	assertContains(t, out, "✓ docs: version v1 is live (")
 	if strings.Contains(out, " at ") || strings.Contains(out, "https://") {
@@ -665,7 +650,7 @@ func TestStaticoUploadJSONOutputHasTheURL(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"a.txt": "a"})
 	withWorkingDirectory(t, dir)
-	out, err := runArgs(t, ts, "--log-format", "json", "statico", "deploy", "--include", ".:./", "docs")
+	out, err := runArgs(t, ts, "--log-format", "json", "statico", "upload", "--include", ".:./", "docs")
 	assertNoError(t, err)
 	assertContains(t, out, `\"url\": \"https://`+mock.PublicDomain(st)+`\"`)
 }
@@ -715,7 +700,7 @@ func firstUploadProject(t *testing.T) string {
 func TestStaticoFirstUploadCreatesTheWebsite(t *testing.T) {
 	ts, fake := staticoServer(t)
 	firstUploadProject(t)
-	out, err := runArgs(t, ts, "statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "--html-to-folders=false", "--include", "./dist:./", "docs")
+	out, err := runArgs(t, ts, "statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "--html-to-folders=false", "--include", "./dist:./", "docs")
 	assertNoError(t, err)
 	assertContains(t, out, "✓ Created statico website docs")
 	assertContains(t, out, "Version published at: https://")
@@ -728,7 +713,7 @@ func TestStaticoFirstUploadCreatesTheWebsite(t *testing.T) {
 	}
 	// the second upload finds it and creates nothing
 	before := len(fake.Created)
-	out, err = runArgs(t, ts, "statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "--html-to-folders=false", "--include", "./dist:./", "docs")
+	out, err = runArgs(t, ts, "statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "--html-to-folders=false", "--include", "./dist:./", "docs")
 	assertNoError(t, err)
 	if len(fake.Created) != before || strings.Contains(out, "Created statico website") {
 		t.Fatalf("an existing website is not created again:\n%s", out)
@@ -739,7 +724,7 @@ func TestStaticoFirstUploadCreatesTheWebsite(t *testing.T) {
 func TestStaticoFirstUploadOptionsPrivateAndRegion(t *testing.T) {
 	ts, fake := staticoServer(t)
 	firstUploadProject(t)
-	_, err := runArgs(t, ts, "statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "--public=false", "--region", "europe", "--include", "./dist:./", "docs")
+	_, err := runArgs(t, ts, "statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "--public=false", "--region", "europe", "--include", "./dist:./", "docs")
 	assertNoError(t, err)
 	created := fake.Created[0]
 	if created["public"] != false || created["region"] != "europe" || created["name"] != "docs" {
@@ -757,7 +742,7 @@ func TestStaticoFirstUploadUsesTheDeclaredWebsiteSettings(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "futrou.json"), []byte(config), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := runArgs(t, ts, "statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "docs")
+	_, err := runArgs(t, ts, "statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "docs")
 	assertNoError(t, err)
 	created := fake.Created[0]
 	if created["public"] != false || created["regionId"] != "reg-1" {
@@ -766,7 +751,7 @@ func TestStaticoFirstUploadUsesTheDeclaredWebsiteSettings(t *testing.T) {
 	// a flag still wins over the config
 	fake.Staticos = nil
 	fake.Created = nil
-	_, err = runArgs(t, ts, "statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "--public=true", "docs")
+	_, err = runArgs(t, ts, "statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "--public=true", "docs")
 	assertNoError(t, err)
 	if fake.Created[0]["public"] != true {
 		t.Fatalf("create body = %v", fake.Created[0])
@@ -776,32 +761,17 @@ func TestStaticoFirstUploadUsesTheDeclaredWebsiteSettings(t *testing.T) {
 func TestStaticoSyncUpAlsoCreatesTheWebsite(t *testing.T) {
 	ts, fake := staticoServer(t)
 	firstUploadProject(t)
-	_, err := runArgs(t, ts, "statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "--include", "./dist:./", "docs")
+	_, err := runArgs(t, ts, "statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "--include", "./dist:./", "docs")
 	assertNoError(t, err)
 	if fake.Statico("docs") == nil || len(fake.ActiveFiles("docs")) == 0 {
 		t.Fatal("sync up creates the website on its first run")
 	}
 }
 
-func TestStaticoDryRunDoesNotCreateTheWebsite(t *testing.T) {
-	ts, fake := staticoServer(t)
-	firstUploadProject(t)
-	out, err := runArgs(t, ts, "statico", "deploy", "--dry-run", "--workspace", testWorkspaceID, "--project", testProjectID, "--html-to-folders=false", "--include", "./dist:./", "docs")
-	assertNoError(t, err)
-	assertContains(t, out, "does not exist yet: the upload would create it")
-	assertContains(t, out, "2 file(s) selected: 2 to upload")
-	if len(fake.Staticos) != 0 || len(fake.Created) != 0 {
-		t.Fatal("a dry run must not create the website")
-	}
-	if _, err := os.Stat(".futrou"); err == nil {
-		t.Fatal("a dry run stages nothing")
-	}
-}
-
 func TestStaticoUploadToAnIDThatDoesNotExistIsAnErrorNotACreate(t *testing.T) {
 	ts, fake := staticoServer(t)
 	firstUploadProject(t)
-	_, err := runArgs(t, ts, "statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "--include", "./dist:./", "00000000-0000-4000-8000-0000000000ff")
+	_, err := runArgs(t, ts, "statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "--include", "./dist:./", "00000000-0000-4000-8000-0000000000ff")
 	assertError(t, err)
 	if !strings.Contains(err.Error(), "not found") || len(fake.Staticos) != 0 {
 		t.Fatalf("err = %v staticos = %d", err, len(fake.Staticos))
@@ -811,7 +781,7 @@ func TestStaticoUploadToAnIDThatDoesNotExistIsAnErrorNotACreate(t *testing.T) {
 func TestStaticoFirstUploadWithBadFilesCreatesNothing(t *testing.T) {
 	ts, fake := staticoServer(t)
 	firstUploadProject(t)
-	_, err := runArgs(t, ts, "statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "--include", "./missing:./", "docs")
+	_, err := runArgs(t, ts, "statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "--include", "./missing:./", "docs")
 	assertError(t, err)
 	if len(fake.Staticos) != 0 {
 		t.Fatal("a selection that matches nothing must not leave an empty website behind")
@@ -822,7 +792,7 @@ func TestStaticoFirstUploadFailsClearlyWhenTheWebsiteCannotBeCreated(t *testing.
 	ts, fake := staticoServer(t)
 	firstUploadProject(t)
 	fake.Fail["POST /v2/staticos"] = 403
-	_, err := runArgs(t, ts, "statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "--include", "./dist:./", "docs")
+	_, err := runArgs(t, ts, "statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "--include", "./dist:./", "docs")
 	assertError(t, err)
 	if !strings.Contains(err.Error(), `creating the statico website "docs"`) {
 		t.Fatalf("err = %v", err)
@@ -852,14 +822,14 @@ func TestStaticoDeployWithoutANameUsesTheNameOfTheFolder(t *testing.T) {
 	dir := filepath.Join(parent, "my-site")
 	writeTree(t, dir, map[string]string{"index.html": "i", "css/a.css": "c"})
 	withWorkingDirectory(t, dir)
-	out, err := runArgs(t, ts, "statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "--html-to-folders=false", "--include", ".")
+	out, err := runArgs(t, ts, "statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "--html-to-folders=false", "--include", ".")
 	assertNoError(t, err)
 	assertContains(t, out, "Created statico website my-site")
 	if got := fake.ActiveFiles("my-site"); len(got) != 2 || got["css/a.css"] != "c" {
 		t.Fatalf("the whole folder is uploaded to the root: %v", got)
 	}
 	// the second run finds it
-	out, err = runArgs(t, ts, "statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "--html-to-folders=false", "--include", ".")
+	out, err = runArgs(t, ts, "statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "--html-to-folders=false", "--include", ".")
 	assertNoError(t, err)
 	if strings.Contains(out, "Created") || len(fake.Staticos) != 1 {
 		t.Fatalf("the website is found and used:\n%s", out)
@@ -875,7 +845,7 @@ func TestStaticoNameFromTheConfigBeatsTheFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	withWorkingDirectory(t, dir)
-	_, err := runArgs(t, ts, "statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "--html-to-folders=false")
+	_, err := runArgs(t, ts, "statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "--html-to-folders=false")
 	assertNoError(t, err)
 	if fake.Statico("declared") == nil || fake.Statico("folder-name") != nil {
 		t.Fatal("the one declared website is the default name")
@@ -894,7 +864,7 @@ func TestStaticoExplicitNameBeatsEveryDefault(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "folder")
 	writeTree(t, dir, map[string]string{"index.html": "i"})
 	withWorkingDirectory(t, dir)
-	_, err := runArgs(t, ts, "statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "--html-to-folders=false", "--include", ".", "other")
+	_, err := runArgs(t, ts, "statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "--html-to-folders=false", "--include", ".", "other")
 	assertNoError(t, err)
 	if fake.Statico("other") == nil || fake.Statico("folder") != nil {
 		t.Fatal("the name given is used")
@@ -907,7 +877,7 @@ func TestStaticoVersionsActivateAndDownloadUseTheFolderName(t *testing.T) {
 	writeTree(t, dir, map[string]string{"index.html": "v2"})
 	withWorkingDirectory(t, dir)
 	fake.AddStatico("docs", map[string]string{"index.html": "v1"})
-	_, err := runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", ".")
+	_, err := runArgs(t, ts, "statico", "upload", "--html-to-folders=false", "--include", ".")
 	assertNoError(t, err)
 	_, err = runArgs(t, ts, "statico", "download")
 	assertNoError(t, err)
@@ -932,7 +902,7 @@ func TestStaticoVersionsListsNewestFirst(t *testing.T) {
 	withWorkingDirectory(t, dir)
 	for _, c := range []string{"v2", "v3"} {
 		writeTree(t, dir, map[string]string{"index.html": c})
-		_, err := runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", "index.html", "docs")
+		_, err := runArgs(t, ts, "statico", "upload", "--html-to-folders=false", "--include", "index.html", "docs")
 		assertNoError(t, err)
 	}
 	out, err := runArgs(t, ts, "--log-format", "json", "statico", "versions", "docs")
@@ -948,7 +918,7 @@ func TestStaticoUpIsAnAliasOfDeploy(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"index.html": "i"})
 	withWorkingDirectory(t, dir)
-	_, err := runArgs(t, ts, "statico", "up", "--include", ".", "docs")
+	_, err := runArgs(t, ts, "statico", "upload", "--include", ".", "docs")
 	assertNoError(t, err)
 	if len(fake.ActiveFiles("docs")) == 0 {
 		t.Fatal("up must deploy")
@@ -1061,7 +1031,7 @@ func TestStaticoDeployFirstVersionOfANewWebsite(t *testing.T) {
 		writeTree(t, dir, map[string]string{"site/index.html": "<h1>", "site/app.js": "js"})
 		withWorkingDirectory(t, dir)
 
-		out, err := runArgs(t, ts, "statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "--html-to-folders=false", "--include", "./site:./", "fresh")
+		out, err := runArgs(t, ts, "statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "--html-to-folders=false", "--include", "./site:./", "fresh")
 		assertNoError(t, err)
 		assertContains(t, out, "Version published at: https://")
 		if got := fake.ActiveFiles("fresh"); len(got) != 2 || got["index.html"] != "<h1>" {
@@ -1080,7 +1050,7 @@ func TestStaticoDeployFallsBackToSingleFilesWhenArchivesAreRefused(t *testing.T)
 	writeTree(t, dir, map[string]string{"site/index.html": "<h1>", "site/app.js": "js", "site/a/b.txt": "b"})
 	withWorkingDirectory(t, dir)
 
-	out, err := runArgs(t, ts, "statico", "deploy", "--workspace", testWorkspaceID, "--project", testProjectID, "--html-to-folders=false", "--include", "./site:./", "fresh")
+	out, err := runArgs(t, ts, "statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "--html-to-folders=false", "--include", "./site:./", "fresh")
 	assertNoError(t, err)
 	assertContains(t, out, "Version published at: https://")
 	if got := fake.ActiveFiles("fresh"); len(got) != 3 || got["a/b.txt"] != "b" {
@@ -1109,5 +1079,104 @@ func TestStaticoCommandsTakeANameOrAnID(t *testing.T) {
 	_, err = runArgs(t, ts, "statico", "show", "docs")
 	if err == nil || !strings.Contains(err.Error(), `"docs" not found`) {
 		t.Fatalf("a removed website must not be found: %v", err)
+	}
+}
+
+func TestStaticoUploadServesTheNewVersionAndDownloadTakesTheLatest(t *testing.T) {
+	ts, fake := staticoServer(t)
+	fake.AddStatico("docs", map[string]string{"index.html": "v1"})
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"index.html": "v2"})
+	withWorkingDirectory(t, dir)
+	_, err := runArgs(t, ts, "statico", "upload", "--include", ".", "docs")
+	assertNoError(t, err)
+	if fake.ActiveFiles("docs")["index.html"] != "v2" {
+		t.Fatal("upload did not serve the new version")
+	}
+	// roll back to the older one; download still gets the latest
+	_, err = runArgs(t, ts, "statico", "version", "activate", "--version", "v1", "docs")
+	assertNoError(t, err)
+	out, err := runArgs(t, ts, "statico", "download", "docs")
+	assertNoError(t, err)
+	if strings.Contains(out, "version v1 ") {
+		t.Fatalf("download took the served version: %s", out)
+	}
+}
+
+func TestStaticoVersionRmDeletesAVersionButNotTheServedOne(t *testing.T) {
+	ts, fake := staticoServer(t)
+	fake.AddStatico("docs", map[string]string{"index.html": "v1"})
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"index.html": "v2"})
+	withWorkingDirectory(t, dir)
+	_, err := runArgs(t, ts, "statico", "upload", "--include", ".", "docs")
+	assertNoError(t, err)
+	if _, err = runArgs(t, ts, "statico", "version", "rm", "--version", "v2", "docs"); err == nil {
+		t.Fatal("the served version cannot be deleted")
+	}
+	out, err := runArgs(t, ts, "statico", "version", "rm", "--version", "v1", "docs")
+	assertNoError(t, err)
+	assertContains(t, out, "version v1 deleted")
+	if len(fake.Statico("docs").Versions) != 1 {
+		t.Fatalf("versions = %d", len(fake.Statico("docs").Versions))
+	}
+	if _, err = runArgs(t, ts, "statico", "version", "rm", "docs"); err == nil {
+		t.Fatal("--version is required")
+	}
+	// the old names keep working, hidden
+	if _, err = runArgs(t, ts, "statico", "deploy", "--include", ".", "docs"); err != nil {
+		t.Fatalf("deploy alias: %v", err)
+	}
+}
+
+func TestStaticoVersionActivateAndRmTakeTheVersionAsFlagOrSecondValue(t *testing.T) {
+	ts, fake := staticoServer(t)
+	fake.AddStatico("docs", map[string]string{"index.html": "v1"})
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"index.html": "v2"})
+	withWorkingDirectory(t, dir)
+	_, err := runArgs(t, ts, "statico", "upload", "--include", ".", "docs")
+	assertNoError(t, err)
+	_, err = runArgs(t, ts, "statico", "version", "activate", "docs", "v1")
+	assertNoError(t, err)
+	if fake.ActiveFiles("docs")["index.html"] != "v1" {
+		t.Fatal("the second value did not name the version")
+	}
+	_, err = runArgs(t, ts, "statico", "version", "activate", "--version", "v2", "docs")
+	assertNoError(t, err)
+	if fake.ActiveFiles("docs")["index.html"] != "v2" {
+		t.Fatal("--version did not name the version")
+	}
+	if _, err = runArgs(t, ts, "statico", "version", "activate", "docs"); err == nil || !strings.Contains(err.Error(), "version required") {
+		t.Fatalf("err = %v", err)
+	}
+	_, err = runArgs(t, ts, "statico", "version", "rm", "docs", "v1")
+	assertNoError(t, err)
+	if len(fake.Statico("docs").Versions) != 1 {
+		t.Fatal("version rm <name> <version> did not delete")
+	}
+}
+
+func TestStaticoDownloadWritesToTheFileOrFolderGiven(t *testing.T) {
+	ts, fake := staticoServer(t)
+	fake.AddStatico("docs", map[string]string{"index.html": "v1"})
+	dir := t.TempDir()
+	withWorkingDirectory(t, dir)
+	out, err := runArgs(t, ts, "statico", "download", "docs")
+	assertNoError(t, err)
+	assertContains(t, out, "docs-v1.tar.gz")
+	if err := os.MkdirAll("site", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, err = runArgs(t, ts, "statico", "download", "docs", "./site")
+	assertNoError(t, err)
+	assertContains(t, out, filepath.Join("site", "docs-v1.tar.gz"))
+	if _, err := os.Stat(filepath.Join("site", "docs-v1.tar.gz")); err != nil {
+		t.Fatal(err)
+	}
+	_, err = runArgs(t, ts, "statico", "download", "docs", "out.zip")
+	assertNoError(t, err)
+	if _, err := os.Stat("out.zip"); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -22,24 +22,39 @@ func ArchiveName(st Statico, version string) string {
 	return unsafeName.ReplaceAllString(st.Name, "_") + "-" + version + ".tar.gz"
 }
 
-// DownloadArchive downloads a version (empty or "active" is the served one) as
+// ArchivePath is where a download of version goes: file, else the default name;
+// inside file when that is an existing folder.
+func ArchivePath(st Statico, version, file string) string {
+	if file == "" {
+		return ArchiveName(st, version)
+	}
+	if info, err := os.Stat(file); err == nil && info.IsDir() {
+		return filepath.Join(file, ArchiveName(st, version))
+	}
+	return file
+}
+
+// DownloadArchive downloads a version (empty is the latest one, "active" the served one) as
 // one archive, in the format of file's extension (.zip, else .tar.gz). The
 // archive is written to a temporary file next to file and renamed when whole, so
 // a failed download leaves nothing behind. It returns the version's name.
 func DownloadArchive(c Client, st Statico, version, file string) (string, error) {
 	if version == "" {
-		version = "active"
+		versions, err := ListStaticoVersions(c, st)
+		if err != nil {
+			return "", err
+		}
+		latest, err := LatestVersion(versions)
+		if err != nil {
+			return "", err
+		}
+		version = latest.Name
 	}
 	v, err := GetStaticoVersion(c, st, version)
 	if err != nil {
 		return "", err
 	}
-	if file == "" {
-		file = ArchiveName(st, v.Name)
-	}
-	if info, err := os.Stat(file); err == nil && info.IsDir() {
-		file = filepath.Join(file, ArchiveName(st, v.Name))
-	}
+	file = ArchivePath(st, v.Name, file)
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return "", fmt.Errorf("cannot create %s: %w", filepath.Dir(file), unwrapPathError(err))
 	}
@@ -79,4 +94,25 @@ func VersionExists(c Client, st Statico, name string) (bool, error) {
 		return false, nil
 	}
 	return v.Name != "", failed("reading version "+name, status, err)
+}
+
+// DeleteVersion deletes a version with its files; the API refuses the served one.
+func DeleteVersion(c Client, st Statico, version string) error {
+	status, err := c.RequestInto("DELETE", st.Path()+"/versions/"+url.PathEscape(version), nil, &struct{}{})
+	return failed("deleting version "+version, status, err)
+}
+
+// LatestVersion is the completed version with the highest number.
+func LatestVersion(versions []StaticoVersion) (*StaticoVersion, error) {
+	var best *StaticoVersion
+	for i := range versions {
+		v := &versions[i]
+		if v.Status == "completed" && (best == nil || v.Number > best.Number) {
+			best = v
+		}
+	}
+	if best == nil {
+		return nil, fmt.Errorf("no completed version")
+	}
+	return best, nil
 }

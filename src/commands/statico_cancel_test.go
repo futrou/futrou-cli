@@ -24,7 +24,7 @@ func TestStaticoDeployCancelledByInterruptMarksTheVersionFailed(t *testing.T) {
 	}()
 	done := make(chan error, 1)
 	go func() {
-		_, err := runArgs(t, ts, "statico", "deploy", "--html-to-folders=false", "--include", "./site:./", "docs")
+		_, err := runArgs(t, ts, "statico", "up", "--html-to-folders=false", "--include", "./site:./", "docs")
 		done <- err
 	}()
 	select {

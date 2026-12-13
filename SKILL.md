@@ -85,7 +85,7 @@ futrou switch acme                # set it by name or ID
 
 Describe the project in `futrou.json`, `futrou.js`/`.cjs`/`.mjs`/`.ts` or `futrou.yaml`/`.yml` in your project root. The CLI uses the first one it finds, in that order, and as a last resort a Docker Compose file (`compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml`), which is converted to the same structure; YAML is converted to the equivalent JSON and validated the same way. When the CLI updates the config (`config pull`) it writes it back in the same format, JSON or YAML; JS/TS configs are code and are never rewritten. After a deploy the IDs of the existing resources go to a lock file named like the config plus `.lock` (`futrou.yml.lock`, JSON with an explanatory comment, the `cliVersion` that last changed it, a `lineage` that identifies the project, a `serial` that counts the changes, and the workspace and project names, so a project renamed in the config is renamed and not created again), never into the config. Resources are arrays, or objects keyed by name like Docker Compose services (`serverlets: { web: { image: nginx } }`; the key is the domain for `proxies` and `dns`, and a `name` inside an item wins); `networks` are created before the serverlets that join them. The same project in each format, with every supported option (also in `examples/`):
 
-**Install and build.** `commands.install` (for example `npm ci`) and `commands.build` (for example `npx astro build`) run in the folder of the config before `futrou up` or `futrou statico deploy` does anything else, with their output streamed (`--skip-install` and `--skip-build` skip them; the older `installCommand` and `buildCommand` still work). `commands.install` runs once per device and project folder (again when it changes or fails), `commands.build` before every deploy, also with `futrou plan`; a failing command stops the deploy before any request. With them set, `futrou up` alone builds and deploys.
+**Install and build.** `commands.install` (for example `npm ci`) and `commands.build` (for example `npx astro build`) run in the folder of the config before `futrou up` or `futrou statico upload` does anything else, with their output streamed (`--skip-install` and `--skip-build` skip them; the older `installCommand` and `buildCommand` still work). `commands.install` runs once per device and project folder (again when it changes or fails), `commands.build` before every deploy, also with `futrou plan`; a failing command stops the deploy before any request. With them set, `futrou up` alone builds and deploys.
 
 #### futrou.json
 
@@ -282,7 +282,7 @@ workspace: acme # workspace name or ID
 project: website # project name or ID; the deploy target
 commands:
   install: npm ci # runs once on a device before the first deploy (again when it changes)
-  build: npx astro build # runs before every futrou deploy / futrou statico deploy; a failure stops the deploy
+  build: npx astro build # runs before every futrou deploy / futrou statico upload; a failure stops the deploy
   dev: npx astro dev # futrou dev
   start: npx astro preview # futrou start
 region: <region-name-or-id> # default region (name or ID) of every resource below
@@ -759,24 +759,25 @@ A statico website serves a folder of files (single or multi page) from `statico-
 
 **Staging.** The selected files are copied to `.futrou/statico/<name>/<version>` next to the config and uploaded from there, so a file edited during the upload cannot make a half-new version. `.futrou` is cleared at the start of every `deploy` and `statico deploy` (its `cache` folder, with the hashes and the install record, is kept; `.futrou` is made only when needed and ignores itself), and the staged files are removed when the upload worked; after a failure they stay for inspection. A terminal shows the batch being sent with a percentage per file and a total; otherwise each file is printed as it starts and finishes, with the total so far.
 
-A website declared under `statico` in `futrou.json` is uploaded by `futrou up` every time (the plan shows what changes: a change of the files or of how the website answers; nothing happens when the served version already has exactly these files and answers). `futrou statico deploy` with no `--include` uses the declared selection.
+A website declared under `statico` in `futrou.json` is uploaded by `futrou up` every time (the plan shows what changes: a change of the files or of how the website answers; nothing happens when the served version already has exactly these files and answers). `futrou statico upload` with no `--include` uses the declared selection.
 
 ```bash
-futrou statico deploy                                # the folder's files, to a website named like the folder
-futrou statico deploy --include ./dist --exclude './dist/*.map' --dry-run docs
-futrou statico up --include ./dist --fallback-file /index.html --fallback-status 200 docs
-futrou statico deploy --version release-2 docs       # serves the version release-2 if it exists, else uploads it
-futrou statico deploy --activate=false --include ./dist docs
+futrou statico upload                                # the folder's files, to a website named like the folder
+futrou statico upload --include ./dist --exclude './dist/*.map' docs
+futrou statico upload --include ./dist --fallback-file /index.html --fallback-status 200 docs
+futrou statico upload --version release-2 docs       # serves the version release-2 if it exists, else uploads it
+futrou statico upload --activate=false --include ./dist docs
 futrou statico version ls docs                       # all the versions, newest first
+futrou statico version rm --version release-1 docs   # delete a version (not the served one)
 futrou statico version activate --version release-1 docs   # serve that version (a rollback when it is older)
-futrou statico download docs                         # the served version as docs-<version>.tar.gz
+futrou statico download docs                         # the latest version as docs-<version>.tar.gz
 futrou statico download --version release-1 docs
 futrou statico ls
 futrou statico show docs
 futrou statico rm docs
 ```
 
-`futrou statico deploy` (also `up`) is the only upload command: it creates the website on the first run, finds it on later ones, compares the files with the served version and sends only what changed. With no name it uses the one website `futrou.json` declares, else the name of the current folder; with no `--include` it uses the declared selection, else the whole folder at the root. `--include SOURCE[:DESTINATION]` and `--exclude SOURCE` are repeatable: includes run in the order given, then the excludes (the same as `SOURCE: false`). Other options: `--version <name>`, `--empty`, `--activate=false`, `--html-to-folders=false`, `--default-file`, `--default-status`, `--fallback-file`, `--fallback-status` (a single page app: `--fallback-file /index.html --fallback-status 200`), `--dry-run`, and `--region` and `--public=false` for a website the deploy creates. `futrou statico version ls` lists the versions and `futrou statico version activate --version <name>` serves one (`versions` and `activate` still work).
+`futrou statico upload` (the older `deploy` and `up` still work) is the only upload command: it creates the website on the first run, finds it on later ones, compares the files with the served version and sends only what changed. With no name it uses the one website `futrou.json` declares, else the name of the current folder; with no `--include` it uses the declared selection, else the whole folder at the root. `--include SOURCE[:DESTINATION]` and `--exclude SOURCE` are repeatable: includes run in the order given, then the excludes (the same as `SOURCE: false`). Other options: `--version <name>`, `--empty`, `--activate=false`, `--html-to-folders=false`, `--default-file`, `--default-status`, `--fallback-file`, `--fallback-status` (a single page app: `--fallback-file /index.html --fallback-status 200`), `--dry-run`, and `--region` and `--public=false` for a website the deploy creates. `futrou statico version ls` lists the versions and `futrou statico version activate --version <name>` serves one (`versions` and `activate` still work).
 
 ### DNS
 
@@ -994,11 +995,12 @@ futrou cron logs tail <name|id> [--workspace|-w <string>] [--project|-p <string>
 futrou statico ls [--workspace|-w <string>] [--project|-p <string>]                    # List statico websites (--project: only one project)
 futrou statico show <name|id> [--workspace|-w <string>] [--project|-p <string>]        # Show a statico website by name or ID, with its versions
 futrou statico rm <name|id> [--workspace|-w <string>] [--project|-p <string>]          # Delete a statico website with all its versions and files
-futrou statico deploy|up [name|id] [--workspace|-w <string>] [--project|-p <string>] [--include|-i <string>...] [--exclude|-e <string>...] [--version <string>] [--empty] [--activate=false] [--html-to-folders=false] [--default-file <string>] [--default-status <int>] [--fallback-file <string>] [--fallback-status <int>] [--dry-run] [--region <string>] [--public=false]  # Upload files as a new version of a statico website and serve it (the first deploy creates the website; the name defaults to the folder)
-futrou statico version [name|id] [--workspace|-w <string>] [--project|-p <string>]     # List and serve the versions of a statico website
+futrou statico upload [name|id] [--workspace|-w <string>] [--project|-p <string>] [--include|-i <string>...] [--exclude|-e <string>...] [--version <string>] [--empty] [--activate=false] [--html-to-folders=false] [--default-file <string>] [--default-status <int>] [--fallback-file <string>] [--fallback-status <int>] [--region <string>] [--public=false]  # Upload files as a new version of a statico website and serve it (the first upload creates the website; the name defaults to the folder)
+futrou statico version [name|id] [--workspace|-w <string>] [--project|-p <string>]     # List, serve and delete the versions of a statico website
 futrou statico version ls [name|id] [--workspace|-w <string>] [--project|-p <string>]  # List all the versions of a statico website, newest first
-futrou statico version activate [name|id] [--workspace|-w <string>] [--project|-p <string>] --version <string>  # Serve a version of a statico website (an older one is a rollback)
-futrou statico download [name|id] [--workspace|-w <string>] [--project|-p <string>] [--version <string>]  # Download a version of a statico website (the served one by default) as <name>-<version>.tar.gz
+futrou statico version activate [name|id] [version] [--workspace|-w <string>] [--project|-p <string>] [--version <string>]  # Serve a version of a statico website (an older one is a rollback)
+futrou statico version rm [name|id] [version] [--workspace|-w <string>] [--project|-p <string>] [--version <string>]  # Delete a version of a statico website with its files (the served version cannot be deleted)
+futrou statico download [name|id] [file|folder] [--workspace|-w <string>] [--project|-p <string>] [--version <string>]  # Download a version of a statico website (the latest one by default) as <name>-<version>.tar.gz, or into the file or folder given (.zip makes a zip)
 
 futrou logs <name-or-id> [--type|-t <string>] [--instance <string>] [--ls] [LOG-OPTIONS]  # Browse logs of all services
 futrou upgrade [version]                                                                  # Upgrade Futrou CLI to the latest or a specific version

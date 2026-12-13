@@ -82,3 +82,29 @@ func TestActivateVersionAndVersionExists(t *testing.T) {
 		t.Fatal("an unknown version cannot be served")
 	}
 }
+
+func TestLatestVersionPicksTheHighestCompletedNumber(t *testing.T) {
+	versions := []StaticoVersion{
+		{Name: "a", Number: 1, Status: "completed"},
+		{Name: "c", Number: 3, Status: "completed"},
+		{Name: "d", Number: 4, Status: "failed"},
+	}
+	if v, err := LatestVersion(versions); err != nil || v.Name != "c" {
+		t.Fatalf("got %v %v", v, err)
+	}
+	if _, err := LatestVersion(nil); err == nil {
+		t.Fatal("no versions")
+	}
+}
+
+func TestDeleteVersionRefusesTheServedOne(t *testing.T) {
+	fake, client := newFake(t)
+	fake.AddStatico("docs", map[string]string{"a": "a"})
+	st := staticoOf(t, client, "docs")
+	if err := DeleteVersion(client, st, "v1"); err == nil {
+		t.Fatal("the served version cannot be deleted")
+	}
+	if err := DeleteVersion(client, st, "nope"); err == nil {
+		t.Fatal("an unknown version cannot be deleted")
+	}
+}

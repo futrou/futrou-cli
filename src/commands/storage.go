@@ -293,7 +293,7 @@ func resolveLocalTargets(target string) ([]localFile, error) {
 
 // walkLocalDir lists every regular and special file below root, links and
 // hidden files included: a storage sync copies the folder as it is, unlike a
-// statico deploy, which leaves hidden files and links out of a website.
+// statico upload, which leaves hidden files and links out of a website.
 func walkLocalDir(root string) ([]localFile, error) {
 	var files []localFile
 	err := filepath.Walk(root, func(walkPath string, info os.FileInfo, err error) error {

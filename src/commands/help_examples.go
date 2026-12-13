@@ -140,14 +140,15 @@ var commandExamples = map[string][]string{
 	"storage file rm":       {"futrou storage file rm data /data/file.txt"},
 	"storage sync":          {"futrou storage sync data /data ./local-dir"},
 
-	"statico":                  {"futrou statico ls", "futrou statico deploy --include ./dist:./ docs"},
+	"statico":                  {"futrou statico ls", "futrou statico upload --include ./dist:./ docs"},
 	"statico ls":               {"futrou statico ls", "futrou statico ls --project demo"},
 	"statico show":             {"futrou statico show docs"},
 	"statico rm":               {"futrou statico rm docs"},
-	"statico deploy":           {"futrou statico deploy --include ./dist:./ docs", "futrou statico deploy --dry-run --include . docs"},
+	"statico upload":           {"futrou statico upload --include ./dist:./ docs", "futrou statico upload --include ./dist --exclude '*.map' docs"},
 	"statico version":          {"futrou statico version ls docs"},
 	"statico version ls":       {"futrou statico version ls docs"},
 	"statico version activate": {"futrou statico version activate docs <version>"},
+	"statico version rm":       {"futrou statico version rm docs --version <version>"},
 	"statico download":         {"futrou statico download docs ./site"},
 
 	"logs":    {"futrou logs web", "futrou logs web --live", "futrou logs web --search error --limit 100", "futrou logs --type proxy --ls"},
