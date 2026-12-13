@@ -57,7 +57,7 @@ func toPascalCase(s string) string {
 	// Insert underscore before uppercase runs in camelCase, then title-case each part
 	re := regexp.MustCompile(`([a-z])([A-Z])`)
 	snake := re.ReplaceAllString(s, `${1}_${2}`)
-	parts := strings.FieldsFunc(snake, func(r rune) bool { return r == '_' || r == '-' })
+	parts := strings.FieldsFunc(snake, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	var b strings.Builder
 	for _, p := range parts {
 		if len(p) == 0 {

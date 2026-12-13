@@ -1,5 +1,5 @@
 // Code generated from the Futrou OpenAPI spec. DO NOT EDIT.
-// Generated at: 2026-12-13T13:01:04Z
+// Generated at: 2026-12-13T16:35:04Z
 // Source: https://api.futrou.com/v2/openapi.json
 
 package api
@@ -500,7 +500,7 @@ type Proxy struct {
 	WorkspaceId     string         `json:"workspaceId,omitempty"`
 }
 
-// ProxyStrategy Proxy Strategy enumeration
+// ProxyStrategy One record that listens on both TCP and UDP of its port, with the same target
 type ProxyStrategy string
 
 const (
@@ -512,9 +512,10 @@ const (
 type ProxyType string
 
 const (
-	ProxyTypeHttp ProxyType = "http"
-	ProxyTypeTcp  ProxyType = "tcp"
-	ProxyTypeUdp  ProxyType = "udp"
+	ProxyTypeHttp   ProxyType = "http"
+	ProxyTypeTcpUdp ProxyType = "tcp/udp"
+	ProxyTypeTcp    ProxyType = "tcp"
+	ProxyTypeUdp    ProxyType = "udp"
 )
 
 // ProxyVariant Proxy Variant enumeration
@@ -726,11 +727,13 @@ type Variable struct {
 type Voucher struct {
 	Code              string     `json:"code,omitempty"`
 	CreatedAt         time.Time  `json:"createdAt,omitempty"`
+	CreatedBy         string     `json:"createdBy,omitempty"`
 	Currency          *Currency  `json:"currency,omitempty"`
 	ExpiresAt         time.Time  `json:"expiresAt,omitempty"`
 	Id                string     `json:"id,omitempty"`
 	IsExpired         bool       `json:"isExpired,omitempty"`
 	IsUsed            bool       `json:"isUsed,omitempty"`
+	Name              string     `json:"name,omitempty"`
 	Price             float64    `json:"price,omitempty"`
 	UpdatedAt         time.Time  `json:"updatedAt,omitempty"`
 	UsedAt            time.Time  `json:"usedAt,omitempty"`

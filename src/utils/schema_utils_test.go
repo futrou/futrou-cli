@@ -85,3 +85,20 @@ func TestJSONSchemaToGoGeneratesStringEnums(t *testing.T) {
 		t.Errorf("enum schema was generated as an empty struct instead of a string type")
 	}
 }
+
+func TestToPascalCaseSplitsOnEveryCharacterThatIsNotAGoIdentifier(t *testing.T) {
+	for in, want := range map[string]string{
+		"tcp/udp":     "TcpUdp",
+		"http":        "Http",
+		"auto_scale":  "AutoScale",
+		"some-value":  "SomeValue",
+		"camelCase":   "CamelCase",
+		"a.b c":       "ABC",
+		"v2/beta":     "V2Beta",
+		"/leading//x": "LeadingX",
+	} {
+		if got := toPascalCase(in); got != want {
+			t.Errorf("toPascalCase(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
