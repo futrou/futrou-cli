@@ -51,7 +51,7 @@ Credentials are stored in `~/.futrou/cli.json`. The env var `FUTROU_API_TOKEN` a
 | **Network** | Private network that serverlets join by name |
 | **Storage** | Persistent storage mounted into a serverlet |
 | **Server** | A machine of the workspace that runs serverlets; managed with `futrou server`, not part of `futrou.json` |
-| **Cron** | A scheduled HTTP request or code job |
+| **Cron** | An HTTP call on a schedule (free) |
 | **Region** | Where resources run; set once per project with the top-level `region` |
 | **Project** | Logical grouping for serverlets, crons, and variables |
 | **DNS** | DNS zone management |
@@ -244,7 +244,7 @@ Describe the project in `futrou.json`, `futrou.js`/`.cjs`/`.mjs`/`.ts` or `futro
   },
   "crons": {
     "cleanup": {
-      "type": "simple",
+      "type": "http",
       "schedule": "30 14 * * *",
       "method": "POST",
       "url": "https://www.example.com/internal/cleanup",
@@ -252,8 +252,8 @@ Describe the project in `futrou.json`, `futrou.js`/`.cjs`/`.mjs`/`.ts` or `futro
         "Authorization": "Bearer <token>"
       },
       "body": "{\"dryRun\":false}",
-      "enabled": true,
-      "cronPlanId": "<cron-plan-id>"
+      "timeout": 30,
+      "enabled": true
     }
   }
 }
@@ -403,15 +403,15 @@ dns:
 
 crons:
   cleanup:
-    type: simple # simple (HTTP request) or code
+    type: http # an HTTP call, the only type
     schedule: "30 14 * * *" # cron expression
     method: POST
     url: https://www.example.com/internal/cleanup
     headers:
       Authorization: Bearer <token>
     body: '{"dryRun":false}'
+    timeout: 30 # seconds to wait for the answer (1-120, 20 when not set)
     enabled: true
-    cronPlanId: <cron-plan-id>
 ```
 
 <!-- example:futrou.yaml:end -->
@@ -581,7 +581,7 @@ export default {
   },
   "crons": {
     "cleanup": {
-      "type": "simple",
+      "type": "http",
       "schedule": "30 14 * * *",
       "method": "POST",
       "url": "https://www.example.com/internal/cleanup",
@@ -589,8 +589,8 @@ export default {
         "Authorization": "Bearer <token>"
       },
       "body": "{\"dryRun\":false}",
-      "enabled": true,
-      "cronPlanId": "<cron-plan-id>"
+      "timeout": 30,
+      "enabled": true
     }
   }
 };
@@ -673,7 +673,7 @@ futrou logs web                          # serverlet logs, by name or ID; stream
 futrou logs web                         # print once and exit
 futrou logs --tail -t proxy app.example.com  # only the most recent entries
 futrou logs --instance <instance-id> web # one serverlet instance
-futrou logs -t proxy app.example.com     # also: dns, storage, server, monitor
+futrou logs -t proxy app.example.com     # also: dns, storage, server, monitor, cron
 futrou logs --ls -t proxy                # list what can be browsed
 futrou logs --limit 100 --search error --start-at 2026-01-01T00:00:00Z web
 ```
@@ -709,6 +709,24 @@ futrou proxy logs tail <name|id>
 ```
 
 Proxy types: `http`, `tcp`, `udp`
+
+### Crons
+
+A cron calls a URL on a schedule (five cron fields, in UTC) and is free. Futrou runs it, once per slot, and keeps every run as two lines in the cron's log and in its metrics. `method` is `HEAD` when not set, `timeout` is how many seconds to wait for the answer (1-120, 20 when not set), and only the first 512 bytes of the answer are read.
+
+```bash
+futrou cron ls
+futrou cron show <name|id>
+futrou cron create ping --schedule "*/5 * * * *" --url https://example.com/health
+futrou cron create report --schedule "0 6 * * 1" --method POST --url https://example.com/report --header "Authorization: Bearer $TOKEN" --body '{"week":true}' --timeout 60
+futrou cron update <name|id> --schedule "*/10 * * * *" --timeout 30
+futrou cron pause <name|id>
+futrou cron resume <name|id>
+futrou cron rm <name|id>
+futrou cron metrics <name|id>
+futrou cron logs <name|id>
+futrou cron logs tail <name|id>
+```
 
 ### Storage
 
@@ -962,6 +980,17 @@ futrou storage file move <storage-name|id> <path> <destination> [--workspace|-w 
 futrou storage file rm <storage-name|id> <path-or-glob> [--recursive] [--workspace|-w <string>] [--project|-p <string>]  # Delete a file, folder, or glob match in a storage
 futrou storage sync <storage-name|id> [remote-path] [local-dir] [--dry-run] [--workspace|-w <string>] [--project|-p <string>]  # Two-way sync between a local directory and a storage path by modification time
 
+futrou cron ls [--workspace|-w <string>] [--project|-p <string>]                                 # List crons (--project: only one project)
+futrou cron show <name|id>... [--workspace|-w <string>] [--project|-p <string>]                  # Show a cron by name or ID
+futrou cron create <name>... [--name <string>] [--region <string>] [--workspace|-w <string>] [--project|-p <string>] [--schedule <string>] [--url <string>] [--method <string>] [--header <string>...] [--body <string>] [--timeout <int>] [--enabled]  # Create crons in the default project, or in --project
+futrou cron update <name|id>... [--name <string>] [--schedule <string>] [--url <string>] [--method <string>] [--header <string>...] [--body <string>] [--timeout <int>] [--enabled] [--workspace|-w <string>] [--project|-p <string>]  # Update a cron
+futrou cron rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]                    # Delete a cron
+futrou cron pause <name|id>... [--workspace|-w <string>] [--project|-p <string>]                 # Pause a cron: it stops running on its schedule
+futrou cron resume <name|id>... [--workspace|-w <string>] [--project|-p <string>]                # Resume a paused cron
+futrou cron metrics <name|id>... [--workspace|-w <string>] [--project|-p <string>]               # Show the runs of a cron: executions, failures, timeouts and duration
+futrou cron logs <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]       # View the logs of a cron: every run, with its status code and duration
+futrou cron logs tail <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]  # View recent logs for a cron
+
 futrou statico ls [--workspace|-w <string>] [--project|-p <string>]                    # List statico websites (--project: only one project)
 futrou statico show <name|id> [--workspace|-w <string>] [--project|-p <string>]        # Show a statico website by name or ID, with its versions
 futrou statico rm <name|id> [--workspace|-w <string>] [--project|-p <string>]          # Delete a statico website with all its versions and files
@@ -1087,18 +1116,16 @@ GET    /v2/activities
 GET    /v2/activities/filters
 
 # Crons
-GET    /v2/crons/plans
-POST   /v2/crons/plans
-GET    /v2/crons/plans/filters
-GET    /v2/crons/plans/{cronPlanId}
-PATCH  /v2/crons/plans/{cronPlanId}
-DELETE /v2/crons/plans/{cronPlanId}
 GET    /v2/crons
 POST   /v2/crons
 GET    /v2/crons/filters
 GET    /v2/crons/{cronId}
 PATCH  /v2/crons/{cronId}
 DELETE /v2/crons/{cronId}
+GET    /v2/crons/{cronId}/metrics
+GET    /v2/crons/{cronId}/logs
+GET    /v2/crons/{cronId}/logs/tail
+GET    /v2/crons/{cronId}/logs/metrics
 POST   /v2/crons/test
 
 # Proxies

@@ -170,7 +170,7 @@ func TestConfigValidatorStorageAndCronFieldTypes(t *testing.T) {
 	}
 
 	for field, value := range map[string]interface{}{
-		"id": float64(1), "name": false, "body": float64(1), "code": false, "cronPlanId": float64(1), "enabled": float64(2), "method": true, "projectId": false, "regionId": float64(1), "schedule": true, "url": "invalid", "workspaceId": false, "createdAt": "invalid", "startedAt": "invalid", "updatedAt": "invalid",
+		"id": float64(1), "name": false, "body": float64(1), "timeout": "slow", "enabled": float64(2), "method": true, "projectId": false, "regionId": float64(1), "schedule": true, "url": "invalid", "workspaceId": false, "createdAt": "invalid", "startedAt": "invalid", "updatedAt": "invalid",
 	} {
 		t.Run("cron "+field+" rejects wrong value", func(t *testing.T) {
 			assertConfigFieldError(t, map[string]interface{}{"crons": []interface{}{map[string]interface{}{field: value}}}, "crons")
@@ -383,7 +383,7 @@ func TestConfigValidatorServerletRuntimeOptions(t *testing.T) {
 func TestConfigValidatorProxyVariantRulesAndCronType(t *testing.T) {
 	validateConfig(t, map[string]interface{}{
 		"proxies": []interface{}{map[string]interface{}{"domain": "example.com", "variant": "non-www", "rules": []interface{}{}}},
-		"crons":   []interface{}{map[string]interface{}{"name": "job", "type": "code"}},
+		"crons":   []interface{}{map[string]interface{}{"name": "job", "type": "http"}},
 	})
 	assertConfigFieldError(t, map[string]interface{}{"proxies": []interface{}{map[string]interface{}{"domain": "example.com", "variant": "sometimes"}}}, "proxies")
 	assertConfigFieldError(t, map[string]interface{}{"proxies": []interface{}{map[string]interface{}{"domain": "example.com", "rules": "none"}}}, "proxies")
@@ -565,7 +565,7 @@ func TestConfigValidatorAcceptsEveryResourceShape(t *testing.T) {
 		"workspace": "acme", "project": "demo", "region": "europe",
 		"networks": []interface{}{map[string]interface{}{"name": "backend", "internal": true, "ipv4": "10.0.0.0/24"}},
 		"storages": []interface{}{map[string]interface{}{"name": "data", "public": false}},
-		"crons":    []interface{}{map[string]interface{}{"name": "nightly", "schedule": "0 3 * * *", "type": "simple", "url": "https://example.com/hook", "method": "POST", "enabled": true}},
+		"crons":    []interface{}{map[string]interface{}{"name": "nightly", "schedule": "0 3 * * *", "type": "http", "timeout": float64(30), "url": "https://example.com/hook", "method": "POST", "enabled": true}},
 		"proxies":  []interface{}{map[string]interface{}{"domain": "app.example.com", "target": "web", "port": float64(8080)}},
 		"dns":      []interface{}{map[string]interface{}{"domain": "example.com", "name": "example.com", "records": []interface{}{map[string]interface{}{"name": "@", "type": "A", "value": "192.0.2.1", "ttl": float64(300)}}}},
 		"serverlets": []interface{}{
@@ -752,5 +752,26 @@ func TestSharedVariable(t *testing.T) {
 	}
 	if got := SharedVariable(map[string]string{"a": "1"}, map[string]string{"B": "2"}); got != "" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestConfigValidatorCronSettings(t *testing.T) {
+	cron := func(fields map[string]interface{}) map[string]interface{} {
+		fields["name"] = "job"
+		return map[string]interface{}{"crons": []interface{}{fields}}
+	}
+	validateConfig(t, cron(map[string]interface{}{"schedule": "*/5 * * * *", "url": "https://example.com", "method": "POST", "timeout": float64(120)}))
+	for name, fields := range map[string]map[string]interface{}{
+		"schedule with four fields": {"schedule": "* * * *"},
+		"schedule with six fields":  {"schedule": "0 * * * * *"},
+		"timeout of zero":           {"timeout": float64(0)},
+		"timeout over two minutes":  {"timeout": float64(121)},
+		"unknown method":            {"method": "FETCH"},
+		"the removed plan":          {"cronPlanId": "plan-1"},
+		"the removed code type":     {"type": "code"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assertConfigFieldError(t, cron(fields), "crons")
+		})
 	}
 }

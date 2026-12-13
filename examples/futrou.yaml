@@ -135,12 +135,12 @@ dns:
 
 crons:
   cleanup:
-    type: simple # simple (HTTP request) or code
+    type: http # an HTTP call, the only type
     schedule: "30 14 * * *" # cron expression
     method: POST
     url: https://www.example.com/internal/cleanup
     headers:
       Authorization: Bearer <token>
     body: '{"dryRun":false}'
+    timeout: 30 # seconds to wait for the answer (1-120, 20 when not set)
     enabled: true
-    cronPlanId: <cron-plan-id>

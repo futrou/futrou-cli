@@ -1732,3 +1732,41 @@ func maskVariable(base string, item map[string]interface{}) {
 		item["maskedValue"] = value
 	}
 }
+
+// A cron of futrou.json is sent with what it calls and how, and a changed timeout is an update, not a new cron.
+func TestCronSettingsAreSentAndChangesAreUpdates(t *testing.T) {
+	f := projectFake(t)
+	httpType := api.CronTypeHttp
+	cfg := &config.Config{Workspace: "acme", Project: "demo", Region: "europe",
+		Crons: []config.CronConfig{{
+			Name: "ping", Type: &httpType, Schedule: "*/5 * * * *", Method: "POST", Url: "https://example.com/health",
+			Headers: map[string]string{"X-Env": "prod"}, Body: `{"a":1}`, Timeout: 45, Enabled: true,
+		}},
+	}
+	plan, err := BuildPlan(f.client(), cfg, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Actions) != 1 || plan.Actions[0].Type != Create || plan.Actions[0].Resource != "cron" {
+		t.Fatalf("plan = %v", actionKinds(plan))
+	}
+	payload := plan.Actions[0].Payload
+	if payload["schedule"] != "*/5 * * * *" || payload["method"] != "POST" || payload["url"] != "https://example.com/health" || payload["body"] != `{"a":1}` {
+		t.Errorf("payload = %#v", payload)
+	}
+	if payload["timeout"] != float64(45) && payload["timeout"] != 45 {
+		t.Errorf("the timeout is sent: %#v", payload["timeout"])
+	}
+	if err := Apply(f.client(), plan); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg.Crons[0].Timeout = 90
+	again, err := BuildPlan(f.client(), cfg, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(again.Actions) != 1 || again.Actions[0].Type != Update || again.Actions[0].Changes["timeout"] == nil {
+		t.Fatalf("a changed timeout is an update of the cron: %v", actionKinds(again))
+	}
+}

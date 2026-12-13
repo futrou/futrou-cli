@@ -12,6 +12,7 @@ var legacyNames = map[string][]string{
 	"storage":   {"storages"},
 	"statico":   {"staticos"},
 	"network":   {"networks"},
+	"cron":      {"crons"},
 	"server":    {"servers"},
 	"init":      {"setup"},
 	"up":        {"deploy"},

@@ -84,10 +84,10 @@ func TestResourceModelsDecodeAPIResponses(t *testing.T) {
 	}
 
 	var cron Cron
-	if err := json.Unmarshal([]byte(`{"id":"cr-1","name":"nightly","type":"simple","schedule":"0 3 * * *","enabled":true}`), &cron); err != nil {
+	if err := json.Unmarshal([]byte(`{"id":"cr-1","name":"nightly","type":"http","schedule":"0 3 * * *","timeout":30,"enabled":true}`), &cron); err != nil {
 		t.Fatal(err)
 	}
-	if cron.Type == nil || *cron.Type != CronTypeSimple || cron.Schedule != "0 3 * * *" || !cron.Enabled {
+	if cron.Type == nil || *cron.Type != CronTypeHttp || cron.Schedule != "0 3 * * *" || cron.Timeout != 30 || !cron.Enabled {
 		t.Fatalf("cron = %#v", cron)
 	}
 
@@ -131,8 +131,6 @@ func TestEnumValuesTheCLIDependsOn(t *testing.T) {
 	for got, want := range map[string]string{
 		string(ProxyTypeHttp):           "http",
 		string(ProxyStrategyRoundRobin): "round-robin",
-		string(CronTypeSimple):          "simple",
-		string(CronTypeCode):            "code",
 	} {
 		if got != want {
 			t.Errorf("enum value = %q, want %q", got, want)

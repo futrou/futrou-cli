@@ -63,7 +63,7 @@ func TestTopLevelHelpGroupsCommands(t *testing.T) {
 		{"login", "logout", "whoami", "limits", "switch", "config"},
 		{"init mcp", "init skills", "init config"},
 		{"project", "server"},
-		{"serverlet", "network", "proxy", "dns", "storage", "statico", "logs"},
+		{"serverlet", "network", "proxy", "dns", "storage", "cron", "statico", "logs"},
 		{"upgrade", "schema", "version", "license", "help"},
 	}
 	if len(names) != len(want) {

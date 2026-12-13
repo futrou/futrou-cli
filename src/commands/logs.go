@@ -28,6 +28,7 @@ var logKinds = map[string]logKind{
 	"storage":   {"/v2/storages", []string{"name"}, true, []string{"offset", "limit"}},
 	"server":    {"/v2/servers", []string{"name", "hostname"}, false, nil},
 	"monitor":   {"/v2/monitors", []string{"name"}, true, nil},
+	"cron":      {"/v2/crons", []string{"name"}, true, nil},
 }
 
 var logsPollInterval = 2 * time.Second
@@ -40,14 +41,14 @@ var logsCommand = &cli.Command{
 		"   Use --type to pick another resource, --instance for a single serverlet instance,\n" +
 		"   --live to keep following new entries and --tail to keep only the recent ones.",
 	Flags: append([]cli.Flag{
-		&cli.StringFlag{Name: "type", Aliases: []string{"t"}, Value: "serverlet", Usage: "Resource type: serverlet, proxy, dns, storage, server, monitor"},
+		&cli.StringFlag{Name: "type", Aliases: []string{"t"}, Value: "serverlet", Usage: "Resource type: serverlet, proxy, dns, storage, server, monitor, cron"},
 		&cli.StringFlag{Name: "instance", Usage: "Serverlet instance ID"},
 		&cli.BoolFlag{Name: "ls", Usage: "List the resources of --type whose logs can be browsed"},
 	}, logFlags...),
 	Action: func(c *cli.Context) error {
 		kind, ok := logKinds[strings.ToLower(c.String("type"))]
 		if !ok {
-			return fmt.Errorf("unknown --type %q (serverlet, proxy, dns, storage, server, monitor)", c.String("type"))
+			return fmt.Errorf("unknown --type %q (serverlet, proxy, dns, storage, server, monitor, cron)", c.String("type"))
 		}
 		client, err := requireAuth(c)
 		if err != nil {

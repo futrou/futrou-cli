@@ -35,6 +35,7 @@ var refSpecs = map[string]refSpec{
 	"/v2/storages":   {"storage", "/v2/storages", "name", true, false, nil},
 	"/v2/dns":        {"DNS zone", "/v2/dns", "domain", true, false, nil},
 	"/v2/networks":   {"network", "/v2/networks", "name", true, false, tidyNetwork},
+	"/v2/crons":      {"cron", "/v2/crons", "name", true, false, nil},
 	"/v2/servers":    {"server", "/v2/servers", "name", false, false, nil},
 	"/v2/projects":   {"project", "/v2/projects", "name", false, false, nil},
 }

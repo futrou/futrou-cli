@@ -1,5 +1,5 @@
 // Code generated from the Futrou OpenAPI spec. DO NOT EDIT.
-// Generated at: 2026-12-09T21:29:39Z
+// Generated at: 2026-12-13T13:01:04Z
 // Source: https://api.futrou.com/v2/openapi.json
 
 package api
@@ -252,10 +252,7 @@ type Contact struct {
 // Cron Cron (Model)
 type Cron struct {
 	Body        string            `json:"body,omitempty"`
-	Code        string            `json:"code,omitempty"`
 	CreatedAt   time.Time         `json:"createdAt,omitempty"`
-	CronPlan    *CronPlan         `json:"cronPlan,omitempty"`
-	CronPlanId  string            `json:"cronPlanId,omitempty"`
 	Enabled     bool              `json:"enabled,omitempty"`
 	Headers     map[string]string `json:"headers,omitempty"`
 	Id          string            `json:"id,omitempty"`
@@ -267,6 +264,7 @@ type Cron struct {
 	RegionId    string            `json:"regionId,omitempty"`
 	Schedule    string            `json:"schedule,omitempty"`
 	StartedAt   time.Time         `json:"startedAt,omitempty"`
+	Timeout     float64           `json:"timeout,omitempty"`
 	Type        *CronType         `json:"type,omitempty"`
 	UpdatedAt   time.Time         `json:"updatedAt,omitempty"`
 	Url         string            `json:"url,omitempty"`
@@ -274,24 +272,11 @@ type Cron struct {
 	WorkspaceId string            `json:"workspaceId,omitempty"`
 }
 
-// CronPlan CronPlan (Model)
-type CronPlan struct {
-	CreatedAt    time.Time          `json:"createdAt,omitempty"`
-	DisplayName  string             `json:"displayName,omitempty"`
-	Id           string             `json:"id,omitempty"`
-	IsPublic     bool               `json:"isPublic,omitempty"`
-	MinutePrice  map[string]float64 `json:"minutePrice,omitempty"`
-	MonthlyPrice map[string]float64 `json:"monthlyPrice,omitempty"`
-	Name         string             `json:"name,omitempty"`
-	UpdatedAt    time.Time          `json:"updatedAt,omitempty"`
-}
-
 // CronType Cron Type enumeration
 type CronType string
 
 const (
-	CronTypeSimple CronType = "simple"
-	CronTypeCode   CronType = "code"
+	CronTypeHttp CronType = "http"
 )
 
 // Currency Currency enumeration

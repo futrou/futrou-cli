@@ -32,7 +32,7 @@ func initConfigValidator() *Validator {
 	v.Field("dns").Description("DNS zones and records managed by this project.").Optional().Array(initDNSValidator()).Custom(uniqueNames("domain", "name"))
 	v.Field("proxies").Description("HTTP, TCP, or UDP proxies managed by this project.").Optional().Array(initProxyValidator()).Custom(uniqueNames("domain")).Custom(removedKey("proxyPlanId", "remove it"))
 	v.Field("storages").Description("Persistent storage volumes available to the project.").Optional().Array(initStorageValidator()).Custom(uniqueNames("name")).Custom(removedKey("storagePlanId", "set size (GB) instead"))
-	v.Field("crons").Description("Scheduled HTTP or code jobs for the project.").Optional().Array(initCronValidator()).Custom(uniqueNames("name"))
+	v.Field("crons").Description("HTTP calls on a schedule, run by Futrou.").Optional().Array(initCronValidator()).Custom(uniqueNames("name")).Custom(removedKey("cronPlanId", "remove it, crons are free"))
 	v.Field("statico").Description("Static websites. `futrou up` creates each one and uploads its files as a new version, which it activates when something changed.").Optional().Array(initStaticoValidator()).Custom(uniqueNames("name"))
 	v.Field("template").Description("Presentation metadata for the Futrou template store (title, description, category, tags, icon, ...). Not used by the CLI.").Optional().Custom(isObject)
 	v.Field("locks").Description("Older place of the stable resource identifiers maintained by the CLI. They are now written to a lock file next to the config (futrou.yml.lock), which wins over this.").Optional().Custom(stringMap)
@@ -556,26 +556,36 @@ func initStorageValidator() *Validator {
 
 func initCronValidator() *Validator {
 	v := initResourceValidator()
-	v.Field("body").Optional().String()
-	v.Field("code").Optional().String()
-	v.Field("cronPlanId").Optional().String()
-	v.Field("enabled").Optional().Bool()
-	v.Field("headers").Optional().Custom(stringMap)
-	v.Field("method").Optional().String()
-	v.Field("type").Description("Cron type.").Optional().String().Enum("simple", "code")
+	v.Field("body").Description("Request body.").Optional().String()
+	v.Field("enabled").Description("Run on schedule (false pauses it).").Optional().Bool()
+	v.Field("headers").Description("Request headers, name to value.").Optional().Custom(stringMap)
+	v.Field("method").Description("HTTP method (HEAD when not set).").Optional().String().Enum("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+	v.Field("type").Description("Cron type: an HTTP call.").Optional().String().Enum("http")
 	v.Field("projectId").Optional().String()
 	v.Field("regionId").Optional().String()
-	v.Field("schedule").Optional().String()
-	v.Field("url").Optional().String().URL()
+	v.Field("schedule").Description("Five cron fields in UTC, for example \"*/5 * * * *\".").Optional().String().Custom(cronSchedule)
+	v.Field("timeout").Description("Seconds to wait for the answer (1-120, 20 when not set).").Optional().Number().Min(1).Max(120)
+	v.Field("url").Description("URL to call.").Optional().String().URL()
 	v.Field("workspaceId").Optional().String()
 	v.Field("createdAt").Optional().String().DateTime()
 	v.Field("startedAt").Optional().String().DateTime()
 	v.Field("updatedAt").Optional().String().DateTime()
-	v.Field("cronPlan").Optional()
 	v.Field("project").Optional()
 	v.Field("region").Optional()
 	v.Field("workspace").Optional()
 	return v
+}
+
+// cronSchedule checks that a schedule has the five fields of a cron expression; Cloud checks their values.
+func cronSchedule(value interface{}) error {
+	text, ok := value.(string)
+	if !ok {
+		return nil
+	}
+	if n := len(strings.Fields(text)); n != 5 {
+		return fmt.Errorf("a schedule has five fields (minute hour day month weekday), %q has %d", text, n)
+	}
+	return nil
 }
 
 // includeRule checks one include entry: its value is true (keep the path),

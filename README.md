@@ -46,6 +46,7 @@ futrou up                      # apply it after confirming (alias: futrou deploy
 futrou serverlet ls                # list serverlets
 futrou serverlet create web api    # create several serverlets at once (also show, update, rm, metrics)
 futrou serverlet env set web KEY=value --secret   # manage Cloud variables and secrets of a serverlet
+futrou cron create ping --schedule "*/5 * * * *" --url https://example.com/health   # call a URL on a schedule
 futrou logs web                    # stream the logs of the serverlet "web"
 futrou down                        # delete everything in the project, then the project
 futrou init mcp                    # let AI coding agents use Futrou
@@ -198,6 +199,17 @@ futrou storage file mkdir <storage-name|id> <path> [--workspace|-w <string>] [--
 futrou storage file move <storage-name|id> <path> <destination> [--workspace|-w <string>] [--project|-p <string>]  # Move or rename a file or folder in a storage
 futrou storage file rm <storage-name|id> <path-or-glob> [--recursive] [--workspace|-w <string>] [--project|-p <string>]  # Delete a file, folder, or glob match in a storage
 futrou storage sync <storage-name|id> [remote-path] [local-dir] [--dry-run] [--workspace|-w <string>] [--project|-p <string>]  # Two-way sync between a local directory and a storage path by modification time
+
+futrou cron ls [--workspace|-w <string>] [--project|-p <string>]                                 # List crons (--project: only one project)
+futrou cron show <name|id>... [--workspace|-w <string>] [--project|-p <string>]                  # Show a cron by name or ID
+futrou cron create <name>... [--name <string>] [--region <string>] [--workspace|-w <string>] [--project|-p <string>] [--schedule <string>] [--url <string>] [--method <string>] [--header <string>...] [--body <string>] [--timeout <int>] [--enabled]  # Create crons in the default project, or in --project
+futrou cron update <name|id>... [--name <string>] [--schedule <string>] [--url <string>] [--method <string>] [--header <string>...] [--body <string>] [--timeout <int>] [--enabled] [--workspace|-w <string>] [--project|-p <string>]  # Update a cron
+futrou cron rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]                    # Delete a cron
+futrou cron pause <name|id>... [--workspace|-w <string>] [--project|-p <string>]                 # Pause a cron: it stops running on its schedule
+futrou cron resume <name|id>... [--workspace|-w <string>] [--project|-p <string>]                # Resume a paused cron
+futrou cron metrics <name|id>... [--workspace|-w <string>] [--project|-p <string>]               # Show the runs of a cron: executions, failures, timeouts and duration
+futrou cron logs <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]       # View the logs of a cron: every run, with its status code and duration
+futrou cron logs tail <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]  # View recent logs for a cron
 
 futrou statico ls [--workspace|-w <string>] [--project|-p <string>]                    # List statico websites (--project: only one project)
 futrou statico show <name|id> [--workspace|-w <string>] [--project|-p <string>]        # Show a statico website by name or ID, with its versions

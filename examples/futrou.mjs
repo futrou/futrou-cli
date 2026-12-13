@@ -158,7 +158,7 @@ export default {
   },
   "crons": {
     "cleanup": {
-      "type": "simple",
+      "type": "http",
       "schedule": "30 14 * * *",
       "method": "POST",
       "url": "https://www.example.com/internal/cleanup",
@@ -166,8 +166,8 @@ export default {
         "Authorization": "Bearer <token>"
       },
       "body": "{\"dryRun\":false}",
-      "enabled": true,
-      "cronPlanId": "<cron-plan-id>"
+      "timeout": 30,
+      "enabled": true
     }
   }
 };
