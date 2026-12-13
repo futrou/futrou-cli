@@ -26,7 +26,7 @@ func TestReorderArgs(t *testing.T) {
 		"its subcommand":               {"proxy logs tail ID --limit 5", "proxy logs tail --limit 5 ID"},
 		"flag before a subcommand":     {"config -f x.json pull --force", "config -f x.json pull --force"},
 		"hidden legacy names":          {"serverlets update ID --cpu 1", "serverlets update --cpu 1 ID"},
-		"command alias":                {"statico upload docs --dry-run", "statico upload --dry-run docs"},
+		"command alias":                {"statico upload docs --activate=false", "statico upload --activate=false docs"},
 		"global flag after value":      {"serverlet show ID --api-url host", "serverlet show --api-url host ID"},
 		"global flag before command":   {"--api-url host serverlet show ID", "--api-url host serverlet show ID"},
 		"help after value":             {"serverlet show ID --help", "serverlet show --help ID"},

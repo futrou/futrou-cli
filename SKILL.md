@@ -746,7 +746,9 @@ futrou storage file download <name|id> remote/file.txt .
 futrou storage file mkdir <name|id> remote/new-folder
 futrou storage file move <name|id> remote/old.txt remote/new.txt
 futrou storage file rm <name|id> old/
-futrou storage sync <name|id> remote/ ./local-dir --dry-run
+futrou storage sync <name|id> remote/ ./local-dir
+futrou storage upload <name|id> remote/ ./local-dir     # one way: local to storage
+futrou storage download <name|id> remote/ ./local-dir   # one way: storage to local
 ```
 
 ### Statico (static websites)
@@ -979,7 +981,9 @@ futrou storage file upload <storage-name|id> <local-path-or-glob> <remote-path> 
 futrou storage file mkdir <storage-name|id> <path> [--workspace|-w <string>] [--project|-p <string>]  # Create a folder in a storage
 futrou storage file move <storage-name|id> <path> <destination> [--workspace|-w <string>] [--project|-p <string>]  # Move or rename a file or folder in a storage
 futrou storage file rm <storage-name|id> <path-or-glob> [--recursive] [--workspace|-w <string>] [--project|-p <string>]  # Delete a file, folder, or glob match in a storage
-futrou storage sync <storage-name|id> [remote-path] [local-dir] [--dry-run] [--workspace|-w <string>] [--project|-p <string>]  # Two-way sync between a local directory and a storage path by modification time
+futrou storage sync <storage-name|id> [remote-path] [local-dir] [--workspace|-w <string>] [--project|-p <string>]  # Two-way sync between a local directory and a storage path by modification time
+futrou storage upload <storage-name|id> [remote-path] [local-dir] [--workspace|-w <string>] [--project|-p <string>]  # One-way sync from a local directory to a storage path: sends new and newer local files
+futrou storage download <storage-name|id> [remote-path] [local-dir] [--workspace|-w <string>] [--project|-p <string>]  # One-way sync from a storage path to a local directory: fetches new and newer remote files
 
 futrou cron ls [--workspace|-w <string>] [--project|-p <string>]                                 # List crons (--project: only one project)
 futrou cron show <name|id>... [--workspace|-w <string>] [--project|-p <string>]                  # Show a cron by name or ID

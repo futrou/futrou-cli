@@ -139,6 +139,8 @@ var commandExamples = map[string][]string{
 	"storage file move":     {"futrou storage file move data /data/a.txt /data/b.txt"},
 	"storage file rm":       {"futrou storage file rm data /data/file.txt"},
 	"storage sync":          {"futrou storage sync data /data ./local-dir"},
+	"storage upload":        {"futrou storage upload data /data ./local-dir", "futrou storage upload data"},
+	"storage download":      {"futrou storage download data /data ./local-dir", "futrou storage download data"},
 
 	"statico":                  {"futrou statico ls", "futrou statico upload --include ./dist:./ docs"},
 	"statico ls":               {"futrou statico ls", "futrou statico ls --project demo"},

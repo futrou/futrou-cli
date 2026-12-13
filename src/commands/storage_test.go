@@ -527,22 +527,62 @@ func TestStorageSync_uploadsNewerLocalAndDownloadsNewerRemote(t *testing.T) {
 	}
 }
 
-func TestStorageSync_dryRunMakesNoChanges(t *testing.T) {
+func oneWaySyncServer(t *testing.T, dir string) (*testServer, *[]string) {
+	t.Helper()
 	ts := newTestServer(t)
-	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "local-only.txt"), []byte("local"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	ts.on("GET", "/v2/storages/00000000-0000-4000-8000-700000000001/files", respond(200, map[string]interface{}{
-		"entries": []interface{}{}, "limit": 200, "offset": 0, "path": "", "total": 0,
+	const files = "/v2/storages/00000000-0000-4000-8000-700000000001/files"
+	ts.on("GET", files, respond(200, map[string]interface{}{
+		"entries": []interface{}{map[string]interface{}{"name": "remote-only.txt", "path": "remote-only.txt", "type": "file", "size": 6, "modifiedAt": "2030-01-01T00:00:00Z"}},
+		"limit":   200, "offset": 0, "path": "", "total": 1,
 	}))
-	ts.on("PUT", "/v2/storages/00000000-0000-4000-8000-700000000001/files/local-only.txt", func(w http.ResponseWriter, r *http.Request) {
-		t.Fatal("dry-run must not upload")
+	var calls []string
+	ts.on("PUT", files+"/local-only.txt", func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, "put local-only.txt")
+		w.WriteHeader(http.StatusNoContent)
 	})
+	ts.on("GET", files+"/remote-only.txt", func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, "get remote-only.txt")
+		w.Header().Set("Content-Type", "text/plain")
+		w.Write([]byte("remote"))
+	})
+	return ts, &calls
+}
 
-	out, err := runArgs(t, ts, "storages", "sync", "--dry-run", "00000000-0000-4000-8000-700000000001", "", dir)
+func TestStorageUpload_sendsOnlyLocalFiles(t *testing.T) {
+	dir := t.TempDir()
+	ts, calls := oneWaySyncServer(t, dir)
+	out, err := runArgs(t, ts, "storage", "upload", "00000000-0000-4000-8000-700000000001", "", dir)
 	assertNoError(t, err)
-	assertContains(t, out, "Would sync")
+	assertContains(t, out, "1 uploaded, 0 downloaded")
+	if len(*calls) != 1 || (*calls)[0] != "put local-only.txt" {
+		t.Fatalf("calls = %v", *calls)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "remote-only.txt")); err == nil {
+		t.Fatal("upload must not download")
+	}
+}
+
+func TestStorageDownload_fetchesOnlyRemoteFiles(t *testing.T) {
+	dir := t.TempDir()
+	ts, calls := oneWaySyncServer(t, dir)
+	out, err := runArgs(t, ts, "storage", "download", "00000000-0000-4000-8000-700000000001", "", dir)
+	assertNoError(t, err)
+	assertContains(t, out, "0 uploaded, 1 downloaded")
+	if len(*calls) != 1 || (*calls)[0] != "get remote-only.txt" {
+		t.Fatalf("calls = %v", *calls)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "remote-only.txt")); err != nil || string(data) != "remote" {
+		t.Fatalf("remote-only.txt = %q %v", data, err)
+	}
+}
+
+func TestStorageSync_hasNoDryRun(t *testing.T) {
+	ts := newTestServer(t)
+	_, err := runArgs(t, ts, "storage", "sync", "--dry-run", "00000000-0000-4000-8000-700000000001", "", t.TempDir())
+	assertError(t, err)
 }
 
 func TestStorageFilesUpload_missingLocalFile(t *testing.T) {
