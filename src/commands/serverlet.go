@@ -1084,6 +1084,9 @@ func isCloudNotice(s string) bool {
 		strings.Contains(s, "✓ Connected to ") || strings.Contains(s, "✗ ")
 }
 
+// maxControlMessage is the longest message that can be the node's announcement or one of Cloud's notices.
+const maxControlMessage = 1024
+
 // pumpShellConn prints what the server sends and pings to keep the connection open until it
 // closes: the server ends it, it drops, or the user disconnects via the "~." escape. On a
 // reconnect (outage is not nil), Cloud's messages about connecting are not shown, and the kept input is typed once the
@@ -1169,7 +1172,12 @@ func pumpShellConn(conn *websocket.Conn, keys *shellKeys, modes *utils.TermModes
 		if msgType != websocket.TextMessage && msgType != websocket.BinaryMessage {
 			continue
 		}
-		text := string(data)
+		// The node's announcement and Cloud's notices are short: a burst of output is neither copied into a string
+		// nor searched for them (that was a full copy and several scans of every message)
+		text := ""
+		if len(data) <= maxControlMessage {
+			text = string(data)
+		}
 		if a, ok := parseAnnouncement(text); ok {
 			announced, opened = true, true
 			switch {
