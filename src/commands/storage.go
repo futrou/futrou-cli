@@ -232,6 +232,9 @@ func resolveStorageTargets(client *services.ApiClient, id, target string) ([]sto
 	if err != nil {
 		return nil, err
 	}
+	if target == "" { // the whole storage
+		return all, nil
+	}
 	matched := make([]storageFileEntry, 0, len(all))
 	for _, entry := range all {
 		if utils.GlobMatch(target, entry.Path) {
@@ -579,21 +582,24 @@ var storageFilesCommand = &cli.Command{
 		},
 		{
 			Name:      "download",
-			Usage:     "Download a file, folder, or glob match from a storage",
-			ArgsUsage: "<storage-name|id> <remote-path-or-glob> <local-path>",
+			Usage:     "Download a file, folder, or glob match from a storage (the whole storage into ./ by default)",
+			ArgsUsage: "<storage-name|id> [remote-path-or-glob] [local-path]",
 			Action: func(c *cli.Context) error {
 				id := c.Args().First()
 				remoteTarget := c.Args().Get(1)
 				localPath := c.Args().Get(2)
-				if id == "" || remoteTarget == "" || localPath == "" {
-					return fmt.Errorf("storage name or ID, remote path, and local path required")
+				if localPath == "" {
+					localPath = "./"
+				}
+				if id == "" {
+					return fmt.Errorf("storage name or ID required")
 				}
 				client, id, err := resolveRef(c, refSpecs["/v2/storages"], id)
 				if err != nil {
 					return err
 				}
 
-				if !utils.HasGlobMeta(remoteTarget) {
+				if remoteTarget != "" && !utils.HasGlobMeta(remoteTarget) {
 					var info storageFileEntry
 					_, err := client.RequestInto("GET", storagePath("files", id, remoteTarget)+"?info=true", nil, &info)
 					if err != nil {
@@ -632,14 +638,17 @@ var storageFilesCommand = &cli.Command{
 		},
 		{
 			Name:      "upload",
-			Usage:     "Upload a file, folder, or glob match to a storage",
-			ArgsUsage: "<storage-name|id> <local-path-or-glob> <remote-path>",
+			Usage:     "Upload a file, folder, or glob match to a storage (the current folder into the root of the storage by default)",
+			ArgsUsage: "<storage-name|id> [local-path-or-glob] [remote-path]",
 			Action: func(c *cli.Context) error {
 				id := c.Args().First()
 				localTarget := c.Args().Get(1)
 				remotePath := c.Args().Get(2)
-				if id == "" || localTarget == "" || remotePath == "" {
-					return fmt.Errorf("storage name or ID, local path, and remote path required")
+				if localTarget == "" {
+					localTarget = "./"
+				}
+				if id == "" {
+					return fmt.Errorf("storage name or ID required")
 				}
 				client, id, err := resolveRef(c, refSpecs["/v2/storages"], id)
 				if err != nil {

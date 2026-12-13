@@ -135,7 +135,7 @@ var staticoCommand = &cli.Command{
 				"   current directory, in order) minus --exclude, sends the ones that differ\n" +
 				"   from the served version and serves the result with no downtime. Nothing happens when the served version\n" +
 				"   already has these files. Without an include a website declared in\n" +
-				"   futrou.json uses its own, else the deploy stops with an error. Without a name the website declared in\n" +
+				"   futrou.json uses its own, else the current folder (without node_modules and hidden folders). Without a name the website declared in\n" +
 				"   futrou.json is used (when it declares one), else the name of the current folder.\n" +
 				"   A folder's files land at the root of the website; a file or glob keeps its path (SOURCE:DESTINATION moves it). A _redirects file at the\n" +
 				"   root of the website (Cloudflare Pages syntax) sets the redirects of the version and is not uploaded.\n" +
@@ -420,9 +420,6 @@ func staticoRules(c *cli.Context) (utils.GlobRules, error) {
 	return rules, nil
 }
 
-// errNothingIncluded is what a deploy says when it was told no file or folder to send.
-var errNothingIncluded = fmt.Errorf("no files or folders were included to deploy: pass --include <file|folder|glob> or declare the website's include in futrou.json")
-
 // hasIncluded reports whether the rules select anything (an --exclude alone does not).
 func hasIncluded(rules utils.GlobRules) bool {
 	for _, r := range rules {
@@ -459,7 +456,8 @@ func staticoPlanFor(c *cli.Context, name string) (statico.Selection, string, sta
 		sel.Rules = append(sel.Rules, rules...) // an --exclude refines the declared selection
 	}
 	if !c.Bool("empty") && !hasIncluded(sel.Rules) {
-		return sel, base, opts, errNothingIncluded
+		// nothing was said to include: the current folder (the folder of futrou.json for a declared website)
+		sel.Rules = append(utils.GlobRules{{Source: "."}, {Source: "node_modules", Exclude: true}}, sel.Rules...)
 	}
 	if c.IsSet("html-to-folders") {
 		sel.NoHTMLToFolders = !c.Bool("html-to-folders")

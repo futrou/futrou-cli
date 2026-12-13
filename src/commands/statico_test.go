@@ -92,8 +92,8 @@ func TestStaticoCommandErrors(t *testing.T) {
 	}{
 		"unknown website":          {[]string{"statico", "show", "nope"}, "not found"},
 		"deploy an empty folder":   {[]string{"statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "--include", ".", "docs"}, "matches no files"},
-		"deploy without include":   {[]string{"statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "docs"}, "no files or folders were included"},
-		"deploy only an exclude":   {[]string{"statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "--exclude", "*.map", "docs"}, "no files or folders were included"},
+		"deploy without include":   {[]string{"statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "docs"}, "matches no files"},
+		"deploy only an exclude":   {[]string{"statico", "upload", "--workspace", testWorkspaceID, "--project", testProjectID, "--exclude", "*.map", "docs"}, "matches no files"},
 		"deploy missing include":   {[]string{"statico", "upload", "--include", "nope", "docs"}, "does not exist"},
 		"activate needs --version": {[]string{"statico", "activate", "docs"}, "version"},
 		"activate unknown version": {[]string{"statico", "activate", "--version", "nope", "docs"}, ""},
@@ -1178,5 +1178,20 @@ func TestStaticoDownloadWritesToTheFileOrFolderGiven(t *testing.T) {
 	assertNoError(t, err)
 	if _, err := os.Stat("out.zip"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestStaticoUploadWithoutIncludeSendsTheCurrentFolder(t *testing.T) {
+	ts, fake := staticoServer(t)
+	fake.AddStatico("docs", nil)
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"index.html": "<h1>", "css/a.css": "c", "node_modules/x/index.js": "dep", ".git/config": "g"})
+	withWorkingDirectory(t, dir)
+
+	_, err := runArgs(t, ts, "statico", "upload", "--html-to-folders=false", "docs")
+	assertNoError(t, err)
+	got := fake.ActiveFiles("docs")
+	if len(got) != 2 || got["index.html"] != "<h1>" || got["css/a.css"] != "c" {
+		t.Fatalf("served = %v (the current folder, without node_modules and hidden folders)", got)
 	}
 }

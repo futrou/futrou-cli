@@ -193,8 +193,8 @@ futrou storage metrics <name|id>... [--workspace|-w <string>] [--project|-p <str
 futrou storage logs <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]         # View storage logs
 futrou storage file ls <storage-name|id> [path-or-glob] [--query <string>] [--workspace|-w <string>] [--project|-p <string>]  # List or search files in a storage; the path may be a glob (e.g. images/*, **/*.log)
 futrou storage file info <storage-name|id> <path> [--workspace|-w <string>] [--project|-p <string>]   # Inspect file or folder metadata
-futrou storage file download <storage-name|id> <remote-path-or-glob> <local-path> [--workspace|-w <string>] [--project|-p <string>]  # Download a file, folder, or glob match from a storage
-futrou storage file upload <storage-name|id> <local-path-or-glob> <remote-path> [--workspace|-w <string>] [--project|-p <string>]  # Upload a file, folder, or glob match to a storage
+futrou storage file download <storage-name|id> [remote-path-or-glob] [local-path] [--workspace|-w <string>] [--project|-p <string>]  # Download a file, folder, or glob match from a storage (the whole storage into ./ by default)
+futrou storage file upload <storage-name|id> [local-path-or-glob] [remote-path] [--workspace|-w <string>] [--project|-p <string>]  # Upload a file, folder, or glob match to a storage (the current folder into the root of the storage by default)
 futrou storage file mkdir <storage-name|id> <path> [--workspace|-w <string>] [--project|-p <string>]  # Create a folder in a storage
 futrou storage file move <storage-name|id> <path> <destination> [--workspace|-w <string>] [--project|-p <string>]  # Move or rename a file or folder in a storage
 futrou storage file rm <storage-name|id> <path-or-glob> [--recursive] [--workspace|-w <string>] [--project|-p <string>]  # Delete a file, folder, or glob match in a storage

@@ -908,3 +908,20 @@ func TestStorageListShowsTheUsageOfEachStorage(t *testing.T) {
 		t.Errorf("JSON is the API's own answer: %s", out)
 	}
 }
+
+func TestStorageFilesUploadAndDownloadDefaultToTheCurrentFolder(t *testing.T) {
+	dir := t.TempDir()
+	ts, calls := oneWaySyncServer(t, dir)
+	withWorkingDirectory(t, dir)
+	_, err := runArgs(t, ts, "storages", "files", "upload", "00000000-0000-4000-8000-700000000001")
+	assertNoError(t, err)
+	if len(*calls) == 0 || (*calls)[0] != "put local-only.txt" {
+		t.Fatalf("upload with no paths sends the current folder to the root: %v", *calls)
+	}
+	*calls = nil
+	_, err = runArgs(t, ts, "storages", "files", "download", "00000000-0000-4000-8000-700000000001")
+	assertNoError(t, err)
+	if data, err := os.ReadFile(filepath.Join(dir, "remote-only.txt")); err != nil || string(data) != "remote" {
+		t.Fatalf("download with no paths fetches the whole storage into ./: %q %v", data, err)
+	}
+}
