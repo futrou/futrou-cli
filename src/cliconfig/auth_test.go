@@ -79,30 +79,51 @@ func TestBuildAuthURL(t *testing.T) {
 // shortLink serves a short login link that redirects to an authorize request with these parameters.
 func shortLink(t *testing.T, params url.Values) *httptest.Server {
 	t.Helper()
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "https://api.futrou.com/v2/auth/oauth2/authorize?"+params.Encode(), http.StatusFound)
+	return shortLinkWithAuthorize(t, params, http.StatusFound)
+}
+
+// shortLinkWithAuthorize is shortLink whose authorize endpoint (on the same server) answers with status.
+func shortLinkWithAuthorize(t *testing.T, params url.Values, authorizeStatus int) *httptest.Server {
+	t.Helper()
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v2/auth/oauth2/authorize" {
+			w.WriteHeader(authorizeStatus)
+			return
+		}
+		http.Redirect(w, r, ts.URL+"/v2/auth/oauth2/authorize?"+params.Encode(), http.StatusFound)
 	}))
 	t.Cleanup(ts.Close)
 	return ts
 }
 
+func TestShortAuthClientID_clientTheAuthorizeEndpointDoesNotKnowIsNotUsed(t *testing.T) {
+	params := url.Values{"client_id": {"missing"}, "redirect_uri": {"http://localhost:12345/"}, "code_challenge": {"challenge-abc"}}
+	for status, want := range map[int]string{http.StatusBadRequest: "", http.StatusNotFound: "", http.StatusFound: "missing", http.StatusInternalServerError: "missing"} {
+		ts := shortLinkWithAuthorize(t, params, status)
+		if got := shortAuthClientID(ts.URL, "http://localhost:12345/", "challenge-abc", true); got != want {
+			t.Errorf("authorize answers %d: client_id = %q, want %q", status, got, want)
+		}
+	}
+}
+
 func TestShortAuthClientID_returnsTheClientTheServerNames(t *testing.T) {
 	ts := shortLink(t, url.Values{"client_id": {"server-cli-client"}, "redirect_uri": {"http://localhost:12345/"}, "code_challenge": {"challenge-abc"}, "response_type": {"code"}})
-	if got := shortAuthClientID(ts.URL, "http://localhost:12345/", "challenge-abc"); got != "server-cli-client" {
+	if got := shortAuthClientID(ts.URL, "http://localhost:12345/", "challenge-abc", false); got != "server-cli-client" {
 		t.Errorf("client_id = %q, want the one the link names", got)
 	}
 }
 
 func TestShortAuthClientID_redirectURIMismatch(t *testing.T) {
 	ts := shortLink(t, url.Values{"client_id": {"c"}, "redirect_uri": {"http://localhost:99999/"}, "code_challenge": {"challenge-abc"}})
-	if got := shortAuthClientID(ts.URL, "http://localhost:12345/", "challenge-abc"); got != "" {
+	if got := shortAuthClientID(ts.URL, "http://localhost:12345/", "challenge-abc", false); got != "" {
 		t.Errorf("a link for another redirect_uri must not be used: %q", got)
 	}
 }
 
 func TestShortAuthClientID_codeChallengeMismatch(t *testing.T) {
 	ts := shortLink(t, url.Values{"client_id": {"c"}, "redirect_uri": {"http://localhost:12345/"}, "code_challenge": {"different"}})
-	if got := shortAuthClientID(ts.URL, "http://localhost:12345/", "challenge-abc"); got != "" {
+	if got := shortAuthClientID(ts.URL, "http://localhost:12345/", "challenge-abc", false); got != "" {
 		t.Errorf("a link for another challenge must not be used: %q", got)
 	}
 }
@@ -110,7 +131,7 @@ func TestShortAuthClientID_codeChallengeMismatch(t *testing.T) {
 // A server without a CLI client configured redirects with an empty client_id.
 func TestShortAuthClientID_emptyClientID(t *testing.T) {
 	ts := shortLink(t, url.Values{"client_id": {""}, "redirect_uri": {"http://localhost:12345/"}, "code_challenge": {"challenge-abc"}})
-	if got := shortAuthClientID(ts.URL, "http://localhost:12345/", "challenge-abc"); got != "" {
+	if got := shortAuthClientID(ts.URL, "http://localhost:12345/", "challenge-abc", false); got != "" {
 		t.Errorf("an empty client_id is no client: %q", got)
 	}
 }
@@ -121,7 +142,7 @@ func TestShortAuthClientID_notFound(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]string{"message": "not found"})
 	}))
 	defer ts.Close()
-	if got := shortAuthClientID(ts.URL, "http://localhost:12345/", "challenge-abc"); got != "" {
+	if got := shortAuthClientID(ts.URL, "http://localhost:12345/", "challenge-abc", false); got != "" {
 		t.Errorf("a non-redirect response is no link: %q", got)
 	}
 }
@@ -130,7 +151,7 @@ func TestShortAuthClientID_unreachable(t *testing.T) {
 	ts := httptest.NewServer(http.NotFoundHandler())
 	url := ts.URL
 	ts.Close()
-	if got := shortAuthClientID(url, "http://localhost:12345/", "challenge-abc"); got != "" {
+	if got := shortAuthClientID(url, "http://localhost:12345/", "challenge-abc", false); got != "" {
 		t.Errorf("an unreachable server has no link: %q", got)
 	}
 }
@@ -796,13 +817,36 @@ func TestLoginRequestsSendTheCliUserAgent(t *testing.T) {
 	_, _ = fetchOAuthDiscovery(ts.URL)
 	_, _ = listWorkspaces(ts.URL, "token")
 	_ = RevokeToken(ts.URL, "token")
-	_ = shortAuthClientID(ts.URL+"/s", "http://127.0.0.1:1/callback", "challenge")
+	_ = shortAuthClientID(ts.URL+"/s", "http://127.0.0.1:1/callback", "challenge", false)
 	if len(agents) != 4 {
 		t.Fatalf("requests = %d, want 4", len(agents))
 	}
 	for i, agent := range agents {
 		if agent != httpclient.UserAgent() {
 			t.Errorf("request %d: User-Agent = %q, want %q", i, agent, httpclient.UserAgent())
+		}
+	}
+}
+
+func TestShortAuthClientID_otherServersKeepTheLinksClientWithoutTryingIt(t *testing.T) {
+	params := url.Values{"client_id": {"missing"}, "redirect_uri": {"http://localhost:12345/"}, "code_challenge": {"challenge-abc"}}
+	ts := shortLinkWithAuthorize(t, params, http.StatusBadRequest)
+	if got := shortAuthClientID(ts.URL, "http://localhost:12345/", "challenge-abc", false); got != "missing" {
+		t.Errorf("client_id = %q: only --local and --dev check the client", got)
+	}
+}
+
+func TestIsDevelopmentAPIIsOnlyTheLocalAndDevServers(t *testing.T) {
+	for url, want := range map[string]bool{
+		"http://localhost:4000":      true,
+		"localhost:4000":             true,
+		"https://api.dev.futrou.com": true,
+		"https://api.futrou.com":     false,
+		"http://localhost:5000":      false,
+		"https://example.com":        false,
+	} {
+		if got := isDevelopmentAPI(url); got != want {
+			t.Errorf("isDevelopmentAPI(%q) = %v, want %v", url, got, want)
 		}
 	}
 }

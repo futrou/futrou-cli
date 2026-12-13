@@ -128,7 +128,11 @@ func buildShortAuthURL(apiUrl, challenge string, port int) string {
 // redirect_uri and code_challenge. It returns "" when the link is unavailable,
 // misconfigured or resolves to something unexpected (a server that merely shares
 // the default API's hostname), and the caller then registers its own client.
-func shortAuthClientID(shortURL, redirectURI, challenge string) string {
+//
+// With checkClient (the --local and --dev servers, whose built-in client may be
+// missing from their database) the authorize request the link points to is also
+// tried, and a client that server answers with a 4xx is not used.
+func shortAuthClientID(shortURL, redirectURI, challenge string, checkClient bool) string {
 	client := httpclient.New(10 * time.Second)
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		return http.ErrUseLastResponse
@@ -149,7 +153,31 @@ func shortAuthClientID(shortURL, redirectURI, challenge string) string {
 	if q.Get("redirect_uri") != redirectURI || q.Get("code_challenge") != challenge {
 		return ""
 	}
-	return q.Get("client_id")
+	clientID := q.Get("client_id")
+	if clientID != "" && checkClient && !authorizeAccepts(client, resp.Request.URL.ResolveReference(location).String()) {
+		return ""
+	}
+	return clientID
+}
+
+// isDevelopmentAPI is true for the servers --local and --dev choose.
+func isDevelopmentAPI(apiUrl string) bool {
+	apiUrl = utils.NormalizeApiUrl(apiUrl)
+	return apiUrl == utils.NormalizeApiUrl(constants.LocalApiUrl) || apiUrl == utils.NormalizeApiUrl(constants.DevApiUrl)
+}
+
+// authorizeAccepts reports whether the authorize request the short link points
+// to is accepted. A server whose built-in client is missing (a local API without
+// its seed data) answers invalid_client with a 4xx; the login then registers a
+// client and uses the full authorize URL instead. An answer that is not a client
+// error, or no answer at all, is not a reason to give up the short link.
+func authorizeAccepts(client *http.Client, authorizeURL string) bool {
+	resp, err := client.Get(authorizeURL)
+	if err != nil {
+		return true
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode < 400 || resp.StatusCode >= 500
 }
 
 func exchangeCode(tokenEndpoint, clientID, code, verifier, redirectURI string) (token, email string, err error) {
@@ -258,7 +286,7 @@ func (cfg *CliConfig) Login(
 	// for a server without that link.
 	shortURL := buildShortAuthURL(apiUrl, challenge, port)
 	authURL := shortURL
-	clientID := shortAuthClientID(shortURL, redirectURI, challenge)
+	clientID := shortAuthClientID(shortURL, redirectURI, challenge, isDevelopmentAPI(apiUrl))
 	if clientID == "" {
 		clientID, err = registerClient(discovery.RegistrationEndpoint)
 		if err != nil {
