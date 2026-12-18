@@ -500,6 +500,17 @@ func storageSyncAction(direction string) cli.ActionFunc {
 	}
 }
 
+// fileEntries is the list of a folder's files: the API answers a folder with {"entries": [...], "total": ...} and a
+// search with the list itself. printTable shows a list as a table and anything else as JSON.
+func fileEntries(result interface{}) interface{} {
+	if folder, ok := result.(map[string]interface{}); ok {
+		if entries, ok := folder["entries"]; ok {
+			return entries
+		}
+	}
+	return result
+}
+
 var storageFilesCommand = &cli.Command{
 	Name:  "file",
 	Usage: "Manage files within a storage",
@@ -529,7 +540,7 @@ var storageFilesCommand = &cli.Command{
 					if isJSON(c) {
 						return printJSON(result)
 					}
-					printTable(result, []string{"name", "path", "size", "modifiedAt"})
+					printTable(fileEntries(result), []string{"name", "path", "size", "modifiedAt"})
 					return nil
 				}
 
@@ -543,7 +554,7 @@ var storageFilesCommand = &cli.Command{
 					if isJSON(c) {
 						return printJSON(result)
 					}
-					printTable(result, []string{"name", "path", "size", "modifiedAt"})
+					printTable(fileEntries(result), []string{"name", "path", "size", "modifiedAt"})
 					return nil
 				}
 
