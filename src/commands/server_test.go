@@ -309,3 +309,23 @@ func TestServerNamesThatMatchNoneOrSeveralAreErrors(t *testing.T) {
 		}
 	}
 }
+
+// The API refuses a server's logs without a type: both ways to ask for them send the node's own output by default.
+func TestServerLogsAskForTheNodesOwnOutputWhenNoTypeIsGiven(t *testing.T) {
+	for _, args := range [][]string{
+		{"server", "logs", "--live=false", "00000000-0000-4000-8000-600000000001"},
+		{"logs", "--live=false", "--type", "server", "00000000-0000-4000-8000-600000000001"},
+	} {
+		ts := newTestServer(t)
+		ts.on("GET", "/v2/servers", respond(200, []any{map[string]any{"id": "00000000-0000-4000-8000-600000000001", "name": "node-1"}}))
+		ts.on("GET", "/v2/servers/00000000-0000-4000-8000-600000000001/logs", func(w http.ResponseWriter, r *http.Request) {
+			if got := r.URL.Query().Get("type"); got != "stdout" {
+				t.Errorf("%v: type = %q, query %q", args, got, r.URL.RawQuery)
+			}
+			respond(200, []any{map[string]any{"message": "node-line"}})(w, r)
+		})
+		out, err := runArgs(t, ts, args...)
+		assertNoError(t, err)
+		assertContains(t, out, "node-line")
+	}
+}

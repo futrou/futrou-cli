@@ -822,3 +822,46 @@ func TestServerletCreateSeveralMakesOneEachWithTheSameConfig(t *testing.T) {
 		t.Fatalf("bodies = %v", bodies)
 	}
 }
+
+func TestExecCommandLineKeepsTheWordsTheLocalShellMade(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"ls | head"}, "ls | head"},                 // one word: a script, as written
+		{[]string{"ls", "-la", "/tmp"}, "ls -la /tmp"},       // plain words stay plain
+		{[]string{"bash", "-c", "a | b"}, "bash -c 'a | b'"}, // the script stays one argument
+		{[]string{"echo", "it's"}, `echo 'it'\''s'`},         // a quote inside
+		{[]string{"echo", "$HOME", ""}, "echo '$HOME' ''"},   // nothing is expanded remotely, empty stays
+		{[]string{"journalctl", "--since", "2026-12-18 16:21"}, "journalctl --since '2026-12-18 16:21'"},
+	} {
+		if got := execCommandLine(tc.args); got != tc.want {
+			t.Errorf("execCommandLine(%q) = %q, want %q", tc.args, got, tc.want)
+		}
+	}
+}
+
+func TestRunExecDoesNotPrintTheShellServicesGreeting(t *testing.T) {
+	server := newShellServer(t, func(conn *websocket.Conn) {
+		_, payload, _ := conn.ReadMessage()
+		sentinel := string(payload[strings.Index(string(payload), "__FUTROU_EXIT_"):])
+		sentinel = sentinel[:strings.Index(sentinel, ":")]
+		for _, m := range []string{"\x1b[33mConnecting to remote shell...\x1b[0m\r\n", "\x1b[32m✓ Connected to server shell\x1b[0m\r\n", "real output\r\n", sentinel + ":0\r\n"} {
+			conn.WriteMessage(websocket.TextMessage, []byte(m))
+		}
+	})
+	out := captureStdout(t, func() { runExec(server.wsURL(), "tok", "true") })
+	if out != "real output\n" {
+		t.Fatalf("output = %q", out)
+	}
+}
+
+// The API names an instance's state "state"; the list used to ask for "status" and showed an empty column.
+func TestServerletInstanceLsShowsTheStateTheAPIReports(t *testing.T) {
+	ts := newTestServer(t)
+	ts.on("GET", "/v2/serverlets/00000000-0000-4000-8000-100000000001/instances", respond(200, []any{map[string]any{"id": "inst-7", "number": 2, "state": "hibernated"}}))
+	out, err := runArgs(t, ts, "serverlet", "instance", "ls", "00000000-0000-4000-8000-100000000001")
+	assertNoError(t, err)
+	assertContains(t, out, "hibernated")
+	assertContains(t, out, "inst-7")
+}

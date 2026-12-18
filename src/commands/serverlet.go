@@ -3,9 +3,9 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"futrou-cli/src/httpclient"
 	"futrou-cli/src/logger"
 	"futrou-cli/src/services"
-	"futrou-cli/src/httpclient"
 	"futrou-cli/src/utils"
 	"math/rand"
 	"net/http"
@@ -294,7 +294,7 @@ var serverletInstancesAction = func(c *cli.Context) error {
 	if isJSON(c) {
 		return printJSON(result)
 	}
-	printTable(result, []string{"id", "status", "createdAt"})
+	printTable(result, []string{"id", "number", "state", "readyAt", "createdAt"})
 	return nil
 }
 
@@ -1261,7 +1261,7 @@ var execCommand = &cli.Command{
 		if len(args) > 0 && args[0] == "--" {
 			args = args[1:]
 		}
-		command := strings.Join(args, " ")
+		command := execCommandLine(args)
 		if command == "" {
 			return usageErr("give the command to run after --")
 		}
@@ -1287,6 +1287,37 @@ var execCommand = &cli.Command{
 		os.Exit(code)
 		return nil
 	},
+}
+
+// execCommandLine is what the remote shell runs for the words after `--`. One word is a script, as written
+// (`-- 'ls | head'`). Several words are a command with arguments, as the local shell split them, so each is quoted for
+// the remote shell: `-- bash -c 'a | b'` runs bash with the script `a | b`, where joining them with spaces ran
+// `bash -c a` and piped it to `b`.
+func execCommandLine(args []string) string {
+	if len(args) == 1 {
+		return strings.TrimSpace(args[0])
+	}
+	words := make([]string, len(args))
+	for i, arg := range args {
+		words[i] = shellQuote(arg)
+	}
+	return strings.Join(words, " ")
+}
+
+// shellQuote writes one argument as a word of a POSIX shell command line: as it is when that is safe, else in single
+// quotes with each single quote written '\”.
+func shellQuote(word string) string {
+	safe := word != ""
+	for _, r := range word {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_@%+=:,./-", r)) {
+			safe = false
+			break
+		}
+	}
+	if safe {
+		return word
+	}
+	return "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
 }
 
 // runExec connects to the shell WebSocket, runs command non-interactively,
@@ -1328,6 +1359,10 @@ func pumpExec(conn *websocket.Conn, sentinel string) (int, error) {
 	defer stopPings()
 
 	flushLine := func(line string) {
+		// The shell service's own greeting is not the command's output (it would break `exec | jq`).
+		if text := strings.TrimSpace(utils.StripAnsi(line)); strings.HasPrefix(text, "Connecting to remote shell") || strings.HasPrefix(text, "✓ Connected to ") {
+			return
+		}
 		fmt.Fprintln(os.Stdout, line)
 	}
 

@@ -5,7 +5,6 @@ import (
 	"futrou-cli/src/services"
 	"net/url"
 	"os"
-	"strings"
 
 	"github.com/urfave/cli/v2"
 )
@@ -128,13 +127,14 @@ var serverCommand = &cli.Command{
 			Usage:     "View server logs",
 			ArgsUsage: "<name|id>",
 			Flags: append([]cli.Flag{
-				&cli.StringFlag{Name: "type", Usage: "Only logs of this resource type (e.g. serverlet, storage)"},
+				&cli.StringFlag{Name: "type", Usage: "Which logs: stdout (default, the node's own output), stderr, proxy, dns, waf, storage, or a resource type such as serverlet"},
 				&cli.StringFlag{Name: "id", Usage: "Only logs of the resource with this ID"},
 				&cli.StringFlag{Name: "instance", Usage: "Only logs of the instance with this ID"},
 				&cli.StringFlag{Name: "instance-id", Hidden: true, Usage: "Same as --instance"},
 			}, logFlags...),
 			Action: func(c *cli.Context) error {
 				extra := url.Values{}
+				extra.Set("type", defaultServerLogType) // the API refuses a request without one
 				for flag, key := range map[string]string{"type": "type", "id": "id"} {
 					if v := c.String(flag); v != "" {
 						extra.Set(key, v)
@@ -148,6 +148,9 @@ var serverCommand = &cli.Command{
 		},
 	},
 }
+
+// defaultServerLogType is the log of a server the API returns when none is asked for: the node's own output.
+const defaultServerLogType = "stdout"
 
 // serverSpec is how servers are addressed.
 var serverSpec = refSpecs["/v2/servers"]
@@ -190,7 +193,7 @@ var serverExecCommand = &cli.Command{
 		if len(args) > 0 && args[0] == "--" {
 			args = args[1:]
 		}
-		command := strings.Join(args, " ")
+		command := execCommandLine(args)
 		if command == "" {
 			return fmt.Errorf("command required, e.g. futrou server exec <name|id> -- <command>")
 		}

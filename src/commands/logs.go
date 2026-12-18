@@ -82,7 +82,11 @@ var logsCommand = &cli.Command{
 			}
 			path += "/instances/" + instance
 		}
-		return streamLogs(c, client, path, logOptions{hasTail: kind.hasTail && c.String("instance") == "", tailOmit: kind.tailOmit})
+		opts := logOptions{hasTail: kind.hasTail && c.String("instance") == "", tailOmit: kind.tailOmit}
+		if strings.ToLower(c.String("type")) == "server" {
+			opts.extra = url.Values{"type": {defaultServerLogType}} // the API refuses a server's logs without one
+		}
+		return streamLogs(c, client, path, opts)
 	},
 }
 
