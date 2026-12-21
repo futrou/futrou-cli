@@ -3,7 +3,6 @@
 package cliconfig
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -17,7 +16,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"futrou-cli/src/constants"
@@ -296,77 +294,9 @@ func (cfg *CliConfig) Login(
 		authURL = buildAuthURL(discovery.AuthorizationEndpoint, clientID, redirectURI, challenge)
 	}
 
-	codeCh := make(chan string, 1)
-	errCh := make(chan error, 1)
-
-	// send delivers the first result and drops later ones, so a repeat request
-	// (the browser also asks for /favicon.ico) can never block a handler.
-	sendCode := func(code string) {
-		select {
-		case codeCh <- code:
-		default:
-		}
-	}
-	sendErr := func(err error) {
-		select {
-		case errCh <- err:
-		default:
-		}
-	}
-	// the page the browser shows is written only when the login has ended (token
-	// exchanged or failed), so it tells the truth about the result
-	finished := make(chan struct{})
-	var finishOnce sync.Once
-	var finishErr error
-	finish := func(err error) {
-		finishOnce.Do(func() {
-			finishErr = err
-			close(finished)
-		})
-	}
-	writePage := func(w http.ResponseWriter, failure error, theme string) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		fmt.Fprint(w, renderCallbackPage(failure, theme))
-	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		// only the redirect itself counts: anything else (favicon, probes,
-		// requests without a result) is ignored and never ends the login
-		if r.Method != http.MethodGet || r.URL.Path != "/" {
-			http.NotFound(w, r)
-			return
-		}
-		code := r.URL.Query().Get("code")
-		errParam := r.URL.Query().Get("error")
-		theme := r.URL.Query().Get("theme")
-		switch {
-		case errParam != "":
-			sendErr(fmt.Errorf("authorization denied: %s", errParam))
-			writePage(w, fmt.Errorf("authorization denied (%s)", errParam), theme)
-		case code != "":
-			sendCode(code)
-			select {
-			case <-finished:
-				writePage(w, finishErr, theme)
-			case <-time.After(30 * time.Second):
-				writePage(w, nil, theme)
-			case <-r.Context().Done():
-			}
-		default:
-			http.NotFound(w, r)
-		}
-	})
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-
-	go srv.Serve(listener)
-	defer func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		if srv.Shutdown(ctx) != nil {
-			srv.Close()
-		}
-	}()
+	server := newCallbackServer()
+	server.serve(listener)
+	defer server.shutdown()
 
 	if onAuthURL != nil {
 		onAuthURL(authURL)
@@ -375,36 +305,45 @@ func (cfg *CliConfig) Login(
 		openBrowser(authURL)
 	}
 
-	var code string
-	select {
-	case code = <-codeCh:
-	case err = <-errCh:
+	code, err := server.waitForCode(loginTimeout)
+	if err != nil {
 		return "", false, err
-	case <-time.After(loginTimeout):
-		return "", false, fmt.Errorf("login timed out")
 	}
 
 	token, userEmail, err := exchangeCode(discovery.TokenEndpoint, clientID, code, verifier, redirectURI)
 	if err != nil {
 		err = fmt.Errorf("exchanging code for token: %w", err)
-		finish(err)
+		server.finish(err)
 		return "", false, err
 	}
 
 	cfg.ApiUrl = apiUrl
 	if err := cfg.SetToken(apiUrl, token); err != nil {
 		err = fmt.Errorf("storing the token: %w", err)
-		finish(err)
+		server.finish(err)
 		return "", false, err
 	}
-	finish(nil)
+	server.finish(nil)
 
+	if err := cfg.setDefaultWorkspaceAfterLogin(apiUrl, token, workspaceFlag, selectWorkspace); err != nil {
+		return "", false, err
+	}
+
+	if err := Save(cfg); err != nil {
+		return "", false, fmt.Errorf("saving config: %w", err)
+	}
+
+	return userEmail, false, nil
+}
+
+// setDefaultWorkspaceAfterLogin gives a login a default workspace, so that no command asks for one.
+func (cfg *CliConfig) setDefaultWorkspaceAfterLogin(apiUrl, token, workspaceFlag string, selectWorkspace SelectWorkspaceFunc) error {
 	// every login ends with a default workspace, so that no command asks for one:
 	// the one named with --workspace, the one the caller's picker chooses, else
 	// the one stored before, else the oldest (or the token's own, see EnsureDefaultWorkspace)
 	workspaces, listErr := listWorkspaces(apiUrl, token)
 	if listErr != nil && workspaceFlag != "" && !utils.IsUuid(workspaceFlag) {
-		return "", false, fmt.Errorf("listing workspaces: %w", listErr)
+		return fmt.Errorf("listing workspaces: %w", listErr)
 	}
 	chosen := ""
 	if workspaceFlag != "" || (selectWorkspace != nil && len(workspaces) > 0) {
@@ -412,9 +351,10 @@ func (cfg *CliConfig) Login(
 		if picker == nil {
 			picker = func([]Workspace) (string, string, error) { return "", "", nil }
 		}
+		var err error
 		chosen, _, err = resolveOrPromptWorkspace(workspaces, workspaceFlag, picker)
 		if err != nil {
-			return "", false, fmt.Errorf("selecting default workspace: %w", err)
+			return fmt.Errorf("selecting default workspace: %w", err)
 		}
 	}
 	if chosen != "" {
@@ -430,12 +370,7 @@ func (cfg *CliConfig) Login(
 			logger.Warn("no default workspace was set (%v): pass --workspace to the commands that need one", err)
 		}
 	}
-
-	if err := Save(cfg); err != nil {
-		return "", false, fmt.Errorf("saving config: %w", err)
-	}
-
-	return userEmail, false, nil
+	return nil
 }
 
 // hasWorkspace reports whether one of the workspaces has the ID id.
