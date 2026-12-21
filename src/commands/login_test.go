@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -221,4 +222,36 @@ func TestLoggedInTextShowsTheWorkspaceByName(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", name, got, tc.want)
 		}
 	}
+}
+
+func TestOpenBrowserRunsThePlatformsOpener(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the opener is faked for xdg-open only")
+	}
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "url")
+	script := "#!/bin/sh\nprintf '%s' \"$1\" > '" + marker + "'\n"
+	if err := os.WriteFile(filepath.Join(dir, "xdg-open"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+
+	openBrowser("https://example.com/authorize?x=1")
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if got, err := os.ReadFile(marker); err == nil && len(got) > 0 {
+			if string(got) != "https://example.com/authorize?x=1" {
+				t.Fatalf("the opener got %q", got)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the opener was not run with the URL")
+}
+
+func TestOpenBrowserDoesNotFailWhenThereIsNoOpener(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	openBrowser("https://example.com") // must neither panic nor block
 }

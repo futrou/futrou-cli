@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -944,5 +945,35 @@ func maskVariable(base string, item map[string]any) {
 			value = deployer.MaskSecret(value)
 		}
 		item["maskedValue"] = value
+	}
+}
+
+// TestExecuteExitCodes runs Execute in a child process, because it ends the process on an error.
+func TestExecuteExitCodes(t *testing.T) {
+	if args := os.Getenv("FUTROU_TEST_EXECUTE"); args != "" {
+		os.Args = append([]string{"futrou"}, strings.Fields(args)...)
+		Execute()
+		return
+	}
+	cases := []struct {
+		args string
+		want int
+	}{
+		{"version", 0},
+		{"no-such-command-at-all", 1},
+	}
+	for _, tc := range cases {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestExecuteExitCodes$")
+		cmd.Env = append(os.Environ(), "FUTROU_TEST_EXECUTE="+tc.args, "CI=true", "HOME="+t.TempDir())
+		err := cmd.Run()
+		got := 0
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			got = exitErr.ExitCode()
+		} else if err != nil {
+			t.Fatalf("%s: %v", tc.args, err)
+		}
+		if got != tc.want {
+			t.Errorf("futrou %s exited with %d, want %d", tc.args, got, tc.want)
+		}
 	}
 }
