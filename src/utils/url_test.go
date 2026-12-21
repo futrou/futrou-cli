@@ -74,7 +74,7 @@ func TestNoSecondCopyOfTheSharedHelpers(t *testing.T) {
 		if !isUtils && strings.Contains(text, "func NormalizeApiUrl(") {
 			t.Errorf("%s defines NormalizeApiUrl: use utils.NormalizeApiUrl", path)
 		}
-		if !strings.HasSuffix(filepath.ToSlash(path), "utils/uuid_utils.go") && strings.Contains(text, "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}") {
+		if !strings.HasSuffix(filepath.ToSlash(path), "utils/uuid.go") && strings.Contains(text, "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}") {
 			t.Errorf("%s has its own UUID pattern: use utils.IsUuid", path)
 		}
 		return nil
