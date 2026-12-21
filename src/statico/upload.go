@@ -433,145 +433,204 @@ func Upload(c Client, st Statico, local []LocalFile, opts UploadOptions) (*Resul
 		return &Result{Unchanged: plan.Unchanged, Skipped: true, URL: st.URL()}, nil
 	}
 
-	var version StaticoVersion
-	working(progress, "Creating new static version for "+st.Name)
-	status, err := c.RequestInto("POST", st.Path()+"/versions", opts.create(), &version)
-	if err := failed("creating a version", status, err); err != nil {
+	run := &uploadRun{c: c, st: st, local: local, opts: opts, progress: progress}
+	if err := run.createVersion(); err != nil {
 		return nil, err
 	}
-	if version.Name == "" {
-		return nil, fmt.Errorf("creating a version: the API returned no version name")
+	if err := run.start(); err != nil {
+		return run.fail(err)
 	}
-	versionPath := st.Path() + "/versions/" + url.PathEscape(version.Name)
-	progress.Message(fmt.Sprintf("✓ Created new static version for %s (%s)", st.Name, version.Name))
-
-	var staged *Staged
-	fail := func(cause error) (*Result, error) {
-		if staged != nil {
-			cause = fmt.Errorf("%w (the staged files are in %s)", cause, staged.Dir)
-		}
-		if errors.Is(cause, context.Canceled) {
-			cause = errors.New("cancelled")
-		}
-		report := map[string]interface{}{"status": "failed", "error": truncate(cause.Error(), 1000)}
-		var reporter Client = c
-		if d, ok := c.(interface{ Detached() *apiclient.ApiClient }); ok {
-			reporter = d.Detached() // the cancel that stopped the upload must not stop this report
-		}
-		_, _ = reporter.RequestInto("PATCH", versionPath, report, &struct{}{})
-		return nil, fmt.Errorf("uploading to version %s: %w", version.Name, cause)
-	}
-	if _, err := c.RequestInto("PATCH", versionPath, map[string]interface{}{"status": "uploading"}, &struct{}{}); err != nil {
-		return fail(err)
-	}
-	// the redirects of the version are set once it exists, before anything is sent
-	if len(opts.Redirects) > 0 {
-		working(progress, "Setting the redirects of the version")
-		status, err := c.RequestInto("PATCH", versionPath, map[string]interface{}{"redirects": opts.Redirects}, &struct{}{})
-		if err := failed("setting the redirects", status, err); err != nil {
-			return fail(err)
-		}
-	}
-
-	// the version's own files are those compared above, unless a draft was replaced
-	working(progress, "Comparing the files with the new version")
-	remote, err := Hashes(c, st, version)
+	plan, send, err := run.prepareFiles()
 	if err != nil {
-		return fail(err)
+		return run.fail(err)
 	}
-	if plan, err = Prepare(local, remote, opts.Base); err != nil {
-		return fail(err)
+	if err := run.deleteGone(plan); err != nil {
+		return run.fail(err)
+	}
+	send, total, err := run.sendFiles(send)
+	if err != nil {
+		return run.fail(err)
+	}
+	result := &Result{Version: run.version.Name, Uploaded: len(send), Deleted: plan.Deleted, Unchanged: plan.Unchanged, Bytes: total, URL: st.URL()}
+	return run.activate(result)
+}
+
+// uploadRun is one upload of local files to a new version of a website.
+type uploadRun struct {
+	c        Client
+	st       Statico
+	local    []LocalFile
+	opts     UploadOptions
+	progress Progress
+
+	version     StaticoVersion
+	versionPath string
+	storage     string  // the storage that holds the files of the version
+	staged      *Staged // the copy of the files that is sent, when staging
+}
+
+// createVersion creates the version the files are uploaded to.
+func (r *uploadRun) createVersion() error {
+	working(r.progress, "Creating new static version for "+r.st.Name)
+	status, err := r.c.RequestInto("POST", r.st.Path()+"/versions", r.opts.create(), &r.version)
+	if err := failed("creating a version", status, err); err != nil {
+		return err
+	}
+	if r.version.Name == "" {
+		return fmt.Errorf("creating a version: the API returned no version name")
+	}
+	r.versionPath = r.st.Path() + "/versions/" + url.PathEscape(r.version.Name)
+	r.progress.Message(fmt.Sprintf("✓ Created new static version for %s (%s)", r.st.Name, r.version.Name))
+	return nil
+}
+
+// fail marks the version failed, so that it is not mistaken for a finished one,
+// and returns the error that stopped the upload.
+func (r *uploadRun) fail(cause error) (*Result, error) {
+	if r.staged != nil {
+		cause = fmt.Errorf("%w (the staged files are in %s)", cause, r.staged.Dir)
+	}
+	if errors.Is(cause, context.Canceled) {
+		cause = errors.New("cancelled")
+	}
+	report := map[string]interface{}{"status": "failed", "error": truncate(cause.Error(), 1000)}
+	var reporter Client = r.c
+	if d, ok := r.c.(interface{ Detached() *apiclient.ApiClient }); ok {
+		reporter = d.Detached() // the cancel that stopped the upload must not stop this report
+	}
+	_, _ = reporter.RequestInto("PATCH", r.versionPath, report, &struct{}{})
+	return nil, fmt.Errorf("uploading to version %s: %w", r.version.Name, cause)
+}
+
+// start marks the version as uploading and sets its redirects, before anything is sent.
+func (r *uploadRun) start() error {
+	if _, err := r.c.RequestInto("PATCH", r.versionPath, map[string]interface{}{"status": "uploading"}, &struct{}{}); err != nil {
+		return err
+	}
+	if len(r.opts.Redirects) > 0 {
+		working(r.progress, "Setting the redirects of the version")
+		status, err := r.c.RequestInto("PATCH", r.versionPath, map[string]interface{}{"redirects": r.opts.Redirects}, &struct{}{})
+		if err := failed("setting the redirects", status, err); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// prepareFiles compares the files with what the new version holds (the version's
+// own files are those compared before, unless a draft was replaced) and returns
+// what has to be sent, staged when asked to.
+func (r *uploadRun) prepareFiles() (Plan, []HashedFile, error) {
+	working(r.progress, "Comparing the files with the new version")
+	remote, err := Hashes(r.c, r.st, r.version)
+	if err != nil {
+		return Plan{}, nil, err
+	}
+	plan, err := Prepare(r.local, remote, r.opts.Base)
+	if err != nil {
+		return Plan{}, nil, err
 	}
 	send := plan.Upload
-	if opts.Stage && opts.Base != "" && len(send) > 0 {
-		if staged, err = Stage(opts.Base, st.Name, version.Name, send); err != nil {
-			return fail(err)
+	if r.opts.Stage && r.opts.Base != "" && len(send) > 0 {
+		if r.staged, err = Stage(r.opts.Base, r.st.Name, r.version.Name, send); err != nil {
+			return Plan{}, nil, err
 		}
-		send = staged.Files
+		send = r.staged.Files
 	}
-	storage := version.storage(st)
+	r.storage = r.version.storage(r.st)
+	return plan, send, nil
+}
 
-	// what is gone first: a path that changes between a file and a folder must be free
+// deleteGone deletes what the new version holds and the files no longer have. It
+// runs before anything is sent: a path that changes between a file and a folder must be free.
+func (r *uploadRun) deleteGone(plan Plan) error {
 	deletions := append(append([]string{}, plan.DeleteDirs...), plan.Delete...)
 	if len(deletions) > 0 {
-		working(progress, "Deleting "+files(plan.Deleted))
+		working(r.progress, "Deleting "+files(plan.Deleted))
 	}
-	err = parallel(len(deletions), func(i int) error {
-		path := filePath(storage, version.Name, deletions[i])
+	err := parallel(len(deletions), func(i int) error {
+		path := filePath(r.storage, r.version.Name, deletions[i])
 		if i < len(plan.DeleteDirs) {
 			path += "?recursive=true"
 		}
-		status, err := c.RequestInto("DELETE", path, nil, &struct{}{})
+		status, err := r.c.RequestInto("DELETE", path, nil, &struct{}{})
 		return failed("deleting "+deletions[i], status, err)
 	})
 	if err != nil {
-		return fail(err)
+		return err
 	}
 	// a summary, and with --debug every path
 	if len(deletions) > 0 {
 		if logger.DebugEnabled() {
 			for _, p := range deletions {
-				progress.Message("  - " + p)
+				r.progress.Message("  - " + p)
 			}
 		}
-		progress.Message(fmt.Sprintf("  ✓ Deleted %s%s", files(plan.Deleted), sizeOf(plan.DeletedBytes)))
+		r.progress.Message(fmt.Sprintf("  ✓ Deleted %s%s", files(plan.Deleted), sizeOf(plan.DeletedBytes)))
 	}
+	return nil
+}
 
-	var total int64
-	for _, f := range send {
-		total += f.Size
-	}
-	progress.Begin(len(send), total)
-	err = sendAll(c, storage, version.Name, send, progress)
-	// An interrupted upload continues where it stopped: what the version already
-	// holds is read again (a file cut short differs and is sent again), and only
-	// the rest is sent, up to Retries times. A cancel is never retried.
+// sendFiles sends the files. An interrupted upload continues where it stopped:
+// what the version already holds is read again (a file cut short differs and is
+// sent again), and only the rest is sent, up to Retries times. A cancel is never
+// retried. It returns the files of the last attempt and their size.
+func (r *uploadRun) sendFiles(send []HashedFile) ([]HashedFile, int64, error) {
+	total := sizeOfFiles(send)
+	r.progress.Begin(len(send), total)
+	err := sendAll(r.c, r.storage, r.version.Name, send, r.progress)
 	for attempt := 1; err != nil && attempt <= Retries && !errors.Is(err, context.Canceled); attempt++ {
-		progress.End()
+		r.progress.End()
 		time.Sleep(time.Duration(attempt) * RetryDelay)
-		remote, herr := Hashes(c, st, version)
+		remote, herr := Hashes(r.c, r.st, r.version)
 		if herr != nil {
-			progress.Begin(0, 0)
+			r.progress.Begin(0, 0)
 			err = fmt.Errorf("%w (and the files already uploaded could not be listed: %v)", err, herr)
 			break
 		}
-		again, perr := Prepare(local, remote, opts.Base)
+		again, perr := Prepare(r.local, remote, r.opts.Base)
 		if perr != nil {
-			progress.Begin(0, 0)
+			r.progress.Begin(0, 0)
 			err = perr
 			break
 		}
-		send = remaining(again.Upload, staged, send)
-		progress.Message(fmt.Sprintf("the upload was interrupted (%v): continuing with the %d files left (retry %d of %d)", err, len(send), attempt, Retries))
-		total = 0
-		for _, f := range send {
-			total += f.Size
-		}
-		progress.Begin(len(send), total)
-		err = sendAll(c, storage, version.Name, send, progress)
+		send = remaining(again.Upload, r.staged, send)
+		r.progress.Message(fmt.Sprintf("the upload was interrupted (%v): continuing with the %d files left (retry %d of %d)", err, len(send), attempt, Retries))
+		total = sizeOfFiles(send)
+		r.progress.Begin(len(send), total)
+		err = sendAll(r.c, r.storage, r.version.Name, send, r.progress)
 		if len(send) == 0 {
 			err = nil
 		}
 	}
-	progress.End()
-	if err != nil {
-		return fail(err)
-	}
+	r.progress.End()
+	return send, total, err
+}
 
-	result := &Result{Version: version.Name, Uploaded: len(send), Deleted: plan.Deleted, Unchanged: plan.Unchanged, Bytes: total, URL: st.URL()}
-	if opts.NoActivate {
+// sizeOfFiles is the total size of files in bytes.
+func sizeOfFiles(files []HashedFile) int64 {
+	var total int64
+	for _, f := range files {
+		total += f.Size
+	}
+	return total
+}
+
+// activate makes the new version the one that is served, unless that is not wanted.
+func (r *uploadRun) activate(result *Result) (*Result, error) {
+	if r.opts.NoActivate {
 		result.URL = ""
-		staged.Remove()
+		r.staged.Remove()
 		return result, nil
 	}
-	working(progress, "Activating version "+version.Name)
-	status, err = c.RequestInto("POST", versionPath+"/activate", nil, &struct{}{})
-	working(progress, "")
-	if err := failed("activating version "+version.Name, status, err); err != nil {
+	working(r.progress, "Activating version "+r.version.Name)
+	status, err := r.c.RequestInto("POST", r.versionPath+"/activate", nil, &struct{}{})
+	working(r.progress, "")
+	if err := failed("activating version "+r.version.Name, status, err); err != nil {
 		return nil, err // the API marks a refused activation failed itself
 	}
 	result.Activated = true
-	staged.Remove()
+	r.staged.Remove()
 	return result, nil
 }
 

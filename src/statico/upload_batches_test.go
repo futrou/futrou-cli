@@ -66,3 +66,13 @@ func TestBatchesForSharesTheFilesOverTheWorkers(t *testing.T) {
 		t.Fatalf("files in archives = %d", n)
 	}
 }
+
+func TestSizeOfFilesAddsTheSizes(t *testing.T) {
+	if got := sizeOfFiles(nil); got != 0 {
+		t.Fatalf("no files weigh %d", got)
+	}
+	list := []HashedFile{{LocalFile: LocalFile{Size: 10}}, {LocalFile: LocalFile{Size: 5}}, {LocalFile: LocalFile{Size: 0}}}
+	if got := sizeOfFiles(list); got != 15 {
+		t.Fatalf("size = %d, want 15", got)
+	}
+}
