@@ -176,11 +176,6 @@ func Error(format string, args ...interface{}) {
 	}
 }
 
-func Fatal(format string, args ...interface{}) {
-	Log(fatalLogger, "FATAL", colorRed, format, args...)
-	os.Exit(1)
-}
-
 // StartLoader begins an animated spinner on the current line, followed by
 // message in gray. It does nothing if a spinner is already running.
 func StartLoader(message string) {

@@ -133,18 +133,6 @@ var storageCommand = &cli.Command{
 	},
 }
 
-// listStoragesForProject lists storages scoped to a single workspace and
-// project. GET /v2/storages requires at least one of workspaceId/projectId
-// to be given, unlike most other list endpoints.
-func listStoragesForProject(client *services.ApiClient, workspaceID, projectID string) ([]interface{}, error) {
-	var result []interface{}
-	_, err := client.RequestInto("GET", "/v2/storages?workspaceId="+workspaceID+"&projectId="+projectID, nil, &result)
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
-}
-
 // storagePath joins a storage ID and an in-storage file path into the
 // wildcard route used by the files API, e.g. /v2/storages/<id>/files/<path>.
 func storagePath(base, id, filePath string) string {

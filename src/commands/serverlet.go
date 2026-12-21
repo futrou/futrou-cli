@@ -298,29 +298,6 @@ var serverletInstancesAction = func(c *cli.Context) error {
 	return nil
 }
 
-// serverletGet prints the JSON response of GET /v2/serverlets/<id><suffix>.
-func serverletGet(suffix string) cli.ActionFunc {
-	return func(c *cli.Context) error {
-		ref := c.Args().First()
-		if ref == "" {
-			return serverletSpec.missing()
-		}
-		client, err := requireAuth(c)
-		if err != nil {
-			return err
-		}
-		id, err := resolveOne(c, client, serverletSpec, ref)
-		if err != nil {
-			return err
-		}
-		var result interface{}
-		if _, err := client.RequestInto("GET", "/v2/serverlets/"+id+suffix, nil, &result); err != nil {
-			return err
-		}
-		return printJSON(result)
-	}
-}
-
 // serverletInstanceGet prints the JSON response of
 // GET /v2/serverlets/<id>/instances/<instance-id><suffix>.
 func serverletInstanceGet(suffix string) cli.ActionFunc {

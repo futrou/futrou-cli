@@ -3,7 +3,6 @@ package commands
 import (
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -292,20 +291,6 @@ func publishedAt(url string) string {
 		return ""
 	}
 	return "\n  Version published at: " + url
-}
-
-func scopeQuery(scope statico.Scope) string {
-	values := url.Values{}
-	if scope.WorkspaceID != "" {
-		values.Set("workspaceId", scope.WorkspaceID)
-	}
-	if scope.ProjectID != "" {
-		values.Set("projectId", scope.ProjectID)
-	}
-	if len(values) == 0 {
-		return ""
-	}
-	return "?" + values.Encode()
 }
 
 // staticoSession authenticates and works out where to look for websites: the

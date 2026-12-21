@@ -385,19 +385,6 @@ func shortenDigest(image string) string {
 	return name + "@" + digest[:7]
 }
 
-func getJSON(c *cli.Context, path string) error {
-	client, err := requireAuth(c)
-	if err != nil {
-		return err
-	}
-	var result interface{}
-	_, err = client.RequestInto("GET", path, nil, &result)
-	if err != nil {
-		return err
-	}
-	return printJSON(result)
-}
-
 // detailFirst are the fields a detail view starts with, in this order.
 var detailFirst = []string{"name", "domain", "id", "image", "status", "type", "target", "port", "cpu", "ram", "size"}
 

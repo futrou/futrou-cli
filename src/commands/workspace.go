@@ -140,17 +140,6 @@ func defaultWorkspaceFromAccount(c *cli.Context) (string, error) {
 	return id, nil
 }
 
-// projectQuery is the query string that limits a listing to the project selected by
-// --workspace/--project, else futrou.json, else the login's default workspace and
-// its "default" project.
-func projectQuery(c *cli.Context) (string, error) {
-	workspaceID, projectID, err := resolveScope(c)
-	if err != nil {
-		return "", err
-	}
-	return "?" + url.Values{"workspaceId": {workspaceID}, "projectId": {projectID}}.Encode(), nil
-}
-
 // listQuery is the query string of a listing: every project of the workspace
 // (--workspace, else futrou.json, else the login's default workspace), narrowed
 // to one project only when --project names it. Unlike projectQuery it never falls
@@ -179,17 +168,4 @@ func workspaceQuery(c *cli.Context) (string, error) {
 		return "", err
 	}
 	return "?" + url.Values{"workspaceId": {workspaceID}}.Encode(), nil
-}
-
-// resolveScope is the workspace and project a project-scoped command works in:
-// --workspace/--project, else futrou.json, else the login's default workspace and
-// its "default" project.
-func resolveScope(c *cli.Context) (workspaceID, projectID string, err error) {
-	if workspaceID, err = resolveWorkspaceID(c); err != nil {
-		return "", "", err
-	}
-	if projectID, err = resolveProjectID(c, workspaceID); err != nil {
-		return "", "", err
-	}
-	return workspaceID, projectID, nil
 }
