@@ -2,7 +2,7 @@ package commands
 
 import (
 	"fmt"
-	"futrou-cli/src/services"
+	"futrou-cli/src/apiclient"
 	"net/url"
 	"os"
 
@@ -167,14 +167,14 @@ var serverShellCommand = &cli.Command{
 	ArgsUsage: "<name|id>",
 	Flags:     shellSessionFlags(),
 	Action: func(c *cli.Context) error {
-		return shellAction(c, "server", func(client *services.ApiClient) (shellTarget, error) {
+		return shellAction(c, "server", func(client *apiclient.ApiClient) (shellTarget, error) {
 			ref := c.Args().First()
 			if ref == "" {
 				return shellTarget{}, serverSpec.missing()
 			}
 			id, err := resolveOne(c, client, serverSpec, ref)
 			return shellTarget{kind: "server", resource: id}, err
-		}, func(client *services.ApiClient, t shellTarget) (string, error) {
+		}, func(client *apiclient.ApiClient, t shellTarget) (string, error) {
 			return serverShellURL(client.ApiUrl(), t.resource)
 		})
 	},

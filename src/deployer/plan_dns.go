@@ -3,15 +3,15 @@ package deployer
 import (
 	"encoding/json"
 	"fmt"
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/config"
-	"futrou-cli/src/services"
 	"strings"
 )
 
 // planDNSRecords reconciles records separately from their zone. Records are
 // intentionally not sent to the zone endpoint, because the API exposes them
 // through /v2/dns/<zone>/records.
-func resolveDNSZoneID(client *services.ApiClient, desired map[string]interface{}) (string, error) {
+func resolveDNSZoneID(client *apiclient.ApiClient, desired map[string]interface{}) (string, error) {
 	var zones []map[string]interface{}
 	if _, err := client.RequestInto("GET", "/v2/dns", nil, &zones); err != nil {
 		return "", fmt.Errorf("listing DNS zones: %w", err)
@@ -23,7 +23,7 @@ func resolveDNSZoneID(client *services.ApiClient, desired map[string]interface{}
 	return stringValue(zone["id"]), nil
 }
 
-func planDNSRecords(client *services.ApiClient, plan *Plan, desiredZone map[string]interface{}, zoneID string, locks map[string]string) error {
+func planDNSRecords(client *apiclient.ApiClient, plan *Plan, desiredZone map[string]interface{}, zoneID string, locks map[string]string) error {
 	desired, err := arrayMaps(desiredZone["records"])
 	if err != nil {
 		return fmt.Errorf("reading DNS records: %w", err)

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"futrou-cli/src/services"
+	"futrou-cli/src/apiclient"
 
 	"github.com/urfave/cli/v2"
 )
@@ -106,7 +106,7 @@ type logOptions struct {
 // --tail limits output to recent entries, using the API's /logs/tail endpoint
 // when opts.hasTail is set; --live keeps polling and prints only new entries.
 // Without either, the logs are printed once.
-func streamLogs(c *cli.Context, client *services.ApiClient, base string, opts logOptions) error {
+func streamLogs(c *cli.Context, client *apiclient.ApiClient, base string, opts logOptions) error {
 	live := c.Bool("live") && !opts.forceTail
 	recent := opts.forceTail || c.Bool("tail") || live
 	path := base + "/logs"
@@ -146,7 +146,7 @@ func streamLogs(c *cli.Context, client *services.ApiClient, base string, opts lo
 // fetchLogEntries GETs a logs endpoint. Entries come as a JSON array, but the API
 // also answers with plain text, one entry per line (serverlet, proxy and server
 // logs do); each line is then an entry.
-func fetchLogEntries(client *services.ApiClient, path string) (interface{}, error) {
+func fetchLogEntries(client *apiclient.ApiClient, path string) (interface{}, error) {
 	data, _, _, err := client.DownloadFile(path)
 	if err != nil {
 		return nil, err

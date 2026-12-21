@@ -2,7 +2,7 @@ package commands
 
 import (
 	"fmt"
-	"futrou-cli/src/services"
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/utils"
 	"sort"
 	"strings"
@@ -335,7 +335,7 @@ func sizingFields(c *cli.Context) (map[string]interface{}, error) {
 // value, "1/3"; the mounts are "storage:/path" and the networks are names, each
 // comma separated. The API gives IDs, so the names of the storages and networks are
 // looked up (only when a serverlet has any); an ID that has no name stays as it is.
-func withServerletLinks(client *services.ApiClient, query string, rows []interface{}) {
+func withServerletLinks(client *apiclient.ApiClient, query string, rows []interface{}) {
 	var storages, networks map[string]string
 	names := func(path string) map[string]string {
 		var items []struct {

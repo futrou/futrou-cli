@@ -3,8 +3,8 @@ package deployer
 import (
 	"encoding/json"
 	"fmt"
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/config"
-	"futrou-cli/src/services"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -41,7 +41,7 @@ func TestBuildPlanDNSRecordsUpdateCreateAndDelete(t *testing.T) {
 			ts := routedServer(t, map[string]interface{}{"/v2/dns": zones, "/v2/dns/dz-1/records": tc.remote})
 			defer ts.Close()
 			cfg := &config.Config{DNS: []config.DNSConfig{{Domain: "example.com", Name: "example.com", Records: tc.desired}}}
-			plan, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "token"), cfg, false)
+			plan, err := BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "token"), cfg, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -76,7 +76,7 @@ func TestApplyResolvesDNSRecordIDsByNameAndType(t *testing.T) {
 	}))
 	defer ts.Close()
 	plan := &Plan{Actions: []Action{{Type: Delete, Resource: "dns record", Name: "example.com / @ A", Path: "/v2/dns/dz-1/records"}}}
-	if err := Apply(services.NewApiClientWithToken(ts.URL, "token"), plan); err != nil {
+	if err := Apply(apiclient.NewApiClientWithToken(ts.URL, "token"), plan); err != nil {
 		t.Fatal(err)
 	}
 	if last := calls[len(calls)-1]; last != (recordedCall{"DELETE", "/v2/dns/dz-1/records/r-a"}) {

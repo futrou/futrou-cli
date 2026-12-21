@@ -3,8 +3,8 @@ package deployer
 import (
 	"encoding/json"
 	"futrou-cli/src/api"
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/config"
-	"futrou-cli/src/services"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -22,7 +22,7 @@ func TestApplyExecutesActionsInOrder(t *testing.T) {
 		{Type: Update, Resource: "serverlet", Name: "web", ID: "sl-1", Changes: map[string]interface{}{"image": "nginx:2"}, Path: "/v2/serverlets"},
 		{Type: Delete, Resource: "storage", Name: "data", ID: "st-1", Path: "/v2/storages"},
 	}}
-	if err := Apply(services.NewApiClientWithToken(ts.URL, "token"), plan); err != nil {
+	if err := Apply(apiclient.NewApiClientWithToken(ts.URL, "token"), plan); err != nil {
 		t.Fatal(err)
 	}
 	want := []recordedCall{{"POST", "/v2/networks"}, {"PATCH", "/v2/serverlets/sl-1"}, {"DELETE", "/v2/storages/st-1"}}
@@ -45,7 +45,7 @@ func TestApplyStopsAtFirstFailure(t *testing.T) {
 		{Type: Delete, Resource: "storage", Name: "data", ID: "st-1", Path: "/v2/storages"},
 		{Type: Delete, Resource: "project", Name: "demo", ID: "proj-1", Path: "/v2/projects"},
 	}}
-	err := Apply(services.NewApiClientWithToken(ts.URL, "token"), plan)
+	err := Apply(apiclient.NewApiClientWithToken(ts.URL, "token"), plan)
 	if err == nil || !strings.Contains(err.Error(), `delete storage "data"`) {
 		t.Fatalf("expected a descriptive error, got %v", err)
 	}
@@ -68,7 +68,7 @@ func TestApplyResolvesMissingIDsByName(t *testing.T) {
 	defer ts.Close()
 
 	plan := &Plan{Actions: []Action{{Type: Delete, Resource: "network", Name: "backend", Path: "/v2/networks"}}}
-	if err := Apply(services.NewApiClientWithToken(ts.URL, "token"), plan); err != nil {
+	if err := Apply(apiclient.NewApiClientWithToken(ts.URL, "token"), plan); err != nil {
 		t.Fatal(err)
 	}
 	if last := calls[len(calls)-1]; last != (recordedCall{"DELETE", "/v2/networks/net-9"}) {
@@ -76,7 +76,7 @@ func TestApplyResolvesMissingIDsByName(t *testing.T) {
 	}
 
 	missing := &Plan{Actions: []Action{{Type: Delete, Resource: "network", Name: "ghost", Path: "/v2/networks"}}}
-	if err := Apply(services.NewApiClientWithToken(ts.URL, "token"), missing); err == nil {
+	if err := Apply(apiclient.NewApiClientWithToken(ts.URL, "token"), missing); err == nil {
 		t.Fatal("expected an error for an unknown resource")
 	}
 }

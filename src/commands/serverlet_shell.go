@@ -3,9 +3,9 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/httpclient"
 	"futrou-cli/src/logger"
-	"futrou-cli/src/services"
 	"futrou-cli/src/utils"
 	"net/http"
 	"net/url"
@@ -33,14 +33,14 @@ var shellCommand = &cli.Command{
 		&cli.StringFlag{Name: "instance", Usage: "Connect to a specific instance ID instead of a random one"},
 	}, shellSessionFlags()...),
 	Action: func(c *cli.Context) error {
-		return shellAction(c, "serverlet", func(client *services.ApiClient) (shellTarget, error) {
+		return shellAction(c, "serverlet", func(client *apiclient.ApiClient) (shellTarget, error) {
 			ref := c.Args().First()
 			if ref == "" {
 				return shellTarget{}, serverletSpec.missing()
 			}
 			id, err := resolveOne(c, client, serverletSpec, ref)
 			return shellTarget{kind: "serverlet", resource: id, instance: c.String("instance")}, err
-		}, func(client *services.ApiClient, t shellTarget) (string, error) {
+		}, func(client *apiclient.ApiClient, t shellTarget) (string, error) {
 			return shellWebsocketURLFor(client, t.resource, t.instance)
 		})
 	},
@@ -48,7 +48,7 @@ var shellCommand = &cli.Command{
 
 // shellWebsocketURLFor builds the shell WebSocket URL for a serverlet,
 // optionally targeting a specific instance.
-func shellWebsocketURLFor(client *services.ApiClient, serverletID, instanceID string) (string, error) {
+func shellWebsocketURLFor(client *apiclient.ApiClient, serverletID, instanceID string) (string, error) {
 	path := "/v2/serverlets/" + serverletID + "/shell"
 	if instanceID != "" {
 		path = "/v2/serverlets/" + serverletID + "/instances/" + instanceID + "/shell"

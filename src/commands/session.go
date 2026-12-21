@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"futrou-cli/src/api"
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/logger"
-	"futrou-cli/src/services"
 
 	"github.com/urfave/cli/v2"
 )
@@ -85,7 +85,7 @@ func startLoader(c *cli.Context, message string) (stop func()) {
 // checkSession asks the API who token is. A token that is merely stored proves
 // nothing: only this tells a login that works from one that does not.
 func checkSession(apiUrl, token string) (sessionState, *authContext, error) {
-	client := services.NewApiClientWithToken(apiUrl, token)
+	client := apiclient.NewApiClientWithToken(apiUrl, token)
 	var result authContext
 	status, err := client.RequestInto("GET", "/v2/auth/context", nil, &result)
 	switch {
@@ -133,7 +133,7 @@ var exitNow = os.Exit
 // interruptGrace to finish; after that, or on a second Ctrl+C (the default
 // behavior is restored by the first), the process ends at once. The returned
 // function removes the handler.
-func cancelOnInterrupt(client *services.ApiClient) (stop func()) {
+func cancelOnInterrupt(client *apiclient.ApiClient) (stop func()) {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	client.SetContext(ctx)
 	finished := make(chan struct{})

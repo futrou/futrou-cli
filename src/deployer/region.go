@@ -2,13 +2,13 @@ package deployer
 
 import (
 	"fmt"
-	"futrou-cli/src/services"
+	"futrou-cli/src/apiclient"
 	"strings"
 )
 
 // ResolveRegionID returns the ID of the region whose ID, name or display name
 // equals region (names are matched case-insensitively).
-func ResolveRegionID(client *services.ApiClient, region string) (string, error) {
+func ResolveRegionID(client *apiclient.ApiClient, region string) (string, error) {
 	var regions []map[string]interface{}
 	if _, err := client.RequestInto("GET", "/v2/regions", nil, &regions); err != nil {
 		return "", fmt.Errorf("listing regions: %w", err)

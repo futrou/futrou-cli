@@ -5,9 +5,9 @@ import (
 	"net/url"
 	"strings"
 
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/cliconfig"
 	projectconfig "futrou-cli/src/config"
-	"futrou-cli/src/services"
 	"futrou-cli/src/utils"
 
 	"github.com/urfave/cli/v2"
@@ -102,7 +102,7 @@ func lookupWorkspace(c *cli.Context) (string, error) {
 // (a UUID) is used as it is; a name is looked up among the resources of the
 // workspace (and of --project when given) and must match exactly one. The same
 // resource named twice is used once.
-func resolveTargets(c *cli.Context, client *services.ApiClient, spec refSpec, refs []string) ([]target, error) {
+func resolveTargets(c *cli.Context, client *apiclient.ApiClient, spec refSpec, refs []string) ([]target, error) {
 	var targets []target
 	seen := map[string]bool{}
 	var candidates []map[string]interface{}
@@ -155,7 +155,7 @@ func resolveTargets(c *cli.Context, client *services.ApiClient, spec refSpec, re
 	return targets, nil
 }
 
-func listCandidates(c *cli.Context, client *services.ApiClient, spec refSpec) ([]map[string]interface{}, error) {
+func listCandidates(c *cli.Context, client *apiclient.ApiClient, spec refSpec) ([]map[string]interface{}, error) {
 	workspaceID, err := lookupWorkspace(c)
 	if err != nil {
 		return nil, err
@@ -183,7 +183,7 @@ func listCandidates(c *cli.Context, client *services.ApiClient, spec refSpec) ([
 }
 
 // targetsOf is the resources named by the arguments of the command.
-func targetsOf(c *cli.Context, spec refSpec) (*services.ApiClient, []target, error) {
+func targetsOf(c *cli.Context, spec refSpec) (*apiclient.ApiClient, []target, error) {
 	if c.NArg() == 0 {
 		return nil, nil, spec.missing()
 	}
@@ -416,7 +416,7 @@ const defaultProjectName = "default"
 // futrou.json, else the login's default) and the project named by --project, else
 // the project "default". A project that does not exist yet is created, so
 // `futrou serverlet create web` works in a fresh workspace.
-func createScope(c *cli.Context, client *services.ApiClient) (workspaceID, projectID string, err error) {
+func createScope(c *cli.Context, client *apiclient.ApiClient) (workspaceID, projectID string, err error) {
 	if workspaceID, err = resolveWorkspaceID(c); err != nil {
 		return "", "", err
 	}
@@ -469,7 +469,7 @@ func createdName(result interface{}, nameField, fallback string) string {
 // listing, so a table can show it instead of an ID. query is the query string the
 // listing was made with, which names the workspace. A project whose name cannot be
 // read stays shown by its ID.
-func withProjectNames(client *services.ApiClient, query string, rows interface{}) {
+func withProjectNames(client *apiclient.ApiClient, query string, rows interface{}) {
 	values, _ := url.ParseQuery(strings.TrimPrefix(query, "?"))
 	lookup := url.Values{"limit": {"500"}}
 	if workspaceID := values.Get("workspaceId"); workspaceID != "" {
@@ -524,7 +524,7 @@ func workMessage(spec refSpec, verb string, total, index int, t target) string {
 }
 
 // resolveRef is the client and the ID of the resource a command was given as ref.
-func resolveRef(c *cli.Context, spec refSpec, ref string) (*services.ApiClient, string, error) {
+func resolveRef(c *cli.Context, spec refSpec, ref string) (*apiclient.ApiClient, string, error) {
 	if ref == "" {
 		return nil, "", spec.missing()
 	}
@@ -537,7 +537,7 @@ func resolveRef(c *cli.Context, spec refSpec, ref string) (*services.ApiClient, 
 }
 
 // resolveOne is the ID of the one resource a name or ID stands for.
-func resolveOne(c *cli.Context, client *services.ApiClient, spec refSpec, ref string) (string, error) {
+func resolveOne(c *cli.Context, client *apiclient.ApiClient, spec refSpec, ref string) (string, error) {
 	targets, err := resolveTargets(c, client, spec, []string{ref})
 	if err != nil {
 		return "", err

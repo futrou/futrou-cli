@@ -1,8 +1,8 @@
 package commands
 
 import (
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/httpclient"
-	"futrou-cli/src/services"
 	"futrou-cli/src/utils"
 	"net/http"
 	"net/http/httptest"
@@ -42,7 +42,7 @@ func TestShellWebsocketURL(t *testing.T) {
 }
 
 func TestShellWebsocketURLForTargetsAnInstance(t *testing.T) {
-	client := services.NewApiClientWithToken("https://api.futrou.com", "token")
+	client := apiclient.NewApiClientWithToken("https://api.futrou.com", "token")
 	if got, _ := shellWebsocketURLFor(client, "00000000-0000-4000-8000-100000000001", ""); got != "wss://api.futrou.com/v2/serverlets/00000000-0000-4000-8000-100000000001/shell" {
 		t.Fatalf("url = %s", got)
 	}

@@ -1,7 +1,7 @@
 package commands
 
 import (
-	"futrou-cli/src/services"
+	"futrou-cli/src/apiclient"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -404,7 +404,7 @@ func TestListStorageFilesRecursivePagesAndDescends(t *testing.T) {
 			respond(200, map[string]any{"total": 3, "entries": []map[string]any{{"name": "c.md", "path": "docs/c.md"}}})(w, r)
 		}
 	})
-	client := services.NewApiClientWithToken(ts.URL, "token")
+	client := apiclient.NewApiClientWithToken(ts.URL, "token")
 	files, err := listStorageFilesRecursive(client, "00000000-0000-4000-8000-500000000001", "")
 	if err != nil {
 		t.Fatal(err)
@@ -420,7 +420,7 @@ func TestListStorageFilesRecursivePagesAndDescends(t *testing.T) {
 
 	bad := newTestServer(t)
 	bad.on("GET", "/v2/storages/00000000-0000-4000-8000-500000000001/files", respond(500, map[string]string{"message": "boom"}))
-	if _, err := listStorageFilesRecursive(services.NewApiClientWithToken(bad.URL, "t"), "00000000-0000-4000-8000-500000000001", ""); err == nil {
+	if _, err := listStorageFilesRecursive(apiclient.NewApiClientWithToken(bad.URL, "t"), "00000000-0000-4000-8000-500000000001", ""); err == nil {
 		t.Fatal("a failing listing must be reported")
 	}
 }
@@ -460,7 +460,7 @@ func TestDownloadAndUploadHelpers(t *testing.T) {
 	ts.on("GET", "/v2/storages/00000000-0000-4000-8000-500000000001/files/gone.txt", respond(404, map[string]string{"message": "not found"}))
 	ts.on("PUT", "/v2/storages/00000000-0000-4000-8000-500000000001/files/up.txt", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	ts.on("PUT", "/v2/storages/00000000-0000-4000-8000-500000000001/files/denied.txt", respond(403, map[string]string{"message": "no"}))
-	client := services.NewApiClientWithToken(ts.URL, "token")
+	client := apiclient.NewApiClientWithToken(ts.URL, "token")
 
 	// the local directory is created on demand
 	target := filepath.Join(dir, "a", "b", "f.txt")

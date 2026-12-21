@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 
+	"futrou-cli/src/apiclient"
 	projectconfig "futrou-cli/src/config"
-	"futrou-cli/src/services"
 	"futrou-cli/src/statico"
 	"futrou-cli/src/utils"
 
@@ -218,7 +218,7 @@ var staticoActivateFlags = []cli.Flag{workspaceFlag, projectFlag,
 
 // staticoVersionTarget resolves the website and the version named by --version
 // or, without it, by the second value (`<name|id> <version>`).
-func staticoVersionTarget(c *cli.Context) (*services.ApiClient, *statico.Statico, string, error) {
+func staticoVersionTarget(c *cli.Context) (*apiclient.ApiClient, *statico.Statico, string, error) {
 	version := strings.TrimSpace(c.String("version"))
 	ref := strings.TrimSpace(c.Args().First())
 	if version == "" {
@@ -297,7 +297,7 @@ func publishedAt(url string) string {
 // --workspace/--project given, else the project of futrou.json, else the whole
 // workspace (the login default when none is given). The CLI's normal API token does every request, uploads
 // included; Cloud authorises them and forwards the files to the node.
-func staticoSession(c *cli.Context) (*services.ApiClient, statico.Scope, error) {
+func staticoSession(c *cli.Context) (*apiclient.ApiClient, statico.Scope, error) {
 	client, err := requireAuth(c)
 	if err != nil {
 		return nil, statico.Scope{}, err
@@ -348,7 +348,7 @@ func defaultStaticoName() (string, error) {
 }
 
 // staticoTarget resolves the website a command is for (see staticoName).
-func staticoTarget(c *cli.Context) (*services.ApiClient, *statico.Statico, error) {
+func staticoTarget(c *cli.Context) (*apiclient.ApiClient, *statico.Statico, error) {
 	ref, err := staticoName(c)
 	if err != nil {
 		return nil, nil, err
@@ -357,7 +357,7 @@ func staticoTarget(c *cli.Context) (*services.ApiClient, *statico.Statico, error
 }
 
 // staticoTargetNamed finds the website called ref.
-func staticoTargetNamed(c *cli.Context, ref string) (*services.ApiClient, *statico.Statico, error) {
+func staticoTargetNamed(c *cli.Context, ref string) (*apiclient.ApiClient, *statico.Statico, error) {
 	client, scope, err := staticoSession(c)
 	if err != nil {
 		return nil, nil, err
@@ -469,7 +469,7 @@ func staticoPlanFor(c *cli.Context, name string) (statico.Selection, string, sta
 // futrou.json brings its region and visibility; otherwise the flags do (public by
 // default). The website goes into the workspace and project of the flags or the
 // config, else the login's default.
-func createStatico(c *cli.Context, client *services.ApiClient, name string) (*statico.Statico, error) {
+func createStatico(c *cli.Context, client *apiclient.ApiClient, name string) (*statico.Statico, error) {
 	body := map[string]interface{}{"name": name, "public": c.Bool("public")}
 	if declared, _ := declaredStatico(name); declared != nil {
 		if declared.Public != nil && !c.IsSet("public") {

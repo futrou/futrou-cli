@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"futrou-cli/src/services"
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/utils"
 
 	"github.com/urfave/cli/v2"
@@ -22,7 +22,7 @@ var schemaCommand = &cli.Command{
 		},
 	},
 	Action: func(c *cli.Context) error {
-		client := services.NewApiClientWithToken(globalApiUrl(c), globalApiToken(c))
+		client := apiclient.NewApiClientWithToken(globalApiUrl(c), globalApiToken(c))
 		switch c.String("format") {
 		case "go":
 			schema, err := client.ToJSONSchema()

@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/config"
-	"futrou-cli/src/services"
 	"futrou-cli/src/statico"
 	"futrou-cli/src/utils"
 	"os"
@@ -36,7 +36,7 @@ var Progress statico.Progress
 // Nothing is added when the served version already has these files and
 // answers. A missing file or an include that matches nothing fails the plan,
 // before the API is touched.
-func planStatico(client *services.ApiClient, cfg *config.Config, workspace *planWorkspace, pending *pendingProject, renamedProjectID string, item map[string]interface{}, exists bool, action *Action) error {
+func planStatico(client *apiclient.ApiClient, cfg *config.Config, workspace *planWorkspace, pending *pendingProject, renamedProjectID string, item map[string]interface{}, exists bool, action *Action) error {
 	var site config.StaticoConfig
 	data, err := json.Marshal(item)
 	if err != nil {
@@ -101,7 +101,7 @@ func planStatico(client *services.ApiClient, cfg *config.Config, workspace *plan
 	for _, warning := range diff.Resolved.Warnings {
 		action.Details = append(action.Details, "warning: "+warning)
 	}
-	action.after = func(client *services.ApiClient) error {
+	action.after = func(client *apiclient.ApiClient) error {
 		client.SetAfterMutation(nil)
 		if pending != nil && scope.ProjectID == "" {
 			scope.ProjectID = pending.id // the project was created by this deploy

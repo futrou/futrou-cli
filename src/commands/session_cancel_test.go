@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"futrou-cli/src/services"
+	"futrou-cli/src/apiclient"
 )
 
 func withGrace(t *testing.T, grace time.Duration) *int32 {
@@ -24,7 +24,7 @@ func withGrace(t *testing.T, grace time.Duration) *int32 {
 // A command that does not finish within the grace period after Ctrl+C is ended.
 func TestCancelOnInterruptExitsWhenTheCommandDoesNotFinishInTime(t *testing.T) {
 	exited := withGrace(t, 50*time.Millisecond)
-	client := services.NewApiClientWithToken("http://127.0.0.1:1", "tok")
+	client := apiclient.NewApiClientWithToken("http://127.0.0.1:1", "tok")
 	stop := cancelOnInterrupt(client)
 	defer stop()
 	if err := syscall.Kill(syscall.Getpid(), syscall.SIGINT); err != nil {
@@ -42,7 +42,7 @@ func TestCancelOnInterruptExitsWhenTheCommandDoesNotFinishInTime(t *testing.T) {
 // A command that finishes within the grace period is not cut off.
 func TestCancelOnInterruptDoesNotExitWhenTheCommandFinishes(t *testing.T) {
 	exited := withGrace(t, 300*time.Millisecond)
-	client := services.NewApiClientWithToken("http://127.0.0.1:1", "tok")
+	client := apiclient.NewApiClientWithToken("http://127.0.0.1:1", "tok")
 	stop := cancelOnInterrupt(client)
 	if err := syscall.Kill(syscall.Getpid(), syscall.SIGINT); err != nil {
 		t.Fatal(err)

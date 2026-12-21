@@ -11,9 +11,9 @@ import (
 	"testing"
 
 	"futrou-cli/src/api"
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/cliconfig"
 	"futrou-cli/src/config"
-	"futrou-cli/src/services"
 )
 
 func TestPlanWorkspaceUsesTheLoginDefaultWhenTheConfigNamesNone(t *testing.T) {
@@ -33,7 +33,7 @@ func TestPlanWorkspaceUsesTheLoginDefaultWhenTheConfigNamesNone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w := &planWorkspace{client: services.NewApiClientWithToken(ts.URL, "tok"), cfg: &config.Config{}}
+	w := &planWorkspace{client: apiclient.NewApiClientWithToken(ts.URL, "tok"), cfg: &config.Config{}}
 	if id, err := w.get(); err != nil || id != "ws-default" {
 		t.Fatalf("workspace = %q, %v; want the login default", id, err)
 	}
@@ -47,7 +47,7 @@ func TestPlanWorkspaceResolvesANameOnce(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	w := &planWorkspace{client: services.NewApiClientWithToken(ts.URL, "tok"), cfg: &config.Config{Workspace: "acme"}}
+	w := &planWorkspace{client: apiclient.NewApiClientWithToken(ts.URL, "tok"), cfg: &config.Config{Workspace: "acme"}}
 	for i := 0; i < 5; i++ {
 		if id, err := w.get(); err != nil || id != "ws-1" {
 			t.Fatalf("workspace = %q, %v", id, err)
@@ -62,7 +62,7 @@ func TestPlanWorkspaceIsEmptyWithoutAnyWorkspace(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("FUTROU_API_URL", "")
 	t.Setenv("FUTROU_API_TOKEN", "")
-	w := &planWorkspace{client: services.NewApiClientWithToken("http://127.0.0.1:1", "tok"), cfg: &config.Config{}}
+	w := &planWorkspace{client: apiclient.NewApiClientWithToken("http://127.0.0.1:1", "tok"), cfg: &config.Config{}}
 	if id, err := w.get(); err != nil || id != "" {
 		t.Fatalf("workspace = %q, %v; want none", id, err)
 	}
@@ -118,7 +118,7 @@ func TestPlanForAnEmptyExistingProjectNamesTheWorkspaceInEveryList(t *testing.T)
 	ts := scopedAPI(t, nil, &lists)
 	defer ts.Close()
 
-	plan, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "tok"), webServerlet("demo"), false)
+	plan, err := BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "tok"), webServerlet("demo"), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestPlanNeverAdoptsAResourceOutsideTheProject(t *testing.T) {
 			}, &lists)
 			defer ts.Close()
 
-			plan, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "tok"), webServerlet("demo"), false)
+			plan, err := BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "tok"), webServerlet("demo"), false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -160,7 +160,7 @@ func TestPlanDestroyLeavesResourcesOutsideTheProject(t *testing.T) {
 	}, &lists)
 	defer ts.Close()
 
-	plan, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "tok"), webServerlet("demo"), true)
+	plan, err := BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "tok"), webServerlet("demo"), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestPlanFindsTheProjectsResourceInTheWorkspaceList(t *testing.T) {
 	}, &lists)
 	defer ts.Close()
 
-	plan, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "tok"), webServerlet("demo"), false)
+	plan, err := BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "tok"), webServerlet("demo"), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestPlanWithoutAProjectNamesTheWorkspace(t *testing.T) {
 	ts := scopedAPI(t, nil, &lists)
 	defer ts.Close()
 
-	if _, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "tok"), webServerlet(""), false); err != nil {
+	if _, err := BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "tok"), webServerlet(""), false); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -11,7 +11,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/urfave/cli/v2"
 
-	"futrou-cli/src/services"
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/utils"
 )
 
@@ -129,8 +129,8 @@ func shellSessionFlags() []cli.Flag {
 
 // shellAction opens, creates or joins a shell, as the flags say.
 func shellAction(c *cli.Context, kind string,
-	resolve func(*services.ApiClient) (shellTarget, error),
-	address func(*services.ApiClient, shellTarget) (string, error),
+	resolve func(*apiclient.ApiClient) (shellTarget, error),
+	address func(*apiclient.ApiClient, shellTarget) (string, error),
 ) error {
 	attach := c.String("attach")
 	if attach != "" && c.Bool("detached") {

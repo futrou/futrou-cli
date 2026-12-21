@@ -4,9 +4,9 @@ import (
 	"strings"
 	"sync"
 
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/constants"
 	"futrou-cli/src/logger"
-	"futrou-cli/src/services"
 
 	"github.com/urfave/cli/v2"
 )
@@ -100,7 +100,7 @@ func commandPath(c *cli.Context) []string {
 // installBusyHook makes the client show the spinner of the command while a request
 // is running. A spinner the command started itself takes its place, and nothing
 // is shown outside an interactive terminal or in JSON mode.
-func installBusyHook(c *cli.Context, client *services.ApiClient) {
+func installBusyHook(c *cli.Context, client *apiclient.ApiClient) {
 	if !loaderEnabled(c) {
 		return
 	}

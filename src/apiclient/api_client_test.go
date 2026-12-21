@@ -1,4 +1,4 @@
-package services
+package apiclient
 
 import (
 	"encoding/json"

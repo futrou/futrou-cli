@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/logger"
-	"futrou-cli/src/services"
 	"futrou-cli/src/utils"
 )
 
@@ -455,7 +455,7 @@ func Upload(c Client, st Statico, local []LocalFile, opts UploadOptions) (*Resul
 		}
 		report := map[string]interface{}{"status": "failed", "error": truncate(cause.Error(), 1000)}
 		var reporter Client = c
-		if d, ok := c.(interface{ Detached() *services.ApiClient }); ok {
+		if d, ok := c.(interface{ Detached() *apiclient.ApiClient }); ok {
 			reporter = d.Detached() // the cancel that stopped the upload must not stop this report
 		}
 		_, _ = reporter.RequestInto("PATCH", versionPath, report, &struct{}{})

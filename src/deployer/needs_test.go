@@ -2,8 +2,8 @@ package deployer
 
 import (
 	"futrou-cli/src/api"
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/config"
-	"futrou-cli/src/services"
 	"strings"
 	"testing"
 )
@@ -38,7 +38,7 @@ func TestBuildPlanCreatesServerletsAfterTheOnesTheyNeed(t *testing.T) {
 		{Serverlet: api.Serverlet{Name: "web", Image: "nginx", Needs: []string{"db:healthy"}}},
 		{Serverlet: api.Serverlet{Name: "db", Image: "postgres"}},
 	}}
-	plan, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "token"), cfg, false)
+	plan, err := BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "token"), cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}

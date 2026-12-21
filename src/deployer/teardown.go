@@ -2,8 +2,8 @@ package deployer
 
 import (
 	"fmt"
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/config"
-	"futrou-cli/src/services"
 	"net/url"
 )
 
@@ -13,7 +13,7 @@ var teardownOrder = []string{"cron", "proxy", "statico", "serverlet", "storage",
 
 // BuildTeardownPlan plans the deletion of every resource in the project
 // selected by cfg, followed by the project itself.
-func BuildTeardownPlan(client *services.ApiClient, cfg *config.Config) (*Plan, error) {
+func BuildTeardownPlan(client *apiclient.ApiClient, cfg *config.Config) (*Plan, error) {
 	project, err := cfg.ResolveProject(client)
 	if err != nil {
 		return nil, err

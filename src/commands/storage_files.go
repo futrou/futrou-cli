@@ -2,7 +2,7 @@ package commands
 
 import (
 	"fmt"
-	"futrou-cli/src/services"
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/utils"
 	"os"
 	"path/filepath"
@@ -48,7 +48,7 @@ const storageListPageSize = 200
 // listStorageFilesRecursive lists every file (not directories) under
 // remotePath in storage id, paging through the API and descending into
 // subdirectories. Returned entry paths are relative to the storage root.
-func listStorageFilesRecursive(client *services.ApiClient, id, remotePath string) ([]storageFileEntry, error) {
+func listStorageFilesRecursive(client *apiclient.ApiClient, id, remotePath string) ([]storageFileEntry, error) {
 	var files []storageFileEntry
 	dirs := []string{remotePath}
 	seen := map[string]bool{}
@@ -92,7 +92,7 @@ func listStorageFilesRecursive(client *services.ApiClient, id, remotePath string
 // matches, by listing a full recursive directory tree rooted at the
 // pattern's non-glob prefix and filtering client-side. Callers are expected
 // to have already handled the non-glob (exact path) case themselves.
-func resolveStorageTargets(client *services.ApiClient, id, target string) ([]storageFileEntry, error) {
+func resolveStorageTargets(client *apiclient.ApiClient, id, target string) ([]storageFileEntry, error) {
 	target = strings.TrimPrefix(target, "/")
 	root := utils.GlobRoot(target)
 	all, err := listStorageFilesRecursive(client, id, root)
@@ -188,7 +188,7 @@ func walkLocalDir(root string) ([]localFile, error) {
 	return files, nil
 }
 
-func uploadOneFile(client *services.ApiClient, id, localPath, remotePath string) error {
+func uploadOneFile(client *apiclient.ApiClient, id, localPath, remotePath string) error {
 	file, err := os.Open(localPath)
 	if err != nil {
 		return fmt.Errorf("opening %s: %w", localPath, err)
@@ -204,7 +204,7 @@ func uploadOneFile(client *services.ApiClient, id, localPath, remotePath string)
 	return nil
 }
 
-func downloadOneFile(client *services.ApiClient, id, remotePath, localPath string) error {
+func downloadOneFile(client *apiclient.ApiClient, id, remotePath, localPath string) error {
 	data, _, status, err := client.DownloadFile(storagePath("files", id, remotePath))
 	if err != nil {
 		return err

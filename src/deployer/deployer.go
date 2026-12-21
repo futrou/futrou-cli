@@ -11,9 +11,9 @@ import (
 	"sort"
 	"strings"
 
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/cliconfig"
 	"futrou-cli/src/config"
-	"futrou-cli/src/services"
 	"futrou-cli/src/statico"
 )
 
@@ -41,7 +41,7 @@ type Action struct {
 	// Details are extra lines the plan shows below the action.
 	Details []string `json:"details,omitempty"`
 	// after runs once the action was applied (a statico website uploads its files).
-	after func(client *services.ApiClient) error
+	after func(client *apiclient.ApiClient) error
 }
 
 type Plan struct {
@@ -89,7 +89,7 @@ var resources = []resourceSpec{
 // planWorkspace is the workspace statico websites are listed in: the one of the
 // config, else the default chosen at login. It is resolved once per plan.
 type planWorkspace struct {
-	client *services.ApiClient
+	client *apiclient.ApiClient
 	cfg    *config.Config
 	id     string
 	done   bool
@@ -116,7 +116,7 @@ func (w *planWorkspace) get() (string, error) {
 // listWorkspaceResources lists a resource across a workspace: workspaceID, or
 // the plan's workspace when it is empty. The API refuses a list that names
 // neither a project nor a workspace.
-func listWorkspaceResources(client *services.ApiClient, path, workspaceID string, workspace *planWorkspace) ([]map[string]interface{}, error) {
+func listWorkspaceResources(client *apiclient.ApiClient, path, workspaceID string, workspace *planWorkspace) ([]map[string]interface{}, error) {
 	if workspaceID == "" {
 		var err error
 		if workspaceID, err = workspace.get(); err != nil {
@@ -157,7 +157,7 @@ func addScope(payload map[string]interface{}, pulled *config.Config) {
 	}
 }
 
-func BuildPlan(client *services.ApiClient, cfg *config.Config, destroy bool) (*Plan, error) {
+func BuildPlan(client *apiclient.ApiClient, cfg *config.Config, destroy bool) (*Plan, error) {
 	workspace := &planWorkspace{client: client, cfg: cfg}
 	var remoteConfig *config.Config
 	plan := &Plan{Workspace: cfg.Workspace, Project: cfg.Project}
@@ -203,7 +203,7 @@ func BuildPlan(client *services.ApiClient, cfg *config.Config, destroy bool) (*P
 
 // buildResourcePlan adds to plan the changes of the resources of cfg, compared
 // with those of the project that remoteConfig pulled (nil without a project).
-func buildResourcePlan(client *services.ApiClient, cfg *config.Config, destroy bool, workspace *planWorkspace, remoteConfig *config.Config, plan *Plan) (*Plan, error) {
+func buildResourcePlan(client *apiclient.ApiClient, cfg *config.Config, destroy bool, workspace *planWorkspace, remoteConfig *config.Config, plan *Plan) (*Plan, error) {
 	if plan.Workspace == "" && remoteConfig != nil {
 		plan.Workspace = remoteConfig.Workspace // the name the pulled project came with
 	}

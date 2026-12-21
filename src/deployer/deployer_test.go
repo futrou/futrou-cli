@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"futrou-cli/src/api"
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/config"
-	"futrou-cli/src/services"
 )
 
 func TestBuildPlanServerletCreateUpdateDeleteAndNoop(t *testing.T) {
@@ -32,7 +32,7 @@ func TestBuildPlanServerletCreateUpdateDeleteAndNoop(t *testing.T) {
 				}
 			}))
 			defer ts.Close()
-			plan, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "token"), cfg, false)
+			plan, err := BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "token"), cfg, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -58,7 +58,7 @@ func TestBuildPlanServerletCreateUpdateDeleteAndNoop(t *testing.T) {
 		_, _ = w.Write([]byte(`[{"id":"sl-1","name":"web"}]`))
 	}))
 	defer ts.Close()
-	plan, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "token"), cfg, true)
+	plan, err := BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "token"), cfg, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestBuildPlanCreatesNetworksBeforeServerlets(t *testing.T) {
 		Networks:   []config.NetworkConfig{{Name: "backend", Ipv4: "10.0.0.0/24", Internal: &internal}},
 		Serverlets: []config.ServerletConfig{{Serverlet: api.Serverlet{Name: "web", Image: "nginx", Networks: []string{"backend"}}}},
 	}
-	plan, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "token"), cfg, false)
+	plan, err := BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "token"), cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestBuildPlanCreatesNetworksBeforeServerlets(t *testing.T) {
 		t.Fatalf("unexpected serverlet networks: %#v", plan.Actions[1].Payload["networks"])
 	}
 
-	destroy, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "token"), cfg, true)
+	destroy, err := BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "token"), cfg, true)
 	if err != nil || len(destroy.Actions) != 0 {
 		t.Fatalf("nothing exists remotely, so destroy has nothing to do: %#v, %v", destroy, err)
 	}
@@ -170,7 +170,7 @@ func TestBuildPlanMatchesRenamedResourceThroughLocks(t *testing.T) {
 		Serverlets: []config.ServerletConfig{{Serverlet: api.Serverlet{Name: "web-renamed", Image: "nginx:1"}}},
 		Locks:      map[string]string{"serverlets.web-renamed": remoteLocks},
 	}
-	plan, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "token"), cfg, false)
+	plan, err := BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "token"), cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestBuildPlanDestroyDeletesOnlyDeclaredResources(t *testing.T) {
 	defer ts.Close()
 
 	cfg := &config.Config{Serverlets: []config.ServerletConfig{{Serverlet: api.Serverlet{Name: "web"}}}}
-	plan, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "token"), cfg, true)
+	plan, err := BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "token"), cfg, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +222,7 @@ func TestBuildPlanFallsBackToUnscopedListing(t *testing.T) {
 	})
 	defer ts.Close()
 	cfg := &config.Config{Workspace: "acme", Project: "demo", Serverlets: []config.ServerletConfig{{Serverlet: api.Serverlet{Name: "web", Image: "nginx"}}}}
-	plan, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "token"), cfg, false)
+	plan, err := BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "token"), cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func TestBuildPlanDestroyDeletesDependentsFirst(t *testing.T) {
 		{Serverlet: api.Serverlet{Name: "db"}},
 		{Serverlet: api.Serverlet{Name: "web", Needs: []string{"db"}}},
 	}}
-	plan, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "token"), cfg, true)
+	plan, err := BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "token"), cfg, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,8 +285,8 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 	return f
 }
 
-func (f *fakeAPI) client() *services.ApiClient {
-	return services.NewApiClientWithToken(f.URL, "token")
+func (f *fakeAPI) client() *apiclient.ApiClient {
+	return apiclient.NewApiClientWithToken(f.URL, "token")
 }
 
 // seed stores an item, assigning an ID when it has none.
@@ -880,7 +880,7 @@ func TestPlanClientIsNotCalledWhenNothingIsDeclared(t *testing.T) {
 	if calls := f.calls; len(calls) != 0 {
 		t.Fatalf("an empty config must not touch the API: %v", calls)
 	}
-	_ = services.NewApiClientWithToken
+	_ = apiclient.NewApiClientWithToken
 }
 
 // Without a project there is no scope to add (the API's token decides).
@@ -932,7 +932,7 @@ func TestPlanIsEmptyForWhatCloudReturnsAfterADeploy(t *testing.T) {
 		Serverlets: []config.ServerletConfig{{Cpu: 0.5, Ram: 512, Serverlet: api.Serverlet{Name: "web", Image: "nginx", Healthcheck: "true\n"}, Entrypoint: "node server.js\n"}},
 		Storages:   []config.StorageConfig{{Name: "data", Size: 0.5}},
 	}
-	plan, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "token"), cfg, false)
+	plan, err := BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "token"), cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -940,7 +940,7 @@ func TestPlanIsEmptyForWhatCloudReturnsAfterADeploy(t *testing.T) {
 		t.Fatalf("actions = %#v", plan.Actions)
 	}
 	cfg.Serverlets[0].Ram = 1024
-	if plan, err = BuildPlan(services.NewApiClientWithToken(ts.URL, "token"), cfg, false); err != nil {
+	if plan, err = BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "token"), cfg, false); err != nil {
 		t.Fatal(err)
 	}
 	if len(plan.Actions) != 1 || plan.Actions[0].Changes["ram"] != float64(1024) || len(plan.Actions[0].Changes) != 1 {

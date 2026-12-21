@@ -7,10 +7,10 @@ import (
 	"os"
 	"path/filepath"
 
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/cliconfig"
 	projectconfig "futrou-cli/src/config"
 	"futrou-cli/src/constants"
-	"futrou-cli/src/services"
 
 	"github.com/urfave/cli/v2"
 )
@@ -151,7 +151,7 @@ var configPullCommand = &cli.Command{
 			return fmt.Errorf("checking %s: %w", file, err)
 		}
 
-		client, err := services.NewApiClient(globalApiUrl(c), globalApiToken(c))
+		client, err := apiclient.NewApiClient(globalApiUrl(c), globalApiToken(c))
 		if err != nil {
 			return fmt.Errorf("loading credentials: %w", err)
 		}

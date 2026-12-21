@@ -2,8 +2,8 @@ package deployer
 
 import (
 	"encoding/json"
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/config"
-	"futrou-cli/src/services"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,7 +26,7 @@ func TestBuildTeardownPlanDeletesDependentsFirstThenProject(t *testing.T) {
 	defer ts.Close()
 
 	cfg := &config.Config{Workspace: "11111111-1111-1111-1111-111111111111", Project: "demo"}
-	plan, err := BuildTeardownPlan(services.NewApiClientWithToken(ts.URL, "token"), cfg)
+	plan, err := BuildTeardownPlan(apiclient.NewApiClientWithToken(ts.URL, "token"), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestBuildTeardownPlanDeletesDependentsFirstThenProject(t *testing.T) {
 }
 
 func TestBuildTeardownPlanRequiresProject(t *testing.T) {
-	if _, err := BuildTeardownPlan(services.NewApiClientWithToken("http://unused.invalid", "token"), &config.Config{}); err == nil {
+	if _, err := BuildTeardownPlan(apiclient.NewApiClientWithToken("http://unused.invalid", "token"), &config.Config{}); err == nil {
 		t.Fatal("expected an error without a project")
 	}
 }
@@ -73,7 +73,7 @@ func TestBuildTeardownPlanDeletesServerletsThatOthersNeedLast(t *testing.T) {
 	}))
 	defer ts.Close()
 	cfg := &config.Config{Workspace: "11111111-1111-1111-1111-111111111111", Project: "demo"}
-	plan, err := BuildTeardownPlan(services.NewApiClientWithToken(ts.URL, "token"), cfg)
+	plan, err := BuildTeardownPlan(apiclient.NewApiClientWithToken(ts.URL, "token"), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

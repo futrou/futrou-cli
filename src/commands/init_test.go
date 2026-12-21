@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"futrou-cli/src/services"
+	"futrou-cli/src/apiclient"
 )
 
 func initDir(t *testing.T) string {
@@ -206,7 +206,7 @@ func TestCheckServerletNameSuggestsAFreeName(t *testing.T) {
 			}
 			ts := newTestServer(t)
 			ts.on("GET", "/v2/serverlets", respond(tc.status, response))
-			client := services.NewApiClientWithToken(ts.URL, "token")
+			client := apiclient.NewApiClientWithToken(ts.URL, "token")
 			if got := checkServerletName(client, tc.name); got != tc.want {
 				t.Fatalf("suggestion = %q, want %q", got, tc.want)
 			}

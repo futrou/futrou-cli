@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"futrou-cli/src/services"
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/validators"
 )
 
@@ -60,7 +60,7 @@ func MaskSecret(value string) string {
 }
 
 // ListVariables returns the variables of one serverlet.
-func ListVariables(client *services.ApiClient, projectID, serverletID string) ([]Variable, error) {
+func ListVariables(client *apiclient.ApiClient, projectID, serverletID string) ([]Variable, error) {
 	query := url.Values{"projectId": {projectID}, "serverletId": {serverletID}, "limit": {"500"}}
 	var variables []Variable
 	if _, err := client.RequestInto("GET", "/v2/variables?"+query.Encode(), nil, &variables); err != nil {
@@ -165,7 +165,7 @@ func (c VariableChanges) Describe() []string {
 }
 
 // ApplyVariables makes the changes. Errors name the key, never the value.
-func ApplyVariables(client *services.ApiClient, projectID, serverletID string, changes VariableChanges) error {
+func ApplyVariables(client *apiclient.ApiClient, projectID, serverletID string, changes VariableChanges) error {
 	var ignored interface{}
 	for _, v := range changes.Create {
 		body := map[string]interface{}{"projectId": projectID, "serverletId": serverletID, "key": v.Key, "value": v.Value, "isSecret": v.Secret}
@@ -232,7 +232,7 @@ func stringsOf(value interface{}) map[string]string {
 func (v *serverletVariables) planCreate(action *Action) {
 	changes := DiffVariables(nil, v.env, v.secrets, v.manageEnv, v.manageSec)
 	action.Details = append(action.Details, changes.Describe()...)
-	action.after = func(client *services.ApiClient) error {
+	action.after = func(client *apiclient.ApiClient) error {
 		if v.pending != nil {
 			v.projectID = v.pending.id
 		}
@@ -246,7 +246,7 @@ func (v *serverletVariables) planCreate(action *Action) {
 
 // planUpdate compares the variables of an existing serverlet and, when they
 // differ, adds the change to the action.
-func (v *serverletVariables) planUpdate(client *services.ApiClient, action *Action) error {
+func (v *serverletVariables) planUpdate(client *apiclient.ApiClient, action *Action) error {
 	// A serverlet read from the pulled project config carries no ID. Without
 	// one the listing would return the variables of every serverlet.
 	id := action.ID
@@ -265,13 +265,13 @@ func (v *serverletVariables) planUpdate(client *services.ApiClient, action *Acti
 		return nil
 	}
 	action.Details = append(action.Details, changes.Describe()...)
-	action.after = func(client *services.ApiClient) error {
+	action.after = func(client *apiclient.ApiClient) error {
 		return ApplyVariables(client, v.projectID, id, changes)
 	}
 	return nil
 }
 
-func serverletIDByName(client *services.ApiClient, projectID, name string) (string, error) {
+func serverletIDByName(client *apiclient.ApiClient, projectID, name string) (string, error) {
 	var serverlets []map[string]interface{}
 	if _, err := client.RequestInto("GET", "/v2/serverlets?projectId="+url.QueryEscape(projectID), nil, &serverlets); err != nil {
 		return "", fmt.Errorf("finding serverlet %q: %w", name, err)

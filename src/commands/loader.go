@@ -6,8 +6,8 @@ import (
 	"strings"
 	"sync"
 
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/deployer"
-	"futrou-cli/src/services"
 
 	"github.com/urfave/cli/v2"
 )
@@ -75,7 +75,7 @@ func (r *applyReporter) Done(action deployer.Action) {
 func (r *applyReporter) Finish() { r.stop() }
 
 // applyWithProgress applies the plan and reports what is being done.
-func applyWithProgress(c *cli.Context, client *services.ApiClient, plan *deployer.Plan) error {
+func applyWithProgress(c *cli.Context, client *apiclient.ApiClient, plan *deployer.Plan) error {
 	reporter := newApplyReporter(c)
 	deployer.Report = reporter
 	defer func() {

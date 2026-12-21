@@ -2,7 +2,7 @@ package commands
 
 import (
 	"fmt"
-	"futrou-cli/src/services"
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/utils"
 	"math"
 	"net/url"
@@ -30,7 +30,7 @@ func storageSizeField(c *cli.Context) (map[string]interface{}, error) {
 // every row of a listing. The list does not carry it: it is the latest sample in the
 // metrics of each storage, read with a few requests at a time. A storage whose
 // metrics cannot be read shows "-".
-func withStorageUsage(client *services.ApiClient, rows []interface{}) {
+func withStorageUsage(client *apiclient.ApiClient, rows []interface{}) {
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, 8)
 	for _, row := range rows {

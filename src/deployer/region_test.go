@@ -2,8 +2,8 @@ package deployer
 
 import (
 	"futrou-cli/src/api"
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/config"
-	"futrou-cli/src/services"
 	"strings"
 	"testing"
 )
@@ -11,7 +11,7 @@ import (
 func TestResolveRegionID(t *testing.T) {
 	ts := regionsServer(t)
 	defer ts.Close()
-	client := services.NewApiClientWithToken(ts.URL, "token")
+	client := apiclient.NewApiClientWithToken(ts.URL, "token")
 	for region, want := range map[string]string{
 		"reg-eu": "reg-eu", "europe": "reg-eu", "EUROPE": "reg-eu", "Europe (Frankfurt)": "reg-eu", "us-east": "reg-us",
 	} {
@@ -40,7 +40,7 @@ func TestBuildPlanAppliesProjectRegionToEveryRegionalResource(t *testing.T) {
 		DNS:        []config.DNSConfig{{Domain: "example.com", Name: "example.com"}},
 	}
 	// The DNS zone is looked up during planning; answer it from a shared table.
-	plan, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "token"), cfg, false)
+	plan, err := BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "token"), cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestBuildPlanWithoutRegionDoesNotListRegions(t *testing.T) {
 	ts := routedServer(t, map[string]interface{}{"/v2/serverlets": []map[string]interface{}{}}) // /v2/regions would fail the test
 	defer ts.Close()
 	cfg := &config.Config{Serverlets: []config.ServerletConfig{{Serverlet: api.Serverlet{Name: "web", Image: "nginx"}}}}
-	plan, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "token"), cfg, false)
+	plan, err := BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "token"), cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestBuildPlanUnknownRegionFailsBeforePlanning(t *testing.T) {
 	ts := routedServer(t, map[string]interface{}{"/v2/regions": []map[string]interface{}{{"id": "reg-eu", "name": "europe"}}})
 	defer ts.Close()
 	cfg := &config.Config{Region: "mars", Serverlets: []config.ServerletConfig{{Serverlet: api.Serverlet{Name: "web"}}}}
-	if _, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "token"), cfg, false); err == nil {
+	if _, err := BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "token"), cfg, false); err == nil {
 		t.Fatal("expected an unknown region error")
 	}
 }
@@ -90,7 +90,7 @@ func TestBuildPlanRegionAlreadyAppliedIsNoChange(t *testing.T) {
 	})
 	defer ts.Close()
 	cfg := &config.Config{Region: "europe", Serverlets: []config.ServerletConfig{{Serverlet: api.Serverlet{Name: "web", Image: "nginx"}}}}
-	plan, err := BuildPlan(services.NewApiClientWithToken(ts.URL, "token"), cfg, false)
+	plan, err := BuildPlan(apiclient.NewApiClientWithToken(ts.URL, "token"), cfg, false)
 	if err != nil || len(plan.Actions) != 0 {
 		t.Fatalf("a serverlet already in the region needs no change: %#v, %v", plan.Actions, err)
 	}

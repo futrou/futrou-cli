@@ -7,10 +7,10 @@ import (
 	"os"
 	"strings"
 
+	"futrou-cli/src/apiclient"
 	projectconfig "futrou-cli/src/config"
 	"futrou-cli/src/deployer"
 	"futrou-cli/src/logger"
-	"futrou-cli/src/services"
 	"futrou-cli/src/statico"
 
 	"github.com/urfave/cli/v2"
@@ -174,7 +174,7 @@ func runDeploy(c *cli.Context, dryRun bool) error {
 // only what exists, so it is deleted when nothing is left. The config file
 // itself is not touched, and a config that is code or a Compose file gets a
 // lock file like the rest.
-func refreshDeploymentConfig(client *services.ApiClient, cfg *projectconfig.Config, path string) {
+func refreshDeploymentConfig(client *apiclient.ApiClient, cfg *projectconfig.Config, path string) {
 	if cfg.Project == "" {
 		return
 	}

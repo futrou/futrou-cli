@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"net/url"
 
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/cliconfig"
 	"futrou-cli/src/constants"
-	"futrou-cli/src/services"
 	"futrou-cli/src/utils"
 
 	"github.com/urfave/cli/v2"
@@ -84,7 +84,7 @@ func newSessionInfo(apiUrl, token string, cfg *cliconfig.CliConfig, context auth
 // lookupWorkspaceName is the name of a workspace, read directly or else from the
 // list of the account's workspaces, or "" when the API lets the token read neither.
 func lookupWorkspaceName(apiUrl, token, id string) string {
-	client := services.NewApiClientWithToken(apiUrl, token)
+	client := apiclient.NewApiClientWithToken(apiUrl, token)
 	var workspace struct {
 		Name string `json:"name"`
 	}

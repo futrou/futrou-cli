@@ -6,8 +6,8 @@ import (
 	"regexp"
 	"strings"
 
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/deployer"
-	"futrou-cli/src/services"
 
 	"github.com/urfave/cli/v2"
 )
@@ -183,7 +183,7 @@ func forceSecrets(remote []deployer.Variable, changes deployer.VariableChanges, 
 
 // envTarget resolves the serverlet named by the first argument: its project is
 // where its variables live.
-func envTarget(c *cli.Context) (client *services.ApiClient, projectID, id string, err error) {
+func envTarget(c *cli.Context) (client *apiclient.ApiClient, projectID, id string, err error) {
 	ref := c.Args().First()
 	if ref == "" {
 		return nil, "", "", serverletSpec.missing()

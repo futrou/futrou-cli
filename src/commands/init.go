@@ -10,9 +10,9 @@ import (
 	"strings"
 
 	"futrou-cli/src/api"
+	"futrou-cli/src/apiclient"
 	projectconfig "futrou-cli/src/config"
 	"futrou-cli/src/constants"
-	"futrou-cli/src/services"
 
 	"github.com/urfave/cli/v2"
 )
@@ -59,7 +59,7 @@ var initConfigCommand = &cli.Command{
 		apiUrl := globalApiUrl(c)
 		apiToken := globalApiToken(c)
 		var suggestedName string
-		if client, err := services.NewApiClient(apiUrl, apiToken); err == nil && client.ApiToken() != "" {
+		if client, err := apiclient.NewApiClient(apiUrl, apiToken); err == nil && client.ApiToken() != "" {
 			suggestedName = checkServerletName(client, name)
 		}
 		if suggestedName != "" && suggestedName != name {
@@ -220,7 +220,7 @@ func writeMcpConfig(path, typeField string) (string, error) {
 }
 
 // checkServerletName looks up existing serverlets and returns an alternative name if taken.
-func checkServerletName(client *services.ApiClient, name string) string {
+func checkServerletName(client *apiclient.ApiClient, name string) string {
 	var result interface{}
 	status, err := client.RequestInto("GET", "/v2/serverlets", nil, &result)
 	if err != nil || status >= 400 {

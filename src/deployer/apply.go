@@ -2,7 +2,7 @@ package deployer
 
 import (
 	"fmt"
-	"futrou-cli/src/services"
+	"futrou-cli/src/apiclient"
 	"strings"
 )
 
@@ -17,7 +17,7 @@ type Reporter interface {
 // Report receives the progress of Apply; nil reports nothing.
 var Report Reporter
 
-func Apply(client *services.ApiClient, plan *Plan) error {
+func Apply(client *apiclient.ApiClient, plan *Plan) error {
 	for _, action := range plan.Actions {
 		if Report != nil {
 			Report.Start(action)
@@ -95,7 +95,7 @@ func Apply(client *services.ApiClient, plan *Plan) error {
 	return nil
 }
 
-func resolveActionID(client *services.ApiClient, action Action) (string, error) {
+func resolveActionID(client *apiclient.ApiClient, action Action) (string, error) {
 	var resources []map[string]interface{}
 	if _, err := client.RequestInto("GET", action.Path+action.Query, nil, &resources); err != nil {
 		return "", fmt.Errorf("resolving %s %q: %w", action.Resource, action.Name, err)

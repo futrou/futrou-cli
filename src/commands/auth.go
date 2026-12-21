@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"time"
 
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/cliconfig"
 	projectconfig "futrou-cli/src/config"
 	"futrou-cli/src/logger"
-	"futrou-cli/src/services"
 
 	"github.com/urfave/cli/v2"
 )
@@ -21,7 +21,7 @@ import (
 // it triggers an interactive login — call it as early as practical in a
 // command's Action, before printing other output, so a user isn't
 // surprised by a browser-launch prompt appearing after unrelated output.
-func requireAuth(c *cli.Context) (*services.ApiClient, error) {
+func requireAuth(c *cli.Context) (*apiclient.ApiClient, error) {
 	apiUrl := globalApiUrl(c)
 	cfg, err := cliconfig.Load()
 	if err != nil {
@@ -52,7 +52,7 @@ func requireAuth(c *cli.Context) (*services.ApiClient, error) {
 		return nil, err
 	}
 
-	client := services.NewApiClientWithToken(apiUrl, token)
+	client := apiclient.NewApiClientWithToken(apiUrl, token)
 	installBusyHook(c, client)
 	client.SetAfterMutation(func() error {
 		if err := syncLocalProjectConfig(client); err != nil {
@@ -64,7 +64,7 @@ func requireAuth(c *cli.Context) (*services.ApiClient, error) {
 	return client, nil
 }
 
-func ensureConfigWorkspace(c *cli.Context, client *services.ApiClient, cfg *projectconfig.Config) error {
+func ensureConfigWorkspace(c *cli.Context, client *apiclient.ApiClient, cfg *projectconfig.Config) error {
 	if cfg.Workspace != "" {
 		return nil
 	}
@@ -91,7 +91,7 @@ func ensureConfigWorkspace(c *cli.Context, client *services.ApiClient, cfg *proj
 // syncLocalProjectConfig refreshes an existing JSON or YAML project
 // configuration. It intentionally skips projects without a local config and
 // executable configs, which cannot safely be rewritten.
-func syncLocalProjectConfig(client *services.ApiClient) error {
+func syncLocalProjectConfig(client *apiclient.ApiClient) error {
 	cfg, path, err := projectconfig.LoadConfig(".", "")
 	if errors.Is(err, projectconfig.ErrNoFutrouConfig) {
 		return nil

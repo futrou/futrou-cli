@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/cliconfig"
-	"futrou-cli/src/services"
 	"futrou-cli/src/utils"
 
 	"github.com/urfave/cli/v2"
@@ -102,7 +102,7 @@ func (w workspaceChoice) label() string {
 
 // accessibleWorkspaces lists every workspace the login or API token can read,
 // all pages of it, sorted by name.
-func accessibleWorkspaces(client *services.ApiClient) ([]workspaceChoice, error) {
+func accessibleWorkspaces(client *apiclient.ApiClient) ([]workspaceChoice, error) {
 	var all []workspaceChoice
 	seen := map[string]bool{}
 	for page := 1; ; page++ {
@@ -131,7 +131,7 @@ func accessibleWorkspaces(client *services.ApiClient) ([]workspaceChoice, error)
 
 // findWorkspace is the workspace with the given ID or name. An ID that is not in
 // the list (a staff user can open more than is listed) is asked for directly.
-func findWorkspace(client *services.ApiClient, workspaces []workspaceChoice, value string) (workspaceChoice, error) {
+func findWorkspace(client *apiclient.ApiClient, workspaces []workspaceChoice, value string) (workspaceChoice, error) {
 	var named []workspaceChoice
 	for _, w := range workspaces {
 		if w.ID == value {

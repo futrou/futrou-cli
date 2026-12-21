@@ -13,11 +13,11 @@ import (
 	"sync"
 	"testing"
 
-	"futrou-cli/src/services"
+	"futrou-cli/src/apiclient"
 	"futrou-cli/src/statico/mock"
 )
 
-func newFake(t *testing.T) (*mock.Server, *services.ApiClient) {
+func newFake(t *testing.T) (*mock.Server, *apiclient.ApiClient) {
 	t.Helper()
 	fake := mock.New()
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -27,7 +27,7 @@ func newFake(t *testing.T) (*mock.Server, *services.ApiClient) {
 		}
 	}))
 	t.Cleanup(ts.Close)
-	return fake, services.NewApiClientWithToken(ts.URL, mock.Token)
+	return fake, apiclient.NewApiClientWithToken(ts.URL, mock.Token)
 }
 
 func staticoOf(t *testing.T, c Client, name string) Statico {
