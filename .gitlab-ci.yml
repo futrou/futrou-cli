@@ -27,7 +27,7 @@ mirror:
         - chmod 600 ~/.ssh/config
         - git remote add github git@github.com:futrou/futrou-cli.git
         - git fetch --tags
-        - git fetch github --tags
+        - git fetch github --tags || echo "Skipped conflicting tags"
         - |
             LOCAL=$(git rev-parse HEAD)
             REMOTE=$(git ls-remote github refs/heads/main | awk '{print $1}')
@@ -38,4 +38,4 @@ mirror:
               exit 0
             fi
             git push github HEAD:main || (git pull github main --rebase && git push github HEAD:main)
-            git push github --tags
+            git push github --tags || echo "Skipped conflicting tags"
