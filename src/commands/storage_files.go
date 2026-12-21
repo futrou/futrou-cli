@@ -1,0 +1,516 @@
+package commands
+
+import (
+	"fmt"
+	"futrou-cli/src/services"
+	"futrou-cli/src/utils"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/urfave/cli/v2"
+)
+
+// storagePath joins a storage ID and an in-storage file path into the
+// wildcard route used by the files API, e.g. /v2/storages/<id>/files/<path>.
+func storagePath(base, id, filePath string) string {
+	filePath = strings.TrimPrefix(filePath, "/")
+	if filePath == "" {
+		return "/v2/storages/" + id + "/" + base
+	}
+	return "/v2/storages/" + id + "/" + base + "/" + filePath
+}
+
+// storageFileEntry mirrors one entry returned by GET /v2/storages/<id>/files
+// (and the single-path info variant): {name, path, isDir, size, contentType,
+// modifiedAt, etag}.
+type storageFileEntry struct {
+	Name        string    `json:"name"`
+	Path        string    `json:"path"`
+	IsDir       bool      `json:"isDir"`
+	Size        int64     `json:"size"`
+	ContentType string    `json:"contentType,omitempty"`
+	ModifiedAt  time.Time `json:"modifiedAt"`
+	ETag        string    `json:"etag,omitempty"`
+}
+
+type storageFileList struct {
+	Entries []storageFileEntry `json:"entries"`
+	Limit   int                `json:"limit"`
+	Offset  int                `json:"offset"`
+	Path    string             `json:"path"`
+	Total   int                `json:"total"`
+}
+
+const storageListPageSize = 200
+
+// listStorageFilesRecursive lists every file (not directories) under
+// remotePath in storage id, paging through the API and descending into
+// subdirectories. Returned entry paths are relative to the storage root.
+func listStorageFilesRecursive(client *services.ApiClient, id, remotePath string) ([]storageFileEntry, error) {
+	var files []storageFileEntry
+	dirs := []string{remotePath}
+	seen := map[string]bool{}
+	for len(dirs) > 0 {
+		dir := dirs[0]
+		dirs = dirs[1:]
+		if seen[dir] {
+			continue
+		}
+		seen[dir] = true
+
+		offset := 0
+		for {
+			requestPath := storagePath("files", id, dir)
+			requestPath += fmt.Sprintf("?limit=%d&offset=%d", storageListPageSize, offset)
+			var page storageFileList
+			status, err := client.RequestInto("GET", requestPath, nil, &page)
+			if err != nil {
+				return nil, err
+			}
+			if status >= 400 {
+				return nil, fmt.Errorf("listing %s: request failed with status %d", dir, status)
+			}
+			for _, entry := range page.Entries {
+				if entry.IsDir {
+					dirs = append(dirs, entry.Path)
+					continue
+				}
+				files = append(files, entry)
+			}
+			offset += len(page.Entries)
+			if len(page.Entries) == 0 || offset >= page.Total {
+				break
+			}
+		}
+	}
+	return files, nil
+}
+
+// resolveStorageTargets expands a glob pattern into the file entries it
+// matches, by listing a full recursive directory tree rooted at the
+// pattern's non-glob prefix and filtering client-side. Callers are expected
+// to have already handled the non-glob (exact path) case themselves.
+func resolveStorageTargets(client *services.ApiClient, id, target string) ([]storageFileEntry, error) {
+	target = strings.TrimPrefix(target, "/")
+	root := utils.GlobRoot(target)
+	all, err := listStorageFilesRecursive(client, id, root)
+	if err != nil {
+		return nil, err
+	}
+	if target == "" { // the whole storage
+		return all, nil
+	}
+	matched := make([]storageFileEntry, 0, len(all))
+	for _, entry := range all {
+		if utils.GlobMatch(target, entry.Path) {
+			matched = append(matched, entry)
+		}
+	}
+	return matched, nil
+}
+
+// localFile describes one local file discovered by resolveLocalTargets,
+// with a path relative to the resolution root for mapping to remote paths.
+type localFile struct {
+	AbsPath string
+	RelPath string
+	Info    os.FileInfo
+}
+
+// resolveLocalTargets expands a local path argument (file, directory, or
+// glob) into the concrete files it selects, with slash-separated relative
+// paths suitable for joining onto a remote prefix.
+func resolveLocalTargets(target string) ([]localFile, error) {
+	target = filepath.Clean(target)
+	if !utils.HasGlobMeta(target) {
+		info, err := os.Stat(target)
+		if err != nil {
+			return nil, err
+		}
+		if !info.IsDir() {
+			return []localFile{{AbsPath: target, RelPath: filepath.Base(target), Info: info}}, nil
+		}
+		return walkLocalDir(target)
+	}
+
+	root := utils.GlobRoot(filepath.ToSlash(target))
+	if root == "" {
+		root = "."
+	}
+	var matched []localFile
+	err := filepath.Walk(root, func(walkPath string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			return nil
+		}
+		slashPath := filepath.ToSlash(walkPath)
+		if utils.GlobMatch(target, slashPath) {
+			rel, err := filepath.Rel(root, walkPath)
+			if err != nil {
+				rel = walkPath
+			}
+			matched = append(matched, localFile{AbsPath: walkPath, RelPath: filepath.ToSlash(rel), Info: info})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return matched, nil
+}
+
+// walkLocalDir lists every regular and special file below root, links and
+// hidden files included: a storage sync copies the folder as it is, unlike a
+// statico upload, which leaves hidden files and links out of a website.
+func walkLocalDir(root string) ([]localFile, error) {
+	var files []localFile
+	err := filepath.Walk(root, func(walkPath string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(root, walkPath)
+		if err != nil {
+			rel = walkPath
+		}
+		files = append(files, localFile{AbsPath: walkPath, RelPath: filepath.ToSlash(rel), Info: info})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return files, nil
+}
+
+func uploadOneFile(client *services.ApiClient, id, localPath, remotePath string) error {
+	file, err := os.Open(localPath)
+	if err != nil {
+		return fmt.Errorf("opening %s: %w", localPath, err)
+	}
+	defer file.Close()
+	_, status, err := client.UploadFile(storagePath("files", id, remotePath), "application/octet-stream", file)
+	if err != nil {
+		return err
+	}
+	if status >= 400 {
+		return fmt.Errorf("uploading %s: request failed with status %d", remotePath, status)
+	}
+	return nil
+}
+
+func downloadOneFile(client *services.ApiClient, id, remotePath, localPath string) error {
+	data, _, status, err := client.DownloadFile(storagePath("files", id, remotePath))
+	if err != nil {
+		return err
+	}
+	if status >= 400 {
+		return fmt.Errorf("downloading %s: request failed with status %d", remotePath, status)
+	}
+	if dir := filepath.Dir(localPath); dir != "." {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			return fmt.Errorf("creating %s: %w", dir, err)
+		}
+	}
+	if err := os.WriteFile(localPath, data, 0644); err != nil {
+		return fmt.Errorf("writing %s: %w", localPath, err)
+	}
+	return nil
+}
+
+// fileEntries is the list of a folder's files: the API answers a folder with {"entries": [...], "total": ...} and a
+// search with the list itself. printTable shows a list as a table and anything else as JSON.
+func fileEntries(result interface{}) interface{} {
+	if folder, ok := result.(map[string]interface{}); ok {
+		if entries, ok := folder["entries"]; ok {
+			return entries
+		}
+	}
+	return result
+}
+
+var storageFilesCommand = &cli.Command{
+	Name:  "file",
+	Usage: "Manage files within a storage",
+	Subcommands: []*cli.Command{
+		{
+			Name:      "ls",
+			Usage:     "List or search files in a storage; the path may be a glob (e.g. images/*, **/*.log)",
+			ArgsUsage: "<storage-name|id> [path-or-glob]",
+			Flags: []cli.Flag{
+				&cli.StringFlag{Name: "query", Usage: "Search query"},
+			},
+			Action: func(c *cli.Context) error {
+				id := c.Args().First()
+				target := c.Args().Get(1)
+				client, id, err := resolveRef(c, refSpecs["/v2/storages"], id)
+				if err != nil {
+					return err
+				}
+
+				if q := c.String("query"); q != "" {
+					requestPath := storagePath("files", id, target) + "?query=" + q
+					var result interface{}
+					_, err := client.RequestInto("GET", requestPath, nil, &result)
+					if err != nil {
+						return err
+					}
+					if isJSON(c) {
+						return printJSON(result)
+					}
+					printTable(fileEntries(result), []string{"name", "path", "size", "modifiedAt"})
+					return nil
+				}
+
+				if target == "" || !utils.HasGlobMeta(target) {
+					requestPath := storagePath("files", id, target)
+					var result interface{}
+					_, err := client.RequestInto("GET", requestPath, nil, &result)
+					if err != nil {
+						return err
+					}
+					if isJSON(c) {
+						return printJSON(result)
+					}
+					printTable(fileEntries(result), []string{"name", "path", "size", "modifiedAt"})
+					return nil
+				}
+
+				matches, err := resolveStorageTargets(client, id, target)
+				if err != nil {
+					return err
+				}
+				if isJSON(c) {
+					return printJSON(matches)
+				}
+				printTable(matches, []string{"name", "path", "size", "modifiedAt"})
+				return nil
+			},
+		},
+		{
+			Name:      "info",
+			Usage:     "Inspect file or folder metadata",
+			ArgsUsage: "<storage-name|id> <path>",
+			Action: func(c *cli.Context) error {
+				id := c.Args().First()
+				filePath := c.Args().Get(1)
+				if id == "" || filePath == "" {
+					return fmt.Errorf("storage name or ID and path required")
+				}
+				client, id, err := resolveRef(c, refSpecs["/v2/storages"], id)
+				if err != nil {
+					return err
+				}
+				var result interface{}
+				_, err = client.RequestInto("GET", storagePath("files", id, filePath)+"?info=true", nil, &result)
+				if err != nil {
+					return err
+				}
+				return printJSON(result)
+			},
+		},
+		{
+			Name:      "download",
+			Usage:     "Download a file, folder, or glob match from a storage (the whole storage into ./ by default)",
+			ArgsUsage: "<storage-name|id> [remote-path-or-glob] [local-path]",
+			Action: func(c *cli.Context) error {
+				id := c.Args().First()
+				remoteTarget := c.Args().Get(1)
+				localPath := c.Args().Get(2)
+				if localPath == "" {
+					localPath = "./"
+				}
+				if id == "" {
+					return fmt.Errorf("storage name or ID required")
+				}
+				client, id, err := resolveRef(c, refSpecs["/v2/storages"], id)
+				if err != nil {
+					return err
+				}
+
+				if remoteTarget != "" && !utils.HasGlobMeta(remoteTarget) {
+					var info storageFileEntry
+					_, err := client.RequestInto("GET", storagePath("files", id, remoteTarget)+"?info=true", nil, &info)
+					if err != nil {
+						return err
+					}
+					if !info.IsDir {
+						if err := downloadOneFile(client, id, remoteTarget, localPath); err != nil {
+							return err
+						}
+						fmt.Printf("✓ Downloaded to %s\n", localPath)
+						return nil
+					}
+					// remoteTarget is a directory: fall through to recursive download.
+				}
+
+				matches, err := resolveStorageTargets(client, id, remoteTarget)
+				if err != nil {
+					return err
+				}
+				if len(matches) == 0 {
+					return fmt.Errorf("no files matched %q", remoteTarget)
+				}
+				root := utils.GlobRoot(strings.TrimPrefix(remoteTarget, "/"))
+				count := 0
+				for _, entry := range matches {
+					rel := strings.TrimPrefix(strings.TrimPrefix(entry.Path, root), "/")
+					dest := filepath.Join(localPath, filepath.FromSlash(rel))
+					if err := downloadOneFile(client, id, entry.Path, dest); err != nil {
+						return fmt.Errorf("%s: %w", entry.Path, err)
+					}
+					count++
+				}
+				fmt.Printf("✓ Downloaded %d file(s) to %s\n", count, localPath)
+				return nil
+			},
+		},
+		{
+			Name:      "upload",
+			Usage:     "Upload a file, folder, or glob match to a storage (the current folder into the root of the storage by default)",
+			ArgsUsage: "<storage-name|id> [local-path-or-glob] [remote-path]",
+			Action: func(c *cli.Context) error {
+				id := c.Args().First()
+				localTarget := c.Args().Get(1)
+				remotePath := c.Args().Get(2)
+				if localTarget == "" {
+					localTarget = "./"
+				}
+				if id == "" {
+					return fmt.Errorf("storage name or ID required")
+				}
+				client, id, err := resolveRef(c, refSpecs["/v2/storages"], id)
+				if err != nil {
+					return err
+				}
+
+				info, statErr := os.Stat(localTarget)
+				if statErr == nil && !info.IsDir() && !utils.HasGlobMeta(localTarget) {
+					if err := uploadOneFile(client, id, localTarget, remotePath); err != nil {
+						return err
+					}
+					fmt.Println("✓ File uploaded")
+					return nil
+				}
+
+				files, err := resolveLocalTargets(localTarget)
+				if err != nil {
+					return err
+				}
+				if len(files) == 0 {
+					return fmt.Errorf("no local files matched %q", localTarget)
+				}
+				for _, f := range files {
+					dest := strings.TrimSuffix(remotePath, "/") + "/" + f.RelPath
+					if err := uploadOneFile(client, id, f.AbsPath, dest); err != nil {
+						return fmt.Errorf("%s: %w", f.AbsPath, err)
+					}
+				}
+				fmt.Printf("✓ Uploaded %d file(s)\n", len(files))
+				return nil
+			},
+		},
+		{
+			Name:      "mkdir",
+			Usage:     "Create a folder in a storage",
+			ArgsUsage: "<storage-name|id> <path>",
+			Action: func(c *cli.Context) error {
+				id := c.Args().First()
+				dirPath := c.Args().Get(1)
+				if id == "" || dirPath == "" {
+					return fmt.Errorf("storage name or ID and path required")
+				}
+				client, id, err := resolveRef(c, refSpecs["/v2/storages"], id)
+				if err != nil {
+					return err
+				}
+				_, err = client.RequestInto("POST", storagePath("files/mkdir", id, dirPath), nil, nil)
+				if err != nil {
+					return err
+				}
+				fmt.Println("✓ Folder created")
+				return nil
+			},
+		},
+		{
+			Name:      "move",
+			Usage:     "Move or rename a file or folder in a storage",
+			ArgsUsage: "<storage-name|id> <path> <destination>",
+			Action: func(c *cli.Context) error {
+				id := c.Args().First()
+				srcPath := c.Args().Get(1)
+				dest := c.Args().Get(2)
+				if id == "" || srcPath == "" || dest == "" {
+					return fmt.Errorf("storage name or ID, path, and destination required")
+				}
+				client, id, err := resolveRef(c, refSpecs["/v2/storages"], id)
+				if err != nil {
+					return err
+				}
+				body := map[string]interface{}{"dest": dest}
+				_, err = client.RequestInto("POST", storagePath("files/move", id, srcPath), body, nil)
+				if err != nil {
+					return err
+				}
+				fmt.Println("✓ Moved")
+				return nil
+			},
+		},
+		{
+			Name:      "rm",
+			Usage:     "Delete a file, folder, or glob match in a storage",
+			ArgsUsage: "<storage-name|id> <path-or-glob>",
+			Flags: []cli.Flag{
+				&cli.BoolFlag{Name: "recursive", Usage: "Delete folders recursively"},
+			},
+			Action: func(c *cli.Context) error {
+				id := c.Args().First()
+				target := c.Args().Get(1)
+				if id == "" || target == "" {
+					return fmt.Errorf("storage name or ID and path required")
+				}
+				client, id, err := resolveRef(c, refSpecs["/v2/storages"], id)
+				if err != nil {
+					return err
+				}
+
+				if !utils.HasGlobMeta(target) {
+					requestPath := storagePath("files", id, target)
+					if c.Bool("recursive") {
+						requestPath += "?recursive=true"
+					}
+					_, err := client.RequestInto("DELETE", requestPath, nil, nil)
+					if err != nil {
+						return err
+					}
+					fmt.Println("✓ Deleted")
+					return nil
+				}
+
+				matches, err := resolveStorageTargets(client, id, target)
+				if err != nil {
+					return err
+				}
+				if len(matches) == 0 {
+					return fmt.Errorf("no files matched %q", target)
+				}
+				for _, entry := range matches {
+					status, err := client.RequestInto("DELETE", storagePath("files", id, entry.Path), nil, nil)
+					if err != nil {
+						return err
+					}
+					if status >= 400 {
+						return fmt.Errorf("deleting %s: request failed with status %d", entry.Path, status)
+					}
+				}
+				fmt.Printf("✓ Deleted %d file(s)\n", len(matches))
+				return nil
+			},
+		},
+	},
+}

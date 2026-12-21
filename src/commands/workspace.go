@@ -142,8 +142,8 @@ func defaultWorkspaceFromAccount(c *cli.Context) (string, error) {
 
 // listQuery is the query string of a listing: every project of the workspace
 // (--workspace, else futrou.json, else the login's default workspace), narrowed
-// to one project only when --project names it. Unlike projectQuery it never falls
-// back to the project of futrou.json or to "default".
+// to one project only when --project names it. It never falls back to the project
+// of futrou.json or to "default".
 func listQuery(c *cli.Context) (string, error) {
 	workspaceID, err := resolveWorkspaceID(c)
 	if err != nil {
@@ -160,8 +160,8 @@ func listQuery(c *cli.Context) (string, error) {
 	return "?" + values.Encode(), nil
 }
 
-// workspaceQuery is projectQuery for resources that belong to a workspace, not a
-// project (servers, projects): only the workspace is selected.
+// workspaceQuery is the query string for resources that belong to a workspace, not
+// a project (servers, projects): only the workspace is selected.
 func workspaceQuery(c *cli.Context) (string, error) {
 	workspaceID, err := resolveWorkspaceID(c)
 	if err != nil {
