@@ -83,9 +83,6 @@ var resources = []resourceSpec{
 	{"statico", "/v2/staticos", "name", func(c *config.Config) interface{} { return c.Staticos }, true},
 }
 
-// BuildPlan compares every resource declared in cfg with the API. destroy
-// plans deletion of only the resources declared in cfg; it never prunes
-// unrelated remote infrastructure.
 // planWorkspace is the workspace statico websites are listed in: the one of the
 // config, else the default chosen at login. It is resolved once per plan.
 type planWorkspace struct {
@@ -157,6 +154,9 @@ func addScope(payload map[string]interface{}, pulled *config.Config) {
 	}
 }
 
+// BuildPlan compares every resource declared in cfg with the API. destroy
+// plans deletion of only the resources declared in cfg; it never prunes
+// unrelated remote infrastructure.
 func BuildPlan(client *apiclient.ApiClient, cfg *config.Config, destroy bool) (*Plan, error) {
 	workspace := &planWorkspace{client: client, cfg: cfg}
 	var remoteConfig *config.Config
@@ -214,153 +214,217 @@ func buildResourcePlan(client *apiclient.ApiClient, cfg *config.Config, destroy 
 			return nil, err
 		}
 	}
+	planner := &resourcePlanner{client: client, cfg: cfg, destroy: destroy, workspace: workspace, remoteConfig: remoteConfig, plan: plan}
 	for _, spec := range resources {
-		desired, err := itemsAsMaps(spec.items(cfg))
-		if err != nil {
-			return nil, fmt.Errorf("reading %s config: %w", spec.resource, err)
-		}
-		if spec.regional && regionID != "" {
-			applyRegion(desired, regionID)
-		}
-		if spec.resource == "serverlet" {
-			if err := applyProjectVariables(desired, cfg.Env, cfg.Secrets); err != nil {
-				return nil, err
-			}
-			// Create what others wait for first; delete it last.
-			desired = orderByNeeds(desired, destroy)
-		}
-		if remoteConfig == nil && len(desired) == 0 {
-			continue
-		}
-		var remote []map[string]interface{}
-		if plan.pending != nil {
-			remote = nil // a new project has nothing yet
-		} else if remoteConfig != nil {
-			remote, err = itemsAsMaps(spec.items(remoteConfig))
-			if err != nil {
-				return nil, fmt.Errorf("reading cloud %s config: %w", spec.resource, err)
-			}
-			// Some resource endpoints do not consistently honor projectId. Fall
-			// back to the workspace's list so existing named resources are not
-			// mistaken for creates.
-			if len(remote) == 0 && len(desired) > 0 {
-				workspaceID, projectID := remoteConfig.Scope()
-				unscoped, err := listWorkspaceResources(client, spec.path, workspaceID, workspace)
-				if err != nil {
-					return nil, fmt.Errorf("listing %ss: %w", spec.resource, err)
-				}
-				remote = matchingResources(inProject(unscoped, projectID), desired, spec.nameKey)
-			}
-		} else {
-			if remote, err = listWorkspaceResources(client, spec.path, "", workspace); err != nil {
-				return nil, fmt.Errorf("listing %ss: %w", spec.resource, err)
-			}
-		}
-		usedRemote := map[string]bool{}
-		for _, item := range desired {
-			name := itemName(item, spec.nameKey)
-			match := findRemote(remote, item, spec.nameKey)
-			if match == nil && remoteConfig != nil {
-				match = findLockedRemote(remote, usedRemote, cfg.Locks, remoteConfig.Locks, lockGroup(spec.resource))
-			}
-			if match != nil {
-				usedRemote[stringValue(match["id"])+itemName(match, spec.nameKey)] = true
-			}
-			if destroy {
-				if match != nil {
-					plan.Actions = append(plan.Actions, Action{Type: Delete, Resource: spec.resource, Name: name, ID: stringValue(match["id"]), Path: spec.path})
-				}
-				continue
-			}
-			payload := writablePayload(item)
-			var variables *serverletVariables
-			if spec.resource == "serverlet" {
-				// env and secrets are variables of the serverlet, not fields of it
-				var err error
-				if variables, err = takeVariables(payload, name, remoteConfig, plan.pending); err != nil {
-					return nil, err
-				}
-			}
-			if match == nil && remoteConfig != nil && plan.pending == nil {
-				addScope(payload, remoteConfig)
-			}
-			if spec.resource == "statico" {
-				payload = onlyKeys(payload, staticoWebsiteKeys)
-			}
-			if match == nil {
-				action := Action{Type: Create, Resource: spec.resource, Name: name, Payload: payload, Path: spec.path}
-				if variables != nil {
-					variables.planCreate(&action)
-				}
-				if spec.resource == "statico" {
-					if err := planStatico(client, cfg, workspace, plan.pending, plan.renamedProjectID, item, false, &action); err != nil {
-						return nil, err
-					}
-				}
-				plan.Actions = append(plan.Actions, action)
-				continue
-			}
-			changes := changedFields(payload, match)
-			if spec.resource == "statico" {
-				action := Action{Type: Update, Resource: spec.resource, Name: name, RemoteName: itemName(match, spec.nameKey), ID: stringValue(match["id"]), Changes: changes, Previous: previousFields(changes, match), Path: spec.path}
-				if err := planStatico(client, cfg, workspace, plan.pending, plan.renamedProjectID, item, true, &action); err != nil {
-					return nil, err
-				}
-				if len(changes) > 0 || action.after != nil {
-					plan.Actions = append(plan.Actions, action)
-				}
-				continue
-			}
-			action := Action{Type: Update, Resource: spec.resource, Name: name, RemoteName: itemName(match, spec.nameKey), ID: stringValue(match["id"]), Changes: changes, Previous: previousFields(changes, match), Path: spec.path}
-			if variables != nil {
-				if err := variables.planUpdate(client, &action); err != nil {
-					return nil, err
-				}
-			}
-			if len(changes) > 0 || action.after != nil {
-				plan.Actions = append(plan.Actions, action)
-			}
-			if spec.resource == "dns zone" {
-				zoneID, err := resolveDNSZoneID(client, item)
-				if err != nil {
-					return nil, err
-				}
-				if err := planDNSRecords(client, plan, item, zoneID, cfg.Locks); err != nil {
-					return nil, err
-				}
-			}
-		}
-		if !destroy {
-			for _, item := range remote {
-				if usedRemote[stringValue(item["id"])+itemName(item, spec.nameKey)] {
-					continue
-				}
-				managed := false
-				for _, wanted := range desired {
-					if findRemote([]map[string]interface{}{item}, wanted, spec.nameKey) != nil || itemName(item, spec.nameKey) == itemName(wanted, spec.nameKey) {
-						managed = true
-						break
-					}
-				}
-				if !managed {
-					plan.Actions = append(plan.Actions, Action{Type: Delete, Resource: spec.resource, Name: itemName(item, spec.nameKey), ID: stringValue(item["id"]), Path: spec.path})
-				}
-			}
+		if err := planner.planResource(spec, regionID); err != nil {
+			return nil, err
 		}
 	}
-	// The API refuses to list websites without a workspace.
-	for i := range plan.Actions {
-		if plan.Actions[i].Resource == "statico" && plan.Actions[i].ID == "" && plan.Actions[i].Type != Create {
-			id, err := workspace.get()
-			if err != nil {
-				return nil, err
-			}
-			if id != "" {
-				plan.Actions[i].Query = "?workspaceId=" + url.QueryEscape(id)
-			}
-		}
+	if err := planner.addStaticoQueries(); err != nil {
+		return nil, err
 	}
 	return plan, nil
+}
+
+// resourcePlanner adds the actions of one plan, a resource type at a time.
+type resourcePlanner struct {
+	client       *apiclient.ApiClient
+	cfg          *config.Config
+	destroy      bool
+	workspace    *planWorkspace
+	remoteConfig *config.Config // what Cloud has for the project; nil when it is not known
+	plan         *Plan
+}
+
+// planResource compares the declared resources of one type with the remote ones.
+func (p *resourcePlanner) planResource(spec resourceSpec, regionID string) error {
+	desired, err := p.desiredItems(spec, regionID)
+	if err != nil {
+		return err
+	}
+	if p.remoteConfig == nil && len(desired) == 0 {
+		return nil
+	}
+	remote, err := p.remoteItems(spec, desired)
+	if err != nil {
+		return err
+	}
+	usedRemote := map[string]bool{}
+	for _, item := range desired {
+		if err := p.planItem(spec, item, remote, usedRemote); err != nil {
+			return err
+		}
+	}
+	if !p.destroy {
+		p.deleteUndeclared(spec, desired, remote, usedRemote)
+	}
+	return nil
+}
+
+// desiredItems are the resources of the config for spec, with the project's region
+// and variables applied, in the order they are created (deleted: reversed).
+func (p *resourcePlanner) desiredItems(spec resourceSpec, regionID string) ([]map[string]interface{}, error) {
+	desired, err := itemsAsMaps(spec.items(p.cfg))
+	if err != nil {
+		return nil, fmt.Errorf("reading %s config: %w", spec.resource, err)
+	}
+	if spec.regional && regionID != "" {
+		applyRegion(desired, regionID)
+	}
+	if spec.resource == "serverlet" {
+		if err := applyProjectVariables(desired, p.cfg.Env, p.cfg.Secrets); err != nil {
+			return nil, err
+		}
+		// Create what others wait for first; delete it last.
+		desired = orderByNeeds(desired, p.destroy)
+	}
+	return desired, nil
+}
+
+// remoteItems are the resources Cloud has for spec.
+func (p *resourcePlanner) remoteItems(spec resourceSpec, desired []map[string]interface{}) ([]map[string]interface{}, error) {
+	if p.plan.pending != nil {
+		return nil, nil // a new project has nothing yet
+	}
+	if p.remoteConfig == nil {
+		remote, err := listWorkspaceResources(p.client, spec.path, "", p.workspace)
+		if err != nil {
+			return nil, fmt.Errorf("listing %ss: %w", spec.resource, err)
+		}
+		return remote, nil
+	}
+	remote, err := itemsAsMaps(spec.items(p.remoteConfig))
+	if err != nil {
+		return nil, fmt.Errorf("reading cloud %s config: %w", spec.resource, err)
+	}
+	// Some resource endpoints do not consistently honor projectId. Fall
+	// back to the workspace's list so existing named resources are not
+	// mistaken for creates.
+	if len(remote) == 0 && len(desired) > 0 {
+		workspaceID, projectID := p.remoteConfig.Scope()
+		unscoped, err := listWorkspaceResources(p.client, spec.path, workspaceID, p.workspace)
+		if err != nil {
+			return nil, fmt.Errorf("listing %ss: %w", spec.resource, err)
+		}
+		remote = matchingResources(inProject(unscoped, projectID), desired, spec.nameKey)
+	}
+	return remote, nil
+}
+
+// planItem adds the action a declared resource needs: a delete when destroying,
+// else a create, an update, or nothing when it already is as declared.
+func (p *resourcePlanner) planItem(spec resourceSpec, item map[string]interface{}, remote []map[string]interface{}, usedRemote map[string]bool) error {
+	name := itemName(item, spec.nameKey)
+	match := findRemote(remote, item, spec.nameKey)
+	if match == nil && p.remoteConfig != nil {
+		match = findLockedRemote(remote, usedRemote, p.cfg.Locks, p.remoteConfig.Locks, lockGroup(spec.resource))
+	}
+	if match != nil {
+		usedRemote[stringValue(match["id"])+itemName(match, spec.nameKey)] = true
+	}
+	if p.destroy {
+		if match != nil {
+			p.plan.Actions = append(p.plan.Actions, Action{Type: Delete, Resource: spec.resource, Name: name, ID: stringValue(match["id"]), Path: spec.path})
+		}
+		return nil
+	}
+	payload := writablePayload(item)
+	var variables *serverletVariables
+	if spec.resource == "serverlet" {
+		// env and secrets are variables of the serverlet, not fields of it
+		var err error
+		if variables, err = takeVariables(payload, name, p.remoteConfig, p.plan.pending); err != nil {
+			return err
+		}
+	}
+	if match == nil && p.remoteConfig != nil && p.plan.pending == nil {
+		addScope(payload, p.remoteConfig)
+	}
+	if spec.resource == "statico" {
+		payload = onlyKeys(payload, staticoWebsiteKeys)
+	}
+	if match == nil {
+		return p.planCreate(spec, item, name, payload, variables)
+	}
+	return p.planUpdate(spec, item, name, payload, match, variables)
+}
+
+func (p *resourcePlanner) planCreate(spec resourceSpec, item map[string]interface{}, name string, payload map[string]interface{}, variables *serverletVariables) error {
+	action := Action{Type: Create, Resource: spec.resource, Name: name, Payload: payload, Path: spec.path}
+	if variables != nil {
+		variables.planCreate(&action)
+	}
+	if spec.resource == "statico" {
+		if err := planStatico(p.client, p.cfg, p.workspace, p.plan.pending, p.plan.renamedProjectID, item, false, &action); err != nil {
+			return err
+		}
+	}
+	p.plan.Actions = append(p.plan.Actions, action)
+	return nil
+}
+
+func (p *resourcePlanner) planUpdate(spec resourceSpec, item map[string]interface{}, name string, payload, match map[string]interface{}, variables *serverletVariables) error {
+	changes := changedFields(payload, match)
+	action := Action{Type: Update, Resource: spec.resource, Name: name, RemoteName: itemName(match, spec.nameKey), ID: stringValue(match["id"]), Changes: changes, Previous: previousFields(changes, match), Path: spec.path}
+	switch spec.resource {
+	case "statico":
+		if err := planStatico(p.client, p.cfg, p.workspace, p.plan.pending, p.plan.renamedProjectID, item, true, &action); err != nil {
+			return err
+		}
+	default:
+		if variables != nil {
+			if err := variables.planUpdate(p.client, &action); err != nil {
+				return err
+			}
+		}
+	}
+	if len(changes) > 0 || action.after != nil {
+		p.plan.Actions = append(p.plan.Actions, action)
+	}
+	if spec.resource == "dns zone" {
+		zoneID, err := resolveDNSZoneID(p.client, item)
+		if err != nil {
+			return err
+		}
+		return planDNSRecords(p.client, p.plan, item, zoneID, p.cfg.Locks)
+	}
+	return nil
+}
+
+// deleteUndeclared deletes the remote resources of a type that the config does not declare.
+func (p *resourcePlanner) deleteUndeclared(spec resourceSpec, desired, remote []map[string]interface{}, usedRemote map[string]bool) {
+	for _, item := range remote {
+		if usedRemote[stringValue(item["id"])+itemName(item, spec.nameKey)] {
+			continue
+		}
+		managed := false
+		for _, wanted := range desired {
+			if findRemote([]map[string]interface{}{item}, wanted, spec.nameKey) != nil || itemName(item, spec.nameKey) == itemName(wanted, spec.nameKey) {
+				managed = true
+				break
+			}
+		}
+		if !managed {
+			p.plan.Actions = append(p.plan.Actions, Action{Type: Delete, Resource: spec.resource, Name: itemName(item, spec.nameKey), ID: stringValue(item["id"]), Path: spec.path})
+		}
+	}
+}
+
+// addStaticoQueries gives the update and delete of a website the workspace to
+// list it in: the API refuses to list websites without one.
+func (p *resourcePlanner) addStaticoQueries() error {
+	for i := range p.plan.Actions {
+		if p.plan.Actions[i].Resource == "statico" && p.plan.Actions[i].ID == "" && p.plan.Actions[i].Type != Create {
+			id, err := p.workspace.get()
+			if err != nil {
+				return err
+			}
+			if id != "" {
+				p.plan.Actions[i].Query = "?workspaceId=" + url.QueryEscape(id)
+			}
+		}
+	}
+	return nil
 }
 
 func matchingResources(remote, desired []map[string]interface{}, nameKey string) []map[string]interface{} {

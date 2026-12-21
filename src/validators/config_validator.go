@@ -73,7 +73,6 @@ func commandString(value interface{}) error {
 	return fmt.Errorf("must be a string or an array of strings")
 }
 
-// shellCommand accepts a non-blank string without a null character, up to 4096 characters.
 func initCommandsValidator() *Validator {
 	v := NewValidator().Description("Shell commands of the project.")
 	v.Field("install").Description("Installs what the build needs (for example `npm ci`). It runs once on a device before the first `futrou up` or `futrou statico up`, and again only when the command changes.").Optional().Custom(shellCommand)
@@ -83,6 +82,7 @@ func initCommandsValidator() *Validator {
 	return v
 }
 
+// shellCommand accepts a non-blank string without a null character, up to 4096 characters.
 func shellCommand(value interface{}) error {
 	text, ok := value.(string)
 	switch {

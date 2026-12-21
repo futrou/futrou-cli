@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-// Apply executes every action in order.
 // Reporter is told while a plan is applied: Start when an action begins, and
 // Done once its API call is made, before the files of a website are uploaded.
 type Reporter interface {
@@ -17,6 +16,7 @@ type Reporter interface {
 // Report receives the progress of Apply; nil reports nothing.
 var Report Reporter
 
+// Apply executes every action in order.
 func Apply(client *apiclient.ApiClient, plan *Plan) error {
 	for _, action := range plan.Actions {
 		if Report != nil {

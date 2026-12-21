@@ -17,7 +17,7 @@ type FieldValidator struct {
 	schemaExtra map[string]interface{}
 }
 
-// FieldValidator methods
+// Required makes the field mandatory.
 func (f *FieldValidator) Required() *FieldValidator {
 	f.required = true
 	f.rules = append(f.rules, RequiredRule{BaseRule{"required", ""}})

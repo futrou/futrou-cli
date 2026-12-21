@@ -8,9 +8,7 @@ import (
 	"strings"
 )
 
-// planDNSRecords reconciles records separately from their zone. Records are
-// intentionally not sent to the zone endpoint, because the API exposes them
-// through /v2/dns/<zone>/records.
+// resolveDNSZoneID is the ID of the zone that desired declares, found by its domain.
 func resolveDNSZoneID(client *apiclient.ApiClient, desired map[string]interface{}) (string, error) {
 	var zones []map[string]interface{}
 	if _, err := client.RequestInto("GET", "/v2/dns", nil, &zones); err != nil {
@@ -23,6 +21,9 @@ func resolveDNSZoneID(client *apiclient.ApiClient, desired map[string]interface{
 	return stringValue(zone["id"]), nil
 }
 
+// planDNSRecords reconciles records separately from their zone. Records are
+// intentionally not sent to the zone endpoint, because the API exposes them
+// through /v2/dns/<zone>/records.
 func planDNSRecords(client *apiclient.ApiClient, plan *Plan, desiredZone map[string]interface{}, zoneID string, locks map[string]string) error {
 	desired, err := arrayMaps(desiredZone["records"])
 	if err != nil {
