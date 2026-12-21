@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -50,106 +51,137 @@ var storageDownloadCommand = &cli.Command{
 
 func storageSyncAction(direction string) cli.ActionFunc {
 	return func(c *cli.Context) error {
-		id := c.Args().First()
 		remoteDir := c.Args().Get(1)
 		localDir := c.Args().Get(2)
 		if localDir == "" {
 			localDir = "./"
 		}
-		client, id, err := resolveRef(c, refSpecs["/v2/storages"], id)
+		client, id, err := resolveRef(c, refSpecs["/v2/storages"], c.Args().First())
 		if err != nil {
 			return err
 		}
-		if info, err := os.Stat(localDir); err != nil {
-			if !os.IsNotExist(err) {
-				return err
-			}
-			if err := os.MkdirAll(localDir, 0755); err != nil {
-				return fmt.Errorf("creating %s: %w", localDir, err)
-			}
-		} else if !info.IsDir() {
-			return fmt.Errorf("%s is not a directory", localDir)
+		if err := ensureLocalDir(localDir); err != nil {
+			return err
 		}
 
 		localFiles, err := walkLocalDir(localDir)
 		if err != nil {
 			return fmt.Errorf("walking %s: %w", localDir, err)
 		}
-		remoteFiles, err := listStorageFilesRecursive(client, id, strings.TrimPrefix(remoteDir, "/"))
+		remoteRoot := strings.TrimPrefix(remoteDir, "/")
+		remoteFiles, err := listStorageFilesRecursive(client, id, remoteRoot)
 		if err != nil {
 			return fmt.Errorf("listing %s: %w", remoteDir, err)
 		}
-		remoteRoot := strings.TrimPrefix(remoteDir, "/")
 
-		sides := map[string]*syncSide{}
-		for i := range localFiles {
-			f := localFiles[i]
-			side := sides[f.RelPath]
-			if side == nil {
-				side = &syncSide{relPath: f.RelPath}
-				sides[f.RelPath] = side
-			}
-			side.local = &f
-		}
-		for i := range remoteFiles {
-			entry := remoteFiles[i]
-			rel := strings.TrimPrefix(strings.TrimPrefix(entry.Path, remoteRoot), "/")
-			side := sides[rel]
-			if side == nil {
-				side = &syncSide{relPath: rel}
-				sides[rel] = side
-			}
-			side.remote = &entry
-		}
-
+		sides := pairSyncSides(localFiles, remoteFiles, remoteRoot)
 		var uploaded, downloaded, skipped int
 		for _, side := range sides {
 			remotePath := strings.TrimSuffix(remoteRoot, "/") + "/" + side.relPath
 			localPath := filepath.Join(localDir, filepath.FromSlash(side.relPath))
 
-			switch {
-			case side.local != nil && side.remote == nil:
-				if direction == syncDown {
-					continue
-				}
-				fmt.Printf("↑ %s (new locally)\n", side.relPath)
+			action, reason := decideSync(side, direction)
+			switch action {
+			case syncUpload:
+				fmt.Printf("↑ %s (%s)\n", side.relPath, reason)
 				uploaded++
 				if err := uploadOneFile(client, id, side.local.AbsPath, remotePath); err != nil {
 					return fmt.Errorf("%s: %w", side.relPath, err)
 				}
-			case side.remote != nil && side.local == nil:
-				if direction == syncUp {
-					continue
-				}
-				fmt.Printf("↓ %s (new remotely)\n", side.relPath)
+			case syncDownload:
+				fmt.Printf("↓ %s (%s)\n", side.relPath, reason)
 				downloaded++
 				if err := downloadOneFile(client, id, side.remote.Path, localPath); err != nil {
 					return fmt.Errorf("%s: %w", side.relPath, err)
 				}
-			case side.local != nil && side.remote != nil:
-				localMTime := side.local.Info.ModTime().UTC()
-				remoteMTime := side.remote.ModifiedAt.UTC()
-				diff := localMTime.Sub(remoteMTime)
-				switch {
-				case diff > time.Second && direction != syncDown:
-					fmt.Printf("↑ %s (local newer)\n", side.relPath)
-					uploaded++
-					if err := uploadOneFile(client, id, side.local.AbsPath, remotePath); err != nil {
-						return fmt.Errorf("%s: %w", side.relPath, err)
-					}
-				case diff < -time.Second && direction != syncUp:
-					fmt.Printf("↓ %s (remote newer)\n", side.relPath)
-					downloaded++
-					if err := downloadOneFile(client, id, side.remote.Path, localPath); err != nil {
-						return fmt.Errorf("%s: %w", side.relPath, err)
-					}
-				default:
-					skipped++
-				}
+			case syncUpToDate:
+				skipped++
 			}
 		}
 
 		fmt.Printf("✓ Synced: %d uploaded, %d downloaded, %d up to date\n", uploaded, downloaded, skipped)
 		return nil
 	}
+}
+
+// ensureLocalDir makes sure dir exists as a folder, creating it when it is missing.
+func ensureLocalDir(dir string) error {
+	info, err := os.Stat(dir)
+	if os.IsNotExist(err) {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			return fmt.Errorf("creating %s: %w", dir, err)
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a directory", dir)
+	}
+	return nil
+}
+
+// pairSyncSides matches the local and the remote files by their path relative to
+// the sync roots, and returns the pairs in path order.
+func pairSyncSides(localFiles []localFile, remoteFiles []storageFileEntry, remoteRoot string) []*syncSide {
+	byPath := map[string]*syncSide{}
+	side := func(rel string) *syncSide {
+		if byPath[rel] == nil {
+			byPath[rel] = &syncSide{relPath: rel}
+		}
+		return byPath[rel]
+	}
+	for i := range localFiles {
+		side(localFiles[i].RelPath).local = &localFiles[i]
+	}
+	for i := range remoteFiles {
+		rel := strings.TrimPrefix(strings.TrimPrefix(remoteFiles[i].Path, remoteRoot), "/")
+		side(rel).remote = &remoteFiles[i]
+	}
+	sides := make([]*syncSide, 0, len(byPath))
+	for _, s := range byPath {
+		sides = append(sides, s)
+	}
+	sort.Slice(sides, func(i, j int) bool { return sides[i].relPath < sides[j].relPath })
+	return sides
+}
+
+// syncAction is what a sync does with one file.
+type syncAction int
+
+const (
+	syncIgnore   syncAction = iota // a file the direction does not cover
+	syncUpToDate                   // on both sides, and neither is newer by more than a second
+	syncUpload
+	syncDownload
+)
+
+// syncTolerance is how much two modification times may differ and still count as the same.
+const syncTolerance = time.Second
+
+// decideSync says what to do with a file, and why, for a direction of the sync.
+func decideSync(side *syncSide, direction string) (action syncAction, reason string) {
+	switch {
+	case side.local != nil && side.remote == nil:
+		if direction == syncDown {
+			return syncIgnore, ""
+		}
+		return syncUpload, "new locally"
+	case side.remote != nil && side.local == nil:
+		if direction == syncUp {
+			return syncIgnore, ""
+		}
+		return syncDownload, "new remotely"
+	case side.local == nil:
+		return syncIgnore, ""
+	}
+	diff := side.local.Info.ModTime().UTC().Sub(side.remote.ModifiedAt.UTC())
+	switch {
+	case diff > syncTolerance && direction != syncDown:
+		return syncUpload, "local newer"
+	case diff < -syncTolerance && direction != syncUp:
+		return syncDownload, "remote newer"
+	}
+	return syncUpToDate, ""
 }

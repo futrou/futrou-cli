@@ -124,3 +124,120 @@ func TestStorageSync_localPathIsFileErrors(t *testing.T) {
 	_, err := runArgs(t, ts, "storages", "sync", "00000000-0000-4000-8000-700000000001", "", filePath)
 	assertError(t, err)
 }
+
+// fileModTime is an os.FileInfo that only knows its modification time.
+type fileModTime struct {
+	os.FileInfo
+	at time.Time
+}
+
+func (f fileModTime) ModTime() time.Time { return f.at }
+
+func TestDecideSync(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	both := func(localAge, remoteAge time.Duration) *syncSide {
+		return &syncSide{
+			relPath: "f.txt",
+			local:   &localFile{Info: fileModTime{at: now.Add(localAge)}},
+			remote:  &storageFileEntry{ModifiedAt: now.Add(remoteAge)},
+		}
+	}
+	localOnly := &syncSide{relPath: "f.txt", local: &localFile{Info: fileModTime{at: now}}}
+	remoteOnly := &syncSide{relPath: "f.txt", remote: &storageFileEntry{ModifiedAt: now}}
+
+	cases := []struct {
+		name      string
+		side      *syncSide
+		direction string
+		want      syncAction
+		reason    string
+	}{
+		{"new local file, both ways", localOnly, syncBoth, syncUpload, "new locally"},
+		{"new local file, up", localOnly, syncUp, syncUpload, "new locally"},
+		{"new local file, down", localOnly, syncDown, syncIgnore, ""},
+		{"new remote file, both ways", remoteOnly, syncBoth, syncDownload, "new remotely"},
+		{"new remote file, down", remoteOnly, syncDown, syncDownload, "new remotely"},
+		{"new remote file, up", remoteOnly, syncUp, syncIgnore, ""},
+		{"local newer, both ways", both(time.Minute, 0), syncBoth, syncUpload, "local newer"},
+		{"local newer, up", both(time.Minute, 0), syncUp, syncUpload, "local newer"},
+		{"local newer, down", both(time.Minute, 0), syncDown, syncUpToDate, ""},
+		{"remote newer, both ways", both(0, time.Minute), syncBoth, syncDownload, "remote newer"},
+		{"remote newer, down", both(0, time.Minute), syncDown, syncDownload, "remote newer"},
+		{"remote newer, up", both(0, time.Minute), syncUp, syncUpToDate, ""},
+		{"same time", both(0, 0), syncBoth, syncUpToDate, ""},
+		{"within the tolerance, local", both(syncTolerance, 0), syncBoth, syncUpToDate, ""},
+		{"within the tolerance, remote", both(0, syncTolerance), syncBoth, syncUpToDate, ""},
+		{"just past the tolerance", both(syncTolerance+time.Millisecond, 0), syncBoth, syncUpload, "local newer"},
+		{"a file on neither side", &syncSide{relPath: "f.txt"}, syncBoth, syncIgnore, ""},
+	}
+	for _, tc := range cases {
+		action, reason := decideSync(tc.side, tc.direction)
+		if action != tc.want || reason != tc.reason {
+			t.Errorf("%s: got (%v, %q), want (%v, %q)", tc.name, action, reason, tc.want, tc.reason)
+		}
+	}
+}
+
+func TestPairSyncSidesMatchesByRelativePathInOrder(t *testing.T) {
+	local := []localFile{{RelPath: "b.txt"}, {RelPath: "a/x.txt"}, {RelPath: "only-local.txt"}}
+	remote := []storageFileEntry{{Path: "docs/b.txt"}, {Path: "docs/a/x.txt"}, {Path: "docs/only-remote.txt"}}
+
+	sides := pairSyncSides(local, remote, "docs")
+
+	var got []string
+	for _, s := range sides {
+		got = append(got, s.relPath)
+	}
+	want := []string{"a/x.txt", "b.txt", "only-local.txt", "only-remote.txt"}
+	if len(got) != len(want) {
+		t.Fatalf("paths = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("paths = %v, want %v", got, want)
+		}
+	}
+	for _, s := range sides {
+		wantLocal := s.relPath != "only-remote.txt"
+		wantRemote := s.relPath != "only-local.txt"
+		if (s.local != nil) != wantLocal || (s.remote != nil) != wantRemote {
+			t.Errorf("%s: local=%v remote=%v", s.relPath, s.local != nil, s.remote != nil)
+		}
+	}
+}
+
+func TestPairSyncSidesHandlesAnEmptyRootAndNothingAtAll(t *testing.T) {
+	if got := pairSyncSides(nil, nil, ""); len(got) != 0 {
+		t.Fatalf("nothing to pair, got %v", got)
+	}
+	sides := pairSyncSides(nil, []storageFileEntry{{Path: "/top.txt"}}, "")
+	if len(sides) != 1 || sides[0].relPath != "top.txt" {
+		t.Fatalf("a path under the root must lose its leading slash, got %+v", sides)
+	}
+}
+
+func TestEnsureLocalDir(t *testing.T) {
+	base := t.TempDir()
+
+	if err := ensureLocalDir(base); err != nil {
+		t.Fatalf("an existing folder is fine: %v", err)
+	}
+	made := filepath.Join(base, "a", "b")
+	if err := ensureLocalDir(made); err != nil {
+		t.Fatalf("a missing folder is created: %v", err)
+	}
+	if info, err := os.Stat(made); err != nil || !info.IsDir() {
+		t.Fatalf("the folder was not created: %v", err)
+	}
+
+	file := filepath.Join(base, "file.txt")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureLocalDir(file); err == nil || err.Error() != file+" is not a directory" {
+		t.Fatalf("a file is not a folder, got %v", err)
+	}
+	if err := ensureLocalDir(filepath.Join(file, "inside")); err == nil {
+		t.Fatal("a folder cannot be created inside a file")
+	}
+}
