@@ -116,6 +116,37 @@ func (w *planWorkspace) get() (string, error) {
 	return w.id, nil
 }
 
+// listWorkspaceResources lists a resource across a workspace: workspaceID, or
+// the plan's workspace when it is empty. The API refuses a list that names
+// neither a project nor a workspace.
+func listWorkspaceResources(client *services.ApiClient, path, workspaceID string, workspace *planWorkspace) ([]map[string]interface{}, error) {
+	if workspaceID == "" {
+		var err error
+		if workspaceID, err = workspace.get(); err != nil {
+			return nil, err
+		}
+	}
+	if workspaceID != "" {
+		path += "?workspaceId=" + url.QueryEscape(workspaceID)
+	}
+	var items []map[string]interface{}
+	_, err := client.RequestInto("GET", path, nil, &items)
+	return items, err
+}
+
+// inProject leaves out what belongs to another project or to none, so that a
+// deploy never changes or deletes a resource outside its project because of its
+// name. An item that does not say which project it is in stays.
+func inProject(items []map[string]interface{}, projectID string) []map[string]interface{} {
+	result := []map[string]interface{}{}
+	for _, item := range items {
+		if owner, reported := item["projectId"]; !reported || projectID == "" || owner == projectID {
+			result = append(result, item)
+		}
+	}
+	return result
+}
+
 // addScope puts the workspace and project of the pulled cloud project in the
 // payload of a new resource (the API refuses a create without them); an ID the
 // config already set stays.
@@ -213,28 +244,18 @@ func buildResourcePlan(client *services.ApiClient, cfg *config.Config, destroy b
 				return nil, fmt.Errorf("reading cloud %s config: %w", spec.resource, err)
 			}
 			// Some resource endpoints do not consistently honor projectId. Fall
-			// back to their live collection so existing named resources are not
+			// back to the workspace's list so existing named resources are not
 			// mistaken for creates.
-			if len(remote) == 0 {
-				var unscoped []map[string]interface{}
-				path := spec.path
-				if spec.resource == "statico" {
-					// The API refuses to list websites without a workspace.
-					id, err := workspace.get()
-					if err != nil {
-						return nil, err
-					}
-					if id != "" {
-						path += "?workspaceId=" + url.QueryEscape(id)
-					}
-				}
-				if _, err := client.RequestInto("GET", path, nil, &unscoped); err != nil {
+			if len(remote) == 0 && len(desired) > 0 {
+				workspaceID, projectID := remoteConfig.Scope()
+				unscoped, err := listWorkspaceResources(client, spec.path, workspaceID, workspace)
+				if err != nil {
 					return nil, fmt.Errorf("listing %ss: %w", spec.resource, err)
 				}
-				remote = matchingResources(unscoped, desired, spec.nameKey)
+				remote = matchingResources(inProject(unscoped, projectID), desired, spec.nameKey)
 			}
 		} else {
-			if _, err := client.RequestInto("GET", spec.path, nil, &remote); err != nil {
+			if remote, err = listWorkspaceResources(client, spec.path, "", workspace); err != nil {
 				return nil, fmt.Errorf("listing %ss: %w", spec.resource, err)
 			}
 		}

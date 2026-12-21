@@ -84,6 +84,8 @@ declarative `futrou.json` model in `src/config/`, its validators in
   `http.Client{}`, `http.DefaultClient`, `http.Get` or `websocket.DefaultDialer`: they add the TLS settings, the HTTP/3
   fallback and the User-Agent `Futrou CLI/<version>` (`httpclient.UserAgent`).
 - Resolve the workspace once per plan (`planWorkspace`): config value, else the login default.
+- A list without `projectId` needs `workspaceId` (the API answers 400 otherwise), and may return other projects'
+  resources: a deploy only matches names within its own project (`inProject`).
 - A doc comment goes directly above its function; check this when inserting code between them.
 
 ## Statico (static websites)

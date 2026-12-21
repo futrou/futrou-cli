@@ -1,5 +1,5 @@
 // Code generated from the Futrou OpenAPI spec. DO NOT EDIT.
-// Generated at: 2026-12-13T16:35:04Z
+// Generated at: 2026-12-21T22:13:26Z
 // Source: https://api.futrou.com/v2/openapi.json
 
 package api
@@ -53,8 +53,6 @@ type Activity struct {
 	ProjectIdLabel       string                 `json:"projectIdLabel,omitempty"`
 	RegionId             string                 `json:"regionId,omitempty"`
 	RegionIdLabel        string                 `json:"regionIdLabel,omitempty"`
-	RunnerId             string                 `json:"runnerId,omitempty"`
-	RunnerIdLabel        string                 `json:"runnerIdLabel,omitempty"`
 	ServerId             string                 `json:"serverId,omitempty"`
 	ServerIdLabel        string                 `json:"serverIdLabel,omitempty"`
 	ServerletId          string                 `json:"serverletId,omitempty"`
@@ -81,87 +79,114 @@ type Activity struct {
 type ActivityType string
 
 const (
-	ActivityTypeCreated                 ActivityType = "created"
-	ActivityTypeUpdated                 ActivityType = "updated"
-	ActivityTypeDeleted                 ActivityType = "deleted"
-	ActivityTypeUserCreated             ActivityType = "user_created"
-	ActivityTypeUserUpdated             ActivityType = "user_updated"
-	ActivityTypeUserDeleted             ActivityType = "user_deleted"
-	ActivityTypeUserPasswordReset       ActivityType = "user_password_reset"
-	ActivityTypeUserPasswordUpdated     ActivityType = "user_password_updated"
-	ActivityTypeUserEmailUpdated        ActivityType = "user_email_updated"
-	ActivityTypeUserEmailConfirmed      ActivityType = "user_email_confirmed"
-	ActivityTypeUserLoginFailed         ActivityType = "user_login_failed"
-	ActivityTypeUserLoginSuccess        ActivityType = "user_login_success"
-	ActivityTypeUserSsoAdded            ActivityType = "user_sso_added"
-	ActivityTypeWorkspaceCreated        ActivityType = "workspace_created"
-	ActivityTypeWorkspaceUpdated        ActivityType = "workspace_updated"
-	ActivityTypeWorkspaceDeleted        ActivityType = "workspace_deleted"
-	ActivityTypeWorkspaceUserCreated    ActivityType = "workspace_user_created"
-	ActivityTypeWorkspaceUserUpdated    ActivityType = "workspace_user_updated"
-	ActivityTypeWorkspaceUserDeleted    ActivityType = "workspace_user_deleted"
-	ActivityTypeChatCreated             ActivityType = "chat_created"
-	ActivityTypeAiProviderCreated       ActivityType = "ai_provider_created"
-	ActivityTypeAiProviderUpdated       ActivityType = "ai_provider_updated"
-	ActivityTypeAiProviderDeleted       ActivityType = "ai_provider_deleted"
-	ActivityTypeOrderCreated            ActivityType = "order_created"
-	ActivityTypeOrderCanceled           ActivityType = "order_canceled"
-	ActivityTypeVoucherCreated          ActivityType = "voucher_created"
-	ActivityTypeVoucherDeleted          ActivityType = "voucher_deleted"
-	ActivityTypeVoucherUsed             ActivityType = "voucher_used"
-	ActivityTypeDnsCreated              ActivityType = "dns_created"
-	ActivityTypeDnsUpdated              ActivityType = "dns_updated"
-	ActivityTypeDnsDeleted              ActivityType = "dns_deleted"
-	ActivityTypeDnsRecordCreated        ActivityType = "dns_record_created"
-	ActivityTypeDnsRecordUpdated        ActivityType = "dns_record_updated"
-	ActivityTypeDnsRecordDeleted        ActivityType = "dns_record_deleted"
-	ActivityTypeProjectCreated          ActivityType = "project_created"
-	ActivityTypeProjectUpdated          ActivityType = "project_updated"
-	ActivityTypeProjectDeleted          ActivityType = "project_deleted"
-	ActivityTypeProjectTransferred      ActivityType = "project_transferred"
-	ActivityTypeProxyCreated            ActivityType = "proxy_created"
-	ActivityTypeProxyUpdated            ActivityType = "proxy_updated"
-	ActivityTypeProxyDeleted            ActivityType = "proxy_deleted"
-	ActivityTypeRegionCreated           ActivityType = "region_created"
-	ActivityTypeRegionUpdated           ActivityType = "region_updated"
-	ActivityTypeRegionDeleted           ActivityType = "region_deleted"
-	ActivityTypeTemplateCreated         ActivityType = "template_created"
-	ActivityTypeTemplateUpdated         ActivityType = "template_updated"
-	ActivityTypeTemplateDeleted         ActivityType = "template_deleted"
-	ActivityTypeServerCreated           ActivityType = "server_created"
-	ActivityTypeServerUpdated           ActivityType = "server_updated"
-	ActivityTypeServerDeleted           ActivityType = "server_deleted"
-	ActivityTypeServerJoined            ActivityType = "server_joined"
-	ActivityTypeServerJoinTokenReset    ActivityType = "server_join_token_reset"
-	ActivityTypeServerLeft              ActivityType = "server_left"
-	ActivityTypeStorageCreated          ActivityType = "storage_created"
-	ActivityTypeStorageUpdated          ActivityType = "storage_updated"
-	ActivityTypeStorageDeleted          ActivityType = "storage_deleted"
-	ActivityTypeRunnerCreated           ActivityType = "runner_created"
-	ActivityTypeRunnerUpdated           ActivityType = "runner_updated"
-	ActivityTypeRunnerDeleted           ActivityType = "runner_deleted"
-	ActivityTypeStaticoCreated          ActivityType = "statico_created"
-	ActivityTypeStaticoUpdated          ActivityType = "statico_updated"
-	ActivityTypeStaticoDeleted          ActivityType = "statico_deleted"
-	ActivityTypeStaticoVersionCreated   ActivityType = "statico_version_created"
-	ActivityTypeStaticoVersionUpdated   ActivityType = "statico_version_updated"
-	ActivityTypeStaticoVersionActivated ActivityType = "statico_version_activated"
-	ActivityTypeStaticoVersionDeleted   ActivityType = "statico_version_deleted"
-	ActivityTypeServerletCreated        ActivityType = "serverlet_created"
-	ActivityTypeServerletUpdated        ActivityType = "serverlet_updated"
-	ActivityTypeServerletDeleted        ActivityType = "serverlet_deleted"
-	ActivityTypeApiTokenCreated         ActivityType = "api_token_created"
-	ActivityTypeApiTokenUpdated         ActivityType = "api_token_updated"
-	ActivityTypeApiTokenDeleted         ActivityType = "api_token_deleted"
-	ActivityTypeAppCreated              ActivityType = "app_created"
-	ActivityTypeAppUpdated              ActivityType = "app_updated"
-	ActivityTypeAppDeleted              ActivityType = "app_deleted"
-	ActivityTypeVariableCreated         ActivityType = "variable_created"
-	ActivityTypeVariableUpdated         ActivityType = "variable_updated"
-	ActivityTypeVariableDeleted         ActivityType = "variable_deleted"
-	ActivityTypeNetworkCreated          ActivityType = "network_created"
-	ActivityTypeNetworkUpdated          ActivityType = "network_updated"
-	ActivityTypeNetworkDeleted          ActivityType = "network_deleted"
+	ActivityTypeCreated                       ActivityType = "created"
+	ActivityTypeUpdated                       ActivityType = "updated"
+	ActivityTypeDeleted                       ActivityType = "deleted"
+	ActivityTypeUserCreated                   ActivityType = "user_created"
+	ActivityTypeUserUpdated                   ActivityType = "user_updated"
+	ActivityTypeUserDeleted                   ActivityType = "user_deleted"
+	ActivityTypeUserPasswordReset             ActivityType = "user_password_reset"
+	ActivityTypeUserPasswordUpdated           ActivityType = "user_password_updated"
+	ActivityTypeUserEmailUpdated              ActivityType = "user_email_updated"
+	ActivityTypeUserEmailConfirmed            ActivityType = "user_email_confirmed"
+	ActivityTypeUserLoginFailed               ActivityType = "user_login_failed"
+	ActivityTypeUserLoginSuccess              ActivityType = "user_login_success"
+	ActivityTypeUserSsoAdded                  ActivityType = "user_sso_added"
+	ActivityTypeWorkspaceCreated              ActivityType = "workspace_created"
+	ActivityTypeWorkspaceUpdated              ActivityType = "workspace_updated"
+	ActivityTypeWorkspaceDeleted              ActivityType = "workspace_deleted"
+	ActivityTypeWorkspaceUserCreated          ActivityType = "workspace_user_created"
+	ActivityTypeWorkspaceUserUpdated          ActivityType = "workspace_user_updated"
+	ActivityTypeWorkspaceUserDeleted          ActivityType = "workspace_user_deleted"
+	ActivityTypeChatCreated                   ActivityType = "chat_created"
+	ActivityTypeAiProviderCreated             ActivityType = "ai_provider_created"
+	ActivityTypeAiProviderUpdated             ActivityType = "ai_provider_updated"
+	ActivityTypeAiProviderDeleted             ActivityType = "ai_provider_deleted"
+	ActivityTypeOrderCreated                  ActivityType = "order_created"
+	ActivityTypeOrderCanceled                 ActivityType = "order_canceled"
+	ActivityTypeVoucherCreated                ActivityType = "voucher_created"
+	ActivityTypeVoucherDeleted                ActivityType = "voucher_deleted"
+	ActivityTypeVoucherUsed                   ActivityType = "voucher_used"
+	ActivityTypeDnsCreated                    ActivityType = "dns_created"
+	ActivityTypeDnsUpdated                    ActivityType = "dns_updated"
+	ActivityTypeDnsDeleted                    ActivityType = "dns_deleted"
+	ActivityTypeDnsRecordCreated              ActivityType = "dns_record_created"
+	ActivityTypeDnsRecordUpdated              ActivityType = "dns_record_updated"
+	ActivityTypeDnsRecordDeleted              ActivityType = "dns_record_deleted"
+	ActivityTypeProjectCreated                ActivityType = "project_created"
+	ActivityTypeProjectUpdated                ActivityType = "project_updated"
+	ActivityTypeProjectDeleted                ActivityType = "project_deleted"
+	ActivityTypeProjectTransferred            ActivityType = "project_transferred"
+	ActivityTypeProxyCreated                  ActivityType = "proxy_created"
+	ActivityTypeProxyUpdated                  ActivityType = "proxy_updated"
+	ActivityTypeProxyDeleted                  ActivityType = "proxy_deleted"
+	ActivityTypeRegionCreated                 ActivityType = "region_created"
+	ActivityTypeRegionUpdated                 ActivityType = "region_updated"
+	ActivityTypeRegionDeleted                 ActivityType = "region_deleted"
+	ActivityTypeTemplateCreated               ActivityType = "template_created"
+	ActivityTypeTemplateUpdated               ActivityType = "template_updated"
+	ActivityTypeTemplateDeleted               ActivityType = "template_deleted"
+	ActivityTypeServerCreated                 ActivityType = "server_created"
+	ActivityTypeServerUpdated                 ActivityType = "server_updated"
+	ActivityTypeServerDeleted                 ActivityType = "server_deleted"
+	ActivityTypeServerJoined                  ActivityType = "server_joined"
+	ActivityTypeServerJoinTokenReset          ActivityType = "server_join_token_reset"
+	ActivityTypeServerLeft                    ActivityType = "server_left"
+	ActivityTypeStorageCreated                ActivityType = "storage_created"
+	ActivityTypeStorageUpdated                ActivityType = "storage_updated"
+	ActivityTypeStorageDeleted                ActivityType = "storage_deleted"
+	ActivityTypeIntegrationCreated            ActivityType = "integration_created"
+	ActivityTypeIntegrationUpdated            ActivityType = "integration_updated"
+	ActivityTypeIntegrationDeleted            ActivityType = "integration_deleted"
+	ActivityTypeStaticoCreated                ActivityType = "statico_created"
+	ActivityTypeStaticoUpdated                ActivityType = "statico_updated"
+	ActivityTypeStaticoDeleted                ActivityType = "statico_deleted"
+	ActivityTypeStaticoVersionCreated         ActivityType = "statico_version_created"
+	ActivityTypeStaticoVersionUpdated         ActivityType = "statico_version_updated"
+	ActivityTypeStaticoVersionActivated       ActivityType = "statico_version_activated"
+	ActivityTypeStaticoVersionDeleted         ActivityType = "statico_version_deleted"
+	ActivityTypeServerletCreated              ActivityType = "serverlet_created"
+	ActivityTypeServerletUpdated              ActivityType = "serverlet_updated"
+	ActivityTypeServerletDeleted              ActivityType = "serverlet_deleted"
+	ActivityTypeApiTokenCreated               ActivityType = "api_token_created"
+	ActivityTypeApiTokenUpdated               ActivityType = "api_token_updated"
+	ActivityTypeApiTokenDeleted               ActivityType = "api_token_deleted"
+	ActivityTypeAppCreated                    ActivityType = "app_created"
+	ActivityTypeAppUpdated                    ActivityType = "app_updated"
+	ActivityTypeAppDeleted                    ActivityType = "app_deleted"
+	ActivityTypeVariableCreated               ActivityType = "variable_created"
+	ActivityTypeVariableUpdated               ActivityType = "variable_updated"
+	ActivityTypeVariableDeleted               ActivityType = "variable_deleted"
+	ActivityTypeNetworkCreated                ActivityType = "network_created"
+	ActivityTypeNetworkUpdated                ActivityType = "network_updated"
+	ActivityTypeNetworkDeleted                ActivityType = "network_deleted"
+	ActivityTypeServerletStarted              ActivityType = "serverlet_started"
+	ActivityTypeServerletStopped              ActivityType = "serverlet_stopped"
+	ActivityTypeServerletSlept                ActivityType = "serverlet_slept"
+	ActivityTypeServerletRestarted            ActivityType = "serverlet_restarted"
+	ActivityTypeCronCreated                   ActivityType = "cron_created"
+	ActivityTypeCronUpdated                   ActivityType = "cron_updated"
+	ActivityTypeCronDeleted                   ActivityType = "cron_deleted"
+	ActivityTypeChatDeleted                   ActivityType = "chat_deleted"
+	ActivityTypeDnsCachePurged                ActivityType = "dns_cache_purged"
+	ActivityTypeDnsZoneImported               ActivityType = "dns_zone_imported"
+	ActivityTypeProxyCachePurged              ActivityType = "proxy_cache_purged"
+	ActivityTypeOrderRefunded                 ActivityType = "order_refunded"
+	ActivityTypeUserSsoRemoved                ActivityType = "user_sso_removed"
+	ActivityTypeMfaSettingsUpdated            ActivityType = "mfa_settings_updated"
+	ActivityTypeIntegrationRepositoryCloned   ActivityType = "integration_repository_cloned"
+	ActivityTypeIntegrationPullRequestCreated ActivityType = "integration_pull_request_created"
+	ActivityTypeIntegrationIssueCreated       ActivityType = "integration_issue_created"
+	ActivityTypeIntegrationIssueUpdated       ActivityType = "integration_issue_updated"
+	ActivityTypeIntegrationToolCalled         ActivityType = "integration_tool_called"
+	ActivityTypeIntegrationApiCalled          ActivityType = "integration_api_called"
+	ActivityTypeIssueCreated                  ActivityType = "issue_created"
+	ActivityTypeIssueUpdated                  ActivityType = "issue_updated"
+	ActivityTypeIssueDeleted                  ActivityType = "issue_deleted"
+	ActivityTypeChatNoteCreated               ActivityType = "chat_note_created"
+	ActivityTypeChatNoteUpdated               ActivityType = "chat_note_updated"
+	ActivityTypeChatNoteDeleted               ActivityType = "chat_note_deleted"
+	ActivityTypeChatRunCancelled              ActivityType = "chat_run_cancelled"
 )
 
 // Any Any JSON object not defined as schema
@@ -305,7 +330,6 @@ type Invoice struct {
 	Order                *Order         `json:"order,omitempty"`
 	OrderId              string         `json:"orderId,omitempty"`
 	PaidAt               time.Time      `json:"paidAt,omitempty"`
-	PdfKey               string         `json:"pdfKey,omitempty"`
 	Price                float64        `json:"price,omitempty"`
 	ReferenceNumber      string         `json:"referenceNumber,omitempty"`
 	RefundedAt           time.Time      `json:"refundedAt,omitempty"`
@@ -435,7 +459,6 @@ type ProformaInvoice struct {
 	Number               string                `json:"number,omitempty"`
 	Order                *Order                `json:"order,omitempty"`
 	OrderId              string                `json:"orderId,omitempty"`
-	PdfKey               string                `json:"pdfKey,omitempty"`
 	Price                float64               `json:"price,omitempty"`
 	ReferenceNumber      string                `json:"referenceNumber,omitempty"`
 	SupplierContact      *Contact              `json:"supplierContact,omitempty"`
@@ -455,19 +478,17 @@ type ProformaInvoiceItem struct {
 
 // Project Project (Model)
 type Project struct {
-	CreatedAt         time.Time  `json:"createdAt,omitempty"`
-	Crons             []Cron     `json:"crons,omitempty"`
-	DisplayName       string     `json:"displayName,omitempty"`
-	GitRepositoryName string     `json:"gitRepositoryName,omitempty"`
-	GitRepositoryUrl  string     `json:"gitRepositoryUrl,omitempty"`
-	Icon              string     `json:"icon,omitempty"`
-	Id                string     `json:"id,omitempty"`
-	Name              string     `json:"name,omitempty"`
-	Region            *Region    `json:"region,omitempty"`
-	RegionId          string     `json:"regionId,omitempty"`
-	UpdatedAt         time.Time  `json:"updatedAt,omitempty"`
-	Workspace         *Workspace `json:"workspace,omitempty"`
-	WorkspaceId       string     `json:"workspaceId,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt,omitempty"`
+	Crons       []Cron     `json:"crons,omitempty"`
+	DisplayName string     `json:"displayName,omitempty"`
+	Icon        string     `json:"icon,omitempty"`
+	Id          string     `json:"id,omitempty"`
+	Name        string     `json:"name,omitempty"`
+	Region      *Region    `json:"region,omitempty"`
+	RegionId    string     `json:"regionId,omitempty"`
+	UpdatedAt   time.Time  `json:"updatedAt,omitempty"`
+	Workspace   *Workspace `json:"workspace,omitempty"`
+	WorkspaceId string     `json:"workspaceId,omitempty"`
 }
 
 // Proxy Proxy (Model)
@@ -543,34 +564,58 @@ type Region struct {
 
 // Rule Rule (Interface)
 type Rule struct {
+	If   *RuleCondition           `json:"if,omitempty"`
+	Then []map[string]interface{} `json:"then,omitempty"`
 }
+
+// RuleCondition RuleCondition (Interface)
+type RuleCondition struct {
+	Host   string      `json:"host,omitempty"`
+	Method *RuleMethod `json:"method,omitempty"`
+	Path   string      `json:"path,omitempty"`
+	Port   float64     `json:"port,omitempty"`
+}
+
+// RuleMethod Rule Method enumeration
+type RuleMethod string
+
+const (
+	RuleMethodGet     RuleMethod = "get"
+	RuleMethodPost    RuleMethod = "post"
+	RuleMethodPut     RuleMethod = "put"
+	RuleMethodDelete  RuleMethod = "delete"
+	RuleMethodPatch   RuleMethod = "patch"
+	RuleMethodOptions RuleMethod = "options"
+	RuleMethodHead    RuleMethod = "head"
+)
 
 // Server Server (Model)
 type Server struct {
-	ApiPort     string     `json:"apiPort,omitempty"`
-	ApiTokens   []ApiToken `json:"apiTokens,omitempty"`
-	Arch        *Arch      `json:"arch,omitempty"`
-	CreatedAt   time.Time  `json:"createdAt,omitempty"`
-	DisplayName string     `json:"displayName,omitempty"`
-	Domain      string     `json:"domain,omitempty"`
-	Hostname    string     `json:"hostname,omitempty"`
-	Icon        string     `json:"icon,omitempty"`
-	Id          string     `json:"id,omitempty"`
-	Ipv4        string     `json:"ipv4,omitempty"`
-	Ipv6        string     `json:"ipv6,omitempty"`
-	IsPublic    bool       `json:"isPublic,omitempty"`
-	JoinedAt    time.Time  `json:"joinedAt,omitempty"`
-	Kernel      string     `json:"kernel,omitempty"`
-	Latency     float64    `json:"latency,omitempty"`
-	Name        string     `json:"name,omitempty"`
-	Os          string     `json:"os,omitempty"`
-	PublicKey   string     `json:"publicKey,omitempty"`
-	Region      *Region    `json:"region,omitempty"`
-	RegionId    string     `json:"regionId,omitempty"`
-	SeenAt      time.Time  `json:"seenAt,omitempty"`
-	UpdatedAt   time.Time  `json:"updatedAt,omitempty"`
-	Version     string     `json:"version,omitempty"`
-	WorkspaceId string     `json:"workspaceId,omitempty"`
+	VisibilityChanged bool       `json:"$visibilityChanged,omitempty"`
+	ApiPort           string     `json:"apiPort,omitempty"`
+	ApiTokens         []ApiToken `json:"apiTokens,omitempty"`
+	Arch              *Arch      `json:"arch,omitempty"`
+	CreatedAt         time.Time  `json:"createdAt,omitempty"`
+	DisplayName       string     `json:"displayName,omitempty"`
+	Domain            string     `json:"domain,omitempty"`
+	Hostname          string     `json:"hostname,omitempty"`
+	Icon              string     `json:"icon,omitempty"`
+	Id                string     `json:"id,omitempty"`
+	Ipv4              string     `json:"ipv4,omitempty"`
+	Ipv6              string     `json:"ipv6,omitempty"`
+	IsPublic          bool       `json:"isPublic,omitempty"`
+	JoinedAt          time.Time  `json:"joinedAt,omitempty"`
+	Kernel            string     `json:"kernel,omitempty"`
+	Latency           float64    `json:"latency,omitempty"`
+	Name              string     `json:"name,omitempty"`
+	Os                string     `json:"os,omitempty"`
+	PublicKey         string     `json:"publicKey,omitempty"`
+	Region            *Region    `json:"region,omitempty"`
+	RegionId          string     `json:"regionId,omitempty"`
+	SeenAt            time.Time  `json:"seenAt,omitempty"`
+	UpdatedAt         time.Time  `json:"updatedAt,omitempty"`
+	Version           string     `json:"version,omitempty"`
+	WorkspaceId       string     `json:"workspaceId,omitempty"`
 }
 
 // Serverlet Serverlet (Model)
@@ -583,7 +628,6 @@ type Serverlet struct {
 	CreatedAt           time.Time          `json:"createdAt,omitempty"`
 	Cwd                 string             `json:"cwd,omitempty"`
 	Entrypoint          string             `json:"entrypoint,omitempty"`
-	GitClone            bool               `json:"gitClone,omitempty"`
 	Healthcheck         string             `json:"healthcheck,omitempty"`
 	HealthcheckInterval float64            `json:"healthcheckInterval,omitempty"`
 	HealthcheckRetries  float64            `json:"healthcheckRetries,omitempty"`
@@ -693,7 +737,6 @@ type User struct {
 	MfaBackupCodes    []string                 `json:"mfaBackupCodes,omitempty"`
 	MfaType           *MfaType                 `json:"mfaType,omitempty"`
 	OauthAccessTokens []OauthAuthorizationCode `json:"oauthAccessTokens,omitempty"`
-	RegistrationIp    string                   `json:"registrationIp,omitempty"`
 	SsoAvatarUrl      string                   `json:"ssoAvatarUrl,omitempty"`
 	SsoGithubId       string                   `json:"ssoGithubId,omitempty"`
 	SsoGitlabId       string                   `json:"ssoGitlabId,omitempty"`
