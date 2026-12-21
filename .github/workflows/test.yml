@@ -6,6 +6,9 @@ on:
     tags-ignore: ['v*']
   pull_request:
 
+permissions:
+  contents: read
+
 env:
   DEBIAN_FRONTEND: noninteractive
   GO_VERSION: '1.27.x'
