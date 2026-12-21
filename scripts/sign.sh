@@ -37,6 +37,9 @@ trap 'gpgconf --kill gpg-agent >/dev/null 2>&1 || true; rm -rf "$GNUPGHOME"' EXI
 echo "$GPG_PRIVATE_KEY_BASE64" | base64 -d | gpg --batch --quiet --import
 FINGERPRINT="$(gpg --batch --list-secret-keys --with-colons | awk -F: '$1 == "fpr" { print $10; exit }')"
 [ -n "$FINGERPRINT" ] || { echo "no secret key imported" >&2; exit 1; }
+# Our own key in a throwaway keyring: trust it, so the self-check after signing
+# does not warn that the key is "not certified with a trusted signature".
+echo "$FINGERPRINT:6:" | gpg --batch --quiet --import-ownertrust
 
 sign_file() {
     local file="$1"

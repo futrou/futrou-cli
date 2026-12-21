@@ -13,5 +13,8 @@ set -euo pipefail
 echo "Running install script tests..."
 bash "$(dirname "${BASH_SOURCE[0]}")/test-install.sh"
 
+echo "Running sign script tests..."
+bash "$(dirname "${BASH_SOURCE[0]}")/test-sign.sh"
+
 echo "Running tests..."
 go run -mod=mod gotest.tools/gotestsum@v1.13.0 -- -cover -v ./src/... -timeout=120s
