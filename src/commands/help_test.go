@@ -64,7 +64,7 @@ func TestTopLevelHelpGroupsCommands(t *testing.T) {
 		{"init mcp", "init skills", "init config"},
 		{"project", "server"},
 		{"serverlet", "network", "proxy", "dns", "storage", "cron", "statico", "logs"},
-		{"upgrade", "schema", "version", "license", "help"},
+		{"upgrade", "version", "license", "help"},
 	}
 	if len(names) != len(want) {
 		t.Fatalf("groups = %v\nwant %v", names, want)

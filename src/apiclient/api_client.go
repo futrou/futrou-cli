@@ -98,24 +98,6 @@ func (ac *ApiClient) ApiUrl() string {
 	return ac.apiUrl
 }
 
-// ToJSONSchema returns the OpenAPI schema served by the configured API.
-func (ac *ApiClient) ToJSONSchema() ([]byte, error) {
-	resp, err := ac.do(ac.context(), http.MethodGet, "/v2/openapi.json", nil)
-	if err != nil {
-		return nil, fmt.Errorf("fetching schema: %w", err)
-	}
-	defer resp.Body.Close()
-
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("reading schema: %w", err)
-	}
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, fmt.Errorf("fetching schema: API returned %s", resp.Status)
-	}
-	return data, nil
-}
-
 // NewApiClientWithToken creates a client with explicit url and token (no config file lookup).
 func NewApiClientWithToken(apiUrl, apiToken string) *ApiClient {
 	return &ApiClient{

@@ -225,7 +225,6 @@ futrou statico download [name|id] [file|folder] [--workspace|-w <string>] [--pro
 
 futrou logs <name-or-id> [--type|-t <string>] [--instance <string>] [--ls] [LOG-OPTIONS]  # Browse logs of all services
 futrou upgrade [version]                                                                  # Upgrade Futrou CLI to the latest or a specific version
-futrou schema [--format <string>]                                                         # Display the Futrou API v2 OpenAPI schema
 futrou version                                                                            # Display the Futrou CLI version
 futrou license                                                                            # Display the Futrou CLI license
 ```

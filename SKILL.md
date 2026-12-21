@@ -843,7 +843,6 @@ futrou server exec <name|id> -- ls -la
 ```bash
 futrou upgrade                    # upgrade CLI to latest
 futrou upgrade 2.0.5              # upgrade/downgrade to specific version
-futrou schema                     # print the OpenAPI schema for https://api.futrou.com
 futrou config init                # create a futrou.json with the default project name
 futrou config schema              # print the JSON Schema of futrou.json
 futrou version
@@ -1008,7 +1007,6 @@ futrou statico download [name|id] [file|folder] [--workspace|-w <string>] [--pro
 
 futrou logs <name-or-id> [--type|-t <string>] [--instance <string>] [--ls] [LOG-OPTIONS]  # Browse logs of all services
 futrou upgrade [version]                                                                  # Upgrade Futrou CLI to the latest or a specific version
-futrou schema [--format <string>]                                                         # Display the Futrou API v2 OpenAPI schema
 futrou version                                                                            # Display the Futrou CLI version
 futrou license                                                                            # Display the Futrou CLI license
 ```

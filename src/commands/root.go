@@ -301,7 +301,6 @@ func appCommands() []*cli.Command {
 		logsCommand,
 
 		upgradeCommand,
-		schemaCommand,
 		versionCommand,
 		licenseCommand,
 	} {

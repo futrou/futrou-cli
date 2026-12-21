@@ -598,7 +598,7 @@ func leafCommands(cmds []*cli.Command, prefix []string) [][]string {
 // than an ID to run (a config file, a terminal, a real binary to upgrade).
 var commandsWithoutAPIFailures = map[string]bool{
 	"login": true, "logout": true, "version": true, "license": true, "upgrade": true, "init": true,
-	"config": true, "schema": true, "deploy": true, "up": true, "down": true,
+	"config": true, "deploy": true, "up": true, "down": true,
 	"whoami": true, "shell": true, "exec": true, "logs": true,
 }
 

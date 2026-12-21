@@ -37,7 +37,7 @@ func TestBusyMessages(t *testing.T) {
 			t.Errorf("busyMessage(%q) = %q, %v; want %q", path, got, ok, want)
 		}
 	}
-	for _, path := range []string{"", "logs", "serverlet logs", "proxy logs tail", "serverlet shell", "serverlet exec", "deploy", "up", "down", "login", "logout", "upgrade", "init mcp", "storage file upload", "storage file download", "storage sync", "statico deploy", "switch", "whoami", "license", "schema"} {
+	for _, path := range []string{"", "logs", "serverlet logs", "proxy logs tail", "serverlet shell", "serverlet exec", "deploy", "up", "down", "login", "logout", "upgrade", "init mcp", "storage file upload", "storage file download", "storage sync", "statico deploy", "switch", "whoami", "license"} {
 		if got, ok := busyMessage(strings.Fields(path)); ok {
 			t.Errorf("busyMessage(%q) = %q; a spinner would be in the way", path, got)
 		}

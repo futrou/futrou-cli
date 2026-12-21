@@ -209,26 +209,6 @@ func TestApiClientRequestInto_EmptyErrorBodyIncludesRequestContext(t *testing.T)
 	}
 }
 
-func TestApiClientToJSONSchemaAndNormalizeURL(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v2/openapi.json" {
-			t.Errorf("path = %q", r.URL.Path)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"openapi":"3.0.0"}`))
-	}))
-	defer server.Close()
-
-	client := NewApiClientWithToken(server.URL+"/v2/", "")
-	schema, err := client.ToJSONSchema()
-	if err != nil || string(schema) != `{"openapi":"3.0.0"}` {
-		t.Errorf("ToJSONSchema() = %q, %v", schema, err)
-	}
-	if got := utils.NormalizeApiUrl("https://example.test/v2/"); got != "https://example.test" {
-		t.Errorf("utils.NormalizeApiUrl() = %q", got)
-	}
-}
-
 func TestApiClientUploadFile_Success(t *testing.T) {
 	var gotContentType, gotAuth, gotBody string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

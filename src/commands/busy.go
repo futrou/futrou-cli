@@ -22,7 +22,7 @@ import (
 var noSpinnerWords = map[string]bool{
 	"logs": true, "tail": true, "shell": true, "exec": true, "deploy": true, "up": true, "down": true, "plan": true, "dev": true,
 	"upload": true, "download": true, "sync": true, "login": true, "logout": true, "upgrade": true,
-	"init": true, "license": true, "schema": true, "switch": true, "whoami": true, "help": true,
+	"init": true, "license": true, "switch": true, "whoami": true, "help": true,
 }
 
 // verbMessages are what a command is doing, by its last word.

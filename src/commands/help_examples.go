@@ -155,7 +155,6 @@ var commandExamples = map[string][]string{
 
 	"logs":    {"futrou logs web", "futrou logs web --live", "futrou logs web --search error --limit 100", "futrou logs --type proxy --ls"},
 	"upgrade": {"futrou upgrade"},
-	"schema":  {"futrou schema"},
 	"version": {"futrou version"},
 	"license": {"futrou license"},
 }
