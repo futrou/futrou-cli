@@ -19,27 +19,29 @@ env:
   GO_VERSION: '1.27.x'
   NODE_VERSION: '24.x'
 
+# Nothing gets more than read access by default; each job asks for what it needs.
 permissions:
-  id-token: write
-  contents: write
+  contents: read
 
 defaults:
   run:
     shell: bash
 
 jobs:
-  release:
-    name: Release
-    runs-on: ubuntu-latest
+  # 1. Build and test. Runs the repo's code and its dependencies, so it gets no
+  #    secrets, no environment and a read-only token. It only hands over files.
+  build:
+    name: Build
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
-    environment: main
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.release_tag != '' && format('v{0}', inputs.release_tag) || github.ref }}
+          persist-credentials: false
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: false
@@ -47,14 +49,14 @@ jobs:
       # Release-only build cache. The key prefix is unique to this workflow, so it
       # never restores (or is restored by) the caches of test.yml or other runs.
       - name: Cache Go build caches
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
           key: release-${{ runner.os }}-go-${{ env.GO_VERSION }}-${{ hashFiles('go.sum', 'scripts/build.sh') }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           registry-url: 'https://registry.npmjs.org'
@@ -64,9 +66,6 @@ jobs:
           git config --global --add safe.directory $(pwd)
           git config --global user.email "bot@futrou.com"
           git config --global user.name "Futrou Bot"
-
-      - name: Update npm
-        run: npm install -g npm@latest
 
       - name: Set version from release tag
         if: inputs.version_tag == 'latest'
@@ -91,26 +90,110 @@ jobs:
       - name: Test before release
         run: make test
 
+      - name: Upload binaries
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload npm package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist-npm
+          path: dist-npm/
+          if-no-files-found: error
+          retention-days: 1
+
+  # 2. Sign. The only job that sees the GPG key. It installs nothing and runs no
+  #    code from the build: it checks out the signing script of the release tag,
+  #    downloads the files and signs them. The secrets must live in the
+  #    "release-signing" environment (required reviewers, tags only), not in the
+  #    repository secrets, so no other job can read them.
+  sign:
+    name: Sign
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    needs: build
+    if: inputs.version_tag == 'latest'
+    environment: release-signing
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.release_tag != '' && format('v{0}', inputs.release_tag) || github.ref }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: dist
+          path: dist/
+
       # Detached .asc signature for every file in dist/ plus a signed SHA256SUMS.
-      # Needs the secrets GPG_PRIVATE_KEY_BASE64 (gpg --armor --export-secret-keys <id> | base64 -w0)
+      # Secrets: GPG_PRIVATE_KEY_BASE64 (gpg --armor --export-secret-keys <id> | base64 -w0)
       # and GPG_PASSPHRASE (optional: leave it unset or empty for a key without one).
       - name: Sign release artifacts
-        if: inputs.version_tag == 'latest'
-        run: make sign
+        run: ./scripts/sign.sh
         env:
           GPG_PRIVATE_KEY_BASE64: ${{ secrets.GPG_PRIVATE_KEY_BASE64 }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
 
+      - name: Upload signed binaries
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist-signed
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  # 3. Publish. Has the write permissions and the npm identity, but never the
+  #    signing key, and builds nothing: it only uploads what the other jobs made.
+  publish:
+    name: Publish
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    needs: [build, sign]
+    # sign is skipped for non-latest (npm tag) runs
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.sign.result == 'success' || needs.sign.result == 'skipped') }}
+    environment: main
+    permissions:
+      contents: write
+      id-token: write
+
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: dist-npm
+          path: dist-npm/
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: inputs.version_tag == 'latest'
+        with:
+          name: dist-signed
+          path: dist/
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Update npm
+        run: npm install -g npm@latest
+
+      # Artifacts do not keep file modes; the npm package runs these files.
+      - name: Restore executable bits
+        run: chmod +x dist-npm/bin/*
+
+      # The draft release and its notes are created by release.yml
+      # (gh release create --generate-notes); this only adds the files.
       - name: Upload release artifacts
         if: inputs.version_tag == 'latest'
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ inputs.release_tag != '' && format('v{0}', inputs.release_tag) || github.ref_name }}
-          # Notes are already generated by the "Create GitHub Release" step
-          # in release.yml (gh release create --generate-notes) — don't
-          # regenerate here, it would append a second, redundant notes block.
-          draft: true
-          files: dist/*
+        run: |
+          TAG="${{ inputs.release_tag != '' && format('v{0}', inputs.release_tag) || github.ref_name }}"
+          gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish release
         if: inputs.version_tag == 'latest'
@@ -129,13 +212,15 @@ jobs:
 
   bump-version:
     name: Bump version
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
-    needs: release
+    needs: publish
     if: inputs.version_tag == 'latest'
+    permissions:
+      contents: write
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           ref: main
