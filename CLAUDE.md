@@ -87,6 +87,7 @@ declarative `futrou.json` model in `src/config/`, its validators in
 - A list without `projectId` needs `workspaceId` (the API answers 400 otherwise), and may return other projects'
   resources: a deploy only matches names within its own project (`inProject`).
 - A doc comment goes directly above its function; check this when inserting code between them.
+- Raw mode is only entered with `utils.EnterRawTerminal` (never `term.MakeRaw` on its own): it gives the terminal back on a return, a panic, SIGTERM/SIGHUP and a forced exit, undoes what the remote switched on (`TermModes`: htop's screen, mouse reports, a hidden cursor) and starts a fresh line. `exec` undoes the same modes when its output goes to a terminal. Never call `term.Restore` with a nil state (it panics), and end the process through `exitNow` so tests can see it. On Windows the console must be asked to understand escape sequences (`utils.EnableVirtualTerminal`); without it write nothing but plain text. Terminal behaviour is tested against a real pseudo-terminal (`serverlet_shell_pty_test.go`, Linux only).
 
 ## Deployer structure
 
