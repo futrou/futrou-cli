@@ -8,10 +8,35 @@ import (
 	"strings"
 )
 
+// dnsZoneResource is how DNS zones are planned: only their domain and region are the zone's own, their
+// records are planned one by one after the zone. DNS zones are not regional by default.
+var dnsZoneResource = resourceSpec{
+	resource:  "dns zone",
+	path:      "/v2/dns",
+	nameKey:   "domain",
+	items:     func(c *config.Config) interface{} { return c.DNS },
+	fields:    dnsZoneKeys,
+	afterItem: planDNSZoneRecords,
+}
+
+// dnsZoneKeys are the fields of a DNS zone in the API: its domain and region. The zone's
+// name, ttl and priority are not stored by Cloud, so they would differ in every plan.
+var dnsZoneKeys = []string{"domain", "workspaceId", "projectId", "regionId"}
+
+// planDNSZoneRecords plans the records of a declared zone once the zone itself is planned.
+func planDNSZoneRecords(p *resourcePlanner, item map[string]interface{}) error {
+	zoneID, err := resolveDNSZoneID(p.client, item, p.workspace)
+	if err != nil {
+		return err
+	}
+	return planDNSRecords(p.client, p.plan, item, zoneID, p.cfg.Locks)
+}
+
 // resolveDNSZoneID is the ID of the zone that desired declares, found by its domain.
-func resolveDNSZoneID(client *apiclient.ApiClient, desired map[string]interface{}) (string, error) {
-	var zones []map[string]interface{}
-	if _, err := client.RequestInto("GET", "/v2/dns", nil, &zones); err != nil {
+// The API refuses a zone list that names no workspace, so it is listed in the plan's workspace.
+func resolveDNSZoneID(client *apiclient.ApiClient, desired map[string]interface{}, workspace *planWorkspace) (string, error) {
+	zones, err := listWorkspaceResources(client, "/v2/dns", "", workspace)
+	if err != nil {
 		return "", fmt.Errorf("listing DNS zones: %w", err)
 	}
 	zone := findRemote(zones, desired, "domain")
@@ -79,6 +104,10 @@ func planDNSRecords(client *apiclient.ApiClient, plan *Plan, desiredZone map[str
 		}
 	}
 	for _, record := range remote {
+		// The provider owns the SOA record of a zone and refuses to delete it.
+		if stringValue(record["type"]) == "SOA" {
+			continue
+		}
 		if !matchedRemote[stringValue(record["id"])] && stringValue(record["id"]) != "" {
 			name := itemName(desiredZone, "domain") + " / " + itemName(record, "name") + " " + stringValue(record["type"])
 			plan.Actions = append(plan.Actions, Action{Type: Delete, Resource: "dns record", Name: name, ID: stringValue(record["id"]), Path: "/v2/dns/" + zoneID + "/records"})

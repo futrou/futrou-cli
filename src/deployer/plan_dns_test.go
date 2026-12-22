@@ -140,13 +140,20 @@ func TestApplyDNSRecordsThroughTheRecordsEndpoint(t *testing.T) {
 	}
 }
 
+// dnsFake is a fake API that knows the workspace "acme", the one the DNS configs below declare.
+func dnsFake(t *testing.T) *fakeAPI {
+	f := newFakeAPI(t)
+	f.seed("/v2/workspaces", map[string]interface{}{"id": "ws-1", "name": "acme"})
+	return f
+}
+
 func TestPlanDNSRecordsEdgeCases(t *testing.T) {
 	zoneCfg := func(records ...config.DNSRecordConfig) *config.Config {
-		return &config.Config{DNS: []config.DNSConfig{{Domain: "example.com", Name: "example.com", Records: records}}}
+		return &config.Config{Workspace: "acme", DNS: []config.DNSConfig{{Domain: "example.com", Name: "example.com", Records: records}}}
 	}
 	zone := map[string]interface{}{"id": "z-1", "domain": "example.com", "name": "example.com", "ttl": 0, "priority": 0}
 	t.Run("duplicate name and type match by declaration order", func(t *testing.T) {
-		f := newFakeAPI(t)
+		f := dnsFake(t)
 		f.seed("/v2/dns", zone)
 		f.seedRecord("z-1", map[string]interface{}{"id": "a1", "name": "@", "type": "A", "value": "192.0.2.1", "ttl": 300, "priority": 0})
 		f.seedRecord("z-1", map[string]interface{}{"id": "a2", "name": "@", "type": "A", "value": "192.0.2.2", "ttl": 300, "priority": 0})
@@ -162,7 +169,7 @@ func TestPlanDNSRecordsEdgeCases(t *testing.T) {
 		}
 	})
 	t.Run("SOA value is managed by the provider", func(t *testing.T) {
-		f := newFakeAPI(t)
+		f := dnsFake(t)
 		f.seed("/v2/dns", zone)
 		f.seedRecord("z-1", map[string]interface{}{"id": "soa", "name": "@", "type": "SOA", "value": "ns1 admin 7", "ttl": 3600, "priority": 0})
 		plan, err := BuildPlan(f.client(), zoneCfg(config.DNSRecordConfig{Name: "@", Type: "SOA", Value: "ns1 admin 1", TTL: 3600}), false)
@@ -175,7 +182,7 @@ func TestPlanDNSRecordsEdgeCases(t *testing.T) {
 		}
 	})
 	t.Run("locks pair records with their remote ids", func(t *testing.T) {
-		f := newFakeAPI(t)
+		f := dnsFake(t)
 		f.seed("/v2/dns", zone)
 		f.seedRecord("z-1", map[string]interface{}{"id": "rid", "name": "www", "type": "A", "value": "192.0.2.1", "ttl": 300, "priority": 0})
 		cfg := zoneCfg(config.DNSRecordConfig{Name: "www", Type: "A", Value: "192.0.2.2", TTL: 300})
@@ -186,7 +193,7 @@ func TestPlanDNSRecordsEdgeCases(t *testing.T) {
 		}
 	})
 	t.Run("an unmatched lock never adopts another record", func(t *testing.T) {
-		f := newFakeAPI(t)
+		f := dnsFake(t)
 		f.seed("/v2/dns", zone)
 		f.seedRecord("z-1", map[string]interface{}{"id": "rid", "name": "www", "type": "A", "value": "192.0.2.1", "ttl": 300, "priority": 0})
 		cfg := zoneCfg(config.DNSRecordConfig{Name: "www", Type: "A", Value: "192.0.2.1", TTL: 300})
@@ -197,22 +204,22 @@ func TestPlanDNSRecordsEdgeCases(t *testing.T) {
 		}
 	})
 	t.Run("errors", func(t *testing.T) {
-		f := newFakeAPI(t)
+		f := dnsFake(t)
 		f.seed("/v2/dns", zone)
 		f.fail("GET", "/v2/dns/z-1/records", 500)
 		if _, err := BuildPlan(f.client(), zoneCfg(config.DNSRecordConfig{Name: "a", Type: "A", Value: "1.1.1.1"}), false); err == nil || !strings.Contains(err.Error(), "listing DNS records") {
 			t.Fatalf("error = %v", err)
 		}
-		g := newFakeAPI(t)
+		g := dnsFake(t)
 		g.seed("/v2/dns", zone)
 		g.fail("GET", "/v2/dns", 500)
 		if _, err := BuildPlan(g.client(), zoneCfg(), false); err == nil {
 			t.Fatal("a failing zone listing must fail the plan")
 		}
-		if _, err := resolveDNSZoneID(f.client(), map[string]interface{}{"domain": "missing.example"}); err == nil || !strings.Contains(err.Error(), "not found") {
+		if _, err := resolveDNSZoneID(f.client(), map[string]interface{}{"domain": "missing.example"}, &planWorkspace{client: f.client(), cfg: &config.Config{Workspace: "acme"}}); err == nil || !strings.Contains(err.Error(), "not found") {
 			t.Fatalf("error = %v", err)
 		}
-		if _, err := resolveDNSZoneID(g.client(), map[string]interface{}{"domain": "example.com"}); err == nil || !strings.Contains(err.Error(), "listing DNS zones") {
+		if _, err := resolveDNSZoneID(g.client(), map[string]interface{}{"domain": "example.com"}, &planWorkspace{client: g.client(), cfg: &config.Config{Workspace: "acme"}}); err == nil || !strings.Contains(err.Error(), "listing DNS zones") {
 			t.Fatalf("error = %v", err)
 		}
 	})
@@ -246,5 +253,42 @@ func TestFindDNSRecord(t *testing.T) {
 	}
 	if got := findDNSRecord(remote, desired, 0, map[string]interface{}{"name": "none", "type": "A"}); got != nil {
 		t.Fatalf("no match = %v", got)
+	}
+}
+
+// The API refuses a zone list that names no workspace; the lookup of a zone before its
+// records are planned must send the plan's workspace like every other listing.
+func TestResolveDNSZoneIDListsInTheWorkspace(t *testing.T) {
+	f := dnsFake(t)
+	f.seed("/v2/dns", map[string]interface{}{"id": "z-1", "domain": "example.com", "workspaceId": "ws-1"})
+	w := &planWorkspace{client: f.client(), cfg: &config.Config{Workspace: "acme"}}
+	id, err := resolveDNSZoneID(f.client(), map[string]interface{}{"domain": "example.com"}, w)
+	if err != nil || id != "z-1" {
+		t.Fatalf("id = %q, err = %v", id, err)
+	}
+	none := &planWorkspace{client: f.client(), cfg: &config.Config{}}
+	if _, err := resolveDNSZoneID(f.client(), map[string]interface{}{"domain": "example.com"}, none); err == nil || !strings.Contains(err.Error(), "workspaceId") {
+		t.Fatalf("a list without a workspace must be refused like the real API, got %v", err)
+	}
+}
+
+// The API refuses to delete the SOA record of a zone, so an undeclared one is left alone.
+func TestPlanDNSRecordsNeverDeletesTheSOARecord(t *testing.T) {
+	f := dnsFake(t)
+	f.seed("/v2/dns", map[string]interface{}{"id": "z-1", "domain": "example.com", "name": "example.com", "ttl": 0, "priority": 0, "workspaceId": "ws-1"})
+	f.seedRecord("z-1", map[string]interface{}{"id": "soa", "name": "@", "type": "SOA", "value": "ns1 admin 1 2 3 4 5", "ttl": 300, "priority": 0})
+	f.seedRecord("z-1", map[string]interface{}{"id": "old", "name": "old", "type": "A", "value": "192.0.2.9", "ttl": 300, "priority": 0})
+	cfg := &config.Config{Workspace: "acme", DNS: []config.DNSConfig{{Domain: "example.com", Name: "example.com"}}}
+	plan, err := BuildPlan(f.client(), cfg, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range plan.Actions {
+		if action.Type == Delete && strings.Contains(action.Name, "SOA") {
+			t.Fatalf("the SOA record must not be deleted: %v", actionKinds(plan))
+		}
+	}
+	if got := strings.Join(actionKinds(plan), "|"); !strings.Contains(got, "delete dns record example.com / old A") {
+		t.Fatalf("other undeclared records are still deleted, got %s", got)
 	}
 }

@@ -196,3 +196,41 @@ func TestPlanWithoutAProjectNamesTheWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The API refuses to list without a workspace, so an update or delete that has to look
+// its ID up (the cloud config carries none for serverlets) lists in the plan's workspace.
+func TestAddListQueriesScopesEveryActionThatResolvesItsID(t *testing.T) {
+	planner := &resourcePlanner{
+		workspace: &planWorkspace{id: "ws 1", done: true},
+		plan: &Plan{Actions: []Action{
+			{Type: Update, Resource: "serverlet", Name: "web", Path: "/v2/serverlets"},
+			{Type: Delete, Resource: "proxy", Name: "a.example.com", Path: "/v2/proxies"},
+			{Type: Update, Resource: "statico", Name: "docs", Path: "/v2/staticos"},
+			{Type: Create, Resource: "cron", Name: "nightly", Path: "/v2/crons"},
+			{Type: Update, Resource: "storage", Name: "data", ID: "s-1", Path: "/v2/storages"},
+			{Type: Update, Resource: "dns record", Name: "example.com / www A", Path: "/v2/dns/z-1/records"},
+		}},
+	}
+	if err := planner.addListQueries(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"?workspaceId=ws+1", "?workspaceId=ws+1", "?workspaceId=ws+1", "", "", ""}
+	for i, action := range planner.plan.Actions {
+		if action.Query != want[i] {
+			t.Errorf("%s %s: query = %q, want %q", action.Type, action.Resource, action.Query, want[i])
+		}
+	}
+}
+
+func TestAddListQueriesWithoutAWorkspaceAddsNothing(t *testing.T) {
+	planner := &resourcePlanner{
+		workspace: &planWorkspace{done: true},
+		plan:      &Plan{Actions: []Action{{Type: Update, Resource: "serverlet", Name: "web", Path: "/v2/serverlets"}}},
+	}
+	if err := planner.addListQueries(); err != nil {
+		t.Fatal(err)
+	}
+	if planner.plan.Actions[0].Query != "" {
+		t.Fatalf("query = %q", planner.plan.Actions[0].Query)
+	}
+}

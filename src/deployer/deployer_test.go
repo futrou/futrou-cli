@@ -358,6 +358,9 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case len(parts) == 2 && r.Method == "GET" && base == "/v2/dns" && r.URL.Query().Get("workspaceId") == "" && r.URL.Query().Get("projectId") == "":
+		// Like the real API: a list that names neither a workspace nor a project is refused.
+		f.reply(w, 400, map[string]interface{}{"message": "No workspaceId provided"})
 	case len(parts) == 2 && r.Method == "GET":
 		items := []map[string]interface{}{}
 		for _, item := range f.collections[base] {
@@ -1028,5 +1031,58 @@ func TestCronSettingsAreSentAndChangesAreUpdates(t *testing.T) {
 	}
 	if len(again.Actions) != 1 || again.Actions[0].Type != Update || again.Actions[0].Changes["timeout"] == nil {
 		t.Fatalf("a changed timeout is an update of the cron: %v", actionKinds(again))
+	}
+}
+
+// assertResourcePlanned runs the same checks for one type of resource, the way a deploy meets it: declared
+// and missing it is created in the scope of the project, once Cloud has it nothing changes, a changed
+// declaration updates it, and Cloud having it undeclared deletes it.
+func assertResourcePlanned(t *testing.T, spec resourceSpec, declare, change func(*config.Config)) {
+	t.Helper()
+	f := projectFake(t)
+	cfg := &config.Config{Workspace: "acme", Project: "demo"}
+	declare(cfg)
+
+	plan, err := BuildPlan(f.client(), cfg, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Actions) != 1 || plan.Actions[0].Type != Create || plan.Actions[0].Resource != spec.resource || plan.Actions[0].Path != spec.path {
+		t.Fatalf("a declared resource that Cloud lacks is created at %s: %v", spec.path, actionKinds(plan))
+	}
+	created := plan.Actions[0]
+	if created.Payload["projectId"] != "proj-1" || created.Payload["workspaceId"] != "ws-1" {
+		t.Fatalf("a create carries the scope of the project: %v", created.Payload)
+	}
+
+	remote := map[string]interface{}{"id": "remote-1"}
+	for key, value := range created.Payload {
+		remote[key] = value
+	}
+	f.seed(spec.path, remote)
+	if plan, err = BuildPlan(f.client(), cfg, false); err != nil || len(plan.Actions) != 0 {
+		t.Fatalf("what Cloud has as declared plans nothing: %v %v", actionKinds(plan), err)
+	}
+
+	changed := &config.Config{Workspace: "acme", Project: "demo"}
+	declare(changed)
+	change(changed)
+	if plan, err = BuildPlan(f.client(), changed, false); err != nil {
+		t.Fatal(err)
+	}
+	// the config Cloud gives for a project has no IDs, so an action either knows it or looks it up in the workspace
+	resolvable := func(a Action) bool { return a.ID == "remote-1" || a.Query == "?workspaceId=ws-1" }
+	if len(plan.Actions) != 1 || plan.Actions[0].Type != Update || !resolvable(plan.Actions[0]) || len(plan.Actions[0].Changes) == 0 {
+		t.Fatalf("a changed declaration updates what Cloud has: %v (action %+v)", actionKinds(plan), plan.Actions)
+	}
+
+	if plan, err = BuildPlan(f.client(), &config.Config{Workspace: "acme", Project: "demo"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Actions) != 1 || plan.Actions[0].Type != Delete || !resolvable(plan.Actions[0]) {
+		t.Fatalf("what Cloud has and the config does not declare is deleted: %v", actionKinds(plan))
+	}
+	if plan, err = BuildPlan(f.client(), cfg, true); err != nil || len(plan.Actions) != 1 || plan.Actions[0].Type != Delete {
+		t.Fatalf("destroying deletes what is declared: %v %v", actionKinds(plan), err)
 	}
 }

@@ -15,6 +15,23 @@ import (
 // describes its next StaticoVersion and is not sent with the website.
 var staticoWebsiteKeys = []string{"name", "workspaceId", "projectId", "regionId", "public"}
 
+// staticoResource is how static websites are planned: the website is its own fields, its files are
+// what planStatico adds to the action (a new version is uploaded after the website itself).
+var staticoResource = resourceSpec{
+	resource: "statico",
+	path:     "/v2/staticos",
+	nameKey:  "name",
+	items:    func(c *config.Config) interface{} { return c.Staticos },
+	regional: true,
+	fields:   staticoWebsiteKeys,
+	onCreate: func(p *resourcePlanner, item map[string]interface{}, _ interface{}, action *Action) error {
+		return planStatico(p.client, p.cfg, p.workspace, p.plan.pending, p.plan.renamedProjectID, item, false, action)
+	},
+	onUpdate: func(p *resourcePlanner, item map[string]interface{}, _ interface{}, action *Action) error {
+		return planStatico(p.client, p.cfg, p.workspace, p.plan.pending, p.plan.renamedProjectID, item, true, action)
+	},
+}
+
 func onlyKeys(payload map[string]interface{}, keys []string) map[string]interface{} {
 	out := make(map[string]interface{}, len(keys))
 	for _, key := range keys {

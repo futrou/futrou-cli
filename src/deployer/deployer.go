@@ -64,6 +64,8 @@ type pendingProject struct {
 	workspaceID string
 }
 
+// resourceSpec describes one type of resource. What only some types need is a hook, defined
+// with the type in plan_<type>.go (every hook is optional).
 type resourceSpec struct {
 	resource string
 	path     string
@@ -71,17 +73,26 @@ type resourceSpec struct {
 	items    func(*config.Config) interface{}
 	// regional resources take a regionId, defaulted from the project's region.
 	regional bool
+
+	// prepare changes the declared items before they are compared (the order they are created in).
+	prepare func(p *resourcePlanner, desired []map[string]interface{}) ([]map[string]interface{}, error)
+	// take removes from the payload of an item what is not a field of the resource, and returns it
+	// for onCreate and onUpdate.
+	take func(p *resourcePlanner, name string, payload map[string]interface{}) (interface{}, error)
+	// fields are the only fields the API has; the rest of an item is not sent and not compared.
+	fields []string
+	// onCreate and onUpdate add to the action what the type needs besides its fields.
+	onCreate func(p *resourcePlanner, item map[string]interface{}, taken interface{}, action *Action) error
+	onUpdate func(p *resourcePlanner, item map[string]interface{}, taken interface{}, action *Action) error
+	// equivalent tells whether a declared value and the one Cloud stores are the same although they are written
+	// differently, so that it is not an update in every plan.
+	equivalent func(field string, declared, stored interface{}) bool
+	// afterItem plans what belongs to an existing resource but is not part of it (DNS records).
+	afterItem func(p *resourcePlanner, item map[string]interface{}) error
 }
 
-var resources = []resourceSpec{
-	{"network", "/v2/networks", "name", func(c *config.Config) interface{} { return c.Networks }, true},
-	{"serverlet", "/v2/serverlets", "name", func(c *config.Config) interface{} { return c.Serverlets }, true},
-	{"dns zone", "/v2/dns", "domain", func(c *config.Config) interface{} { return c.DNS }, false},
-	{"proxy", "/v2/proxies", "domain", func(c *config.Config) interface{} { return c.Proxies }, true},
-	{"storage", "/v2/storages", "name", func(c *config.Config) interface{} { return c.Storages }, true},
-	{"cron", "/v2/crons", "name", func(c *config.Config) interface{} { return c.Crons }, true},
-	{"statico", "/v2/staticos", "name", func(c *config.Config) interface{} { return c.Staticos }, true},
-}
+// resources are the types of resource in the order they are created (deleted: reversed).
+var resources = []resourceSpec{networkResource, serverletResource, dnsZoneResource, proxyResource, storageResource, cronResource, staticoResource}
 
 // planWorkspace is the workspace statico websites are listed in: the one of the
 // config, else the default chosen at login. It is resolved once per plan.
@@ -159,44 +170,10 @@ func addScope(payload map[string]interface{}, pulled *config.Config) {
 // unrelated remote infrastructure.
 func BuildPlan(client *apiclient.ApiClient, cfg *config.Config, destroy bool) (*Plan, error) {
 	workspace := &planWorkspace{client: client, cfg: cfg}
-	var remoteConfig *config.Config
 	plan := &Plan{Workspace: cfg.Workspace, Project: cfg.Project}
-	if cfg.Project != "" {
-		remoteConfig = &config.Config{Workspace: cfg.Workspace, Project: cfg.Project}
-		if err := remoteConfig.Pull(client, ""); err != nil {
-			var missing *config.ProjectNotFoundError
-			if !errors.As(err, &missing) {
-				return nil, pullError(cfg, err)
-			}
-			if destroy {
-				return plan, nil // nothing to destroy
-			}
-			// A project the lock file knows under another name was renamed in the
-			// config: it is renamed, not created again with everything in it.
-			if renamed, err := cfg.FindLockedProject(client); err != nil {
-				return nil, err
-			} else if renamed != nil {
-				remoteConfig = &config.Config{Workspace: cfg.Workspace, Project: cfg.Project}
-				if err := remoteConfig.Pull(client, renamed.Id); err != nil {
-					return nil, pullError(cfg, err)
-				}
-				plan.renamedProjectID = renamed.Id
-				plan.Actions = append(plan.Actions, Action{Type: Update, Resource: "project", Name: cfg.Project, RemoteName: renamed.Name, ID: renamed.Id, Changes: map[string]interface{}{"name": cfg.Project}, Previous: map[string]interface{}{"name": renamed.Name}, Path: "/v2/projects"})
-				return buildResourcePlan(client, cfg, destroy, workspace, remoteConfig, plan)
-			}
-			// A project that does not exist yet is created with the deploy.
-			workspaceID, err := workspace.get()
-			if err != nil {
-				return nil, err
-			}
-			payload := map[string]interface{}{"name": cfg.Project}
-			if workspaceID != "" {
-				payload["workspaceId"] = workspaceID
-			}
-			plan.pending = &pendingProject{workspaceID: workspaceID}
-			plan.Actions = append(plan.Actions, Action{Type: Create, Resource: "project", Name: cfg.Project, Payload: payload, Path: "/v2/projects"})
-			remoteConfig = &config.Config{Workspace: cfg.Workspace, Project: cfg.Project}
-		}
+	remoteConfig, finished, err := planProject(client, cfg, destroy, workspace, plan)
+	if err != nil || finished {
+		return plan, err
 	}
 	return buildResourcePlan(client, cfg, destroy, workspace, remoteConfig, plan)
 }
@@ -220,7 +197,7 @@ func buildResourcePlan(client *apiclient.ApiClient, cfg *config.Config, destroy 
 			return nil, err
 		}
 	}
-	if err := planner.addStaticoQueries(); err != nil {
+	if err := planner.addListQueries(); err != nil {
 		return nil, err
 	}
 	return plan, nil
@@ -271,12 +248,8 @@ func (p *resourcePlanner) desiredItems(spec resourceSpec, regionID string) ([]ma
 	if spec.regional && regionID != "" {
 		applyRegion(desired, regionID)
 	}
-	if spec.resource == "serverlet" {
-		if err := applyProjectVariables(desired, p.cfg.Env, p.cfg.Secrets); err != nil {
-			return nil, err
-		}
-		// Create what others wait for first; delete it last.
-		desired = orderByNeeds(desired, p.destroy)
+	if spec.prepare != nil {
+		return spec.prepare(p, desired)
 	}
 	return desired, nil
 }
@@ -329,33 +302,29 @@ func (p *resourcePlanner) planItem(spec resourceSpec, item map[string]interface{
 		return nil
 	}
 	payload := writablePayload(item)
-	var variables *serverletVariables
-	if spec.resource == "serverlet" {
-		// env and secrets are variables of the serverlet, not fields of it
+	var taken interface{}
+	if spec.take != nil {
 		var err error
-		if variables, err = takeVariables(payload, name, p.remoteConfig, p.plan.pending); err != nil {
+		if taken, err = spec.take(p, name, payload); err != nil {
 			return err
 		}
 	}
 	if match == nil && p.remoteConfig != nil && p.plan.pending == nil {
 		addScope(payload, p.remoteConfig)
 	}
-	if spec.resource == "statico" {
-		payload = onlyKeys(payload, staticoWebsiteKeys)
+	if spec.fields != nil {
+		payload = onlyKeys(payload, spec.fields)
 	}
 	if match == nil {
-		return p.planCreate(spec, item, name, payload, variables)
+		return p.planCreate(spec, item, name, payload, taken)
 	}
-	return p.planUpdate(spec, item, name, payload, match, variables)
+	return p.planUpdate(spec, item, name, payload, match, taken)
 }
 
-func (p *resourcePlanner) planCreate(spec resourceSpec, item map[string]interface{}, name string, payload map[string]interface{}, variables *serverletVariables) error {
+func (p *resourcePlanner) planCreate(spec resourceSpec, item map[string]interface{}, name string, payload map[string]interface{}, taken interface{}) error {
 	action := Action{Type: Create, Resource: spec.resource, Name: name, Payload: payload, Path: spec.path}
-	if variables != nil {
-		variables.planCreate(&action)
-	}
-	if spec.resource == "statico" {
-		if err := planStatico(p.client, p.cfg, p.workspace, p.plan.pending, p.plan.renamedProjectID, item, false, &action); err != nil {
+	if spec.onCreate != nil {
+		if err := spec.onCreate(p, item, taken, &action); err != nil {
 			return err
 		}
 	}
@@ -363,30 +332,26 @@ func (p *resourcePlanner) planCreate(spec resourceSpec, item map[string]interfac
 	return nil
 }
 
-func (p *resourcePlanner) planUpdate(spec resourceSpec, item map[string]interface{}, name string, payload, match map[string]interface{}, variables *serverletVariables) error {
+func (p *resourcePlanner) planUpdate(spec resourceSpec, item map[string]interface{}, name string, payload, match map[string]interface{}, taken interface{}) error {
 	changes := changedFields(payload, match)
-	action := Action{Type: Update, Resource: spec.resource, Name: name, RemoteName: itemName(match, spec.nameKey), ID: stringValue(match["id"]), Changes: changes, Previous: previousFields(changes, match), Path: spec.path}
-	switch spec.resource {
-	case "statico":
-		if err := planStatico(p.client, p.cfg, p.workspace, p.plan.pending, p.plan.renamedProjectID, item, true, &action); err != nil {
-			return err
-		}
-	default:
-		if variables != nil {
-			if err := variables.planUpdate(p.client, &action); err != nil {
-				return err
+	if spec.equivalent != nil {
+		for field, declared := range changes {
+			if spec.equivalent(field, declared, match[field]) {
+				delete(changes, field)
 			}
+		}
+	}
+	action := Action{Type: Update, Resource: spec.resource, Name: name, RemoteName: itemName(match, spec.nameKey), ID: stringValue(match["id"]), Changes: changes, Previous: previousFields(changes, match), Path: spec.path}
+	if spec.onUpdate != nil {
+		if err := spec.onUpdate(p, item, taken, &action); err != nil {
+			return err
 		}
 	}
 	if len(changes) > 0 || action.after != nil {
 		p.plan.Actions = append(p.plan.Actions, action)
 	}
-	if spec.resource == "dns zone" {
-		zoneID, err := resolveDNSZoneID(p.client, item)
-		if err != nil {
-			return err
-		}
-		return planDNSRecords(p.client, p.plan, item, zoneID, p.cfg.Locks)
+	if spec.afterItem != nil {
+		return spec.afterItem(p, item)
 	}
 	return nil
 }
@@ -410,18 +375,21 @@ func (p *resourcePlanner) deleteUndeclared(spec resourceSpec, desired, remote []
 	}
 }
 
-// addStaticoQueries gives the update and delete of a website the workspace to
-// list it in: the API refuses to list websites without one.
-func (p *resourcePlanner) addStaticoQueries() error {
+// addListQueries gives the update and delete of a resource whose ID is not known
+// the workspace to list it in: the API refuses to list without one. DNS records are
+// listed through their zone and need none.
+func (p *resourcePlanner) addListQueries() error {
 	for i := range p.plan.Actions {
-		if p.plan.Actions[i].Resource == "statico" && p.plan.Actions[i].ID == "" && p.plan.Actions[i].Type != Create {
-			id, err := p.workspace.get()
-			if err != nil {
-				return err
-			}
-			if id != "" {
-				p.plan.Actions[i].Query = "?workspaceId=" + url.QueryEscape(id)
-			}
+		action := &p.plan.Actions[i]
+		if action.ID != "" || action.Type == Create || strings.Count(action.Path, "/") != 2 {
+			continue
+		}
+		id, err := p.workspace.get()
+		if err != nil {
+			return err
+		}
+		if id != "" {
+			action.Query = "?workspaceId=" + url.QueryEscape(id)
 		}
 	}
 	return nil
