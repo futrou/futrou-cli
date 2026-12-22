@@ -19,12 +19,10 @@ var (
 	currentStdout io.Writer = defaultStdout
 	currentStderr io.Writer = defaultStderr
 
-	traceLogger = log.New(currentStdout, "", 0)
 	debugLogger = log.New(currentStdout, "", 0)
 	infoLogger  = log.New(currentStdout, "", 0)
-	warnLogger  = log.New(currentStdout, "", 0)
+	warnLogger  = log.New(currentStderr, "", 0)
 	errorLogger = log.New(currentStderr, "", 0)
-	fatalLogger = log.New(currentStderr, "", 0)
 
 	logLevel  = LevelInfo
 	logFormat = FormatText
@@ -69,15 +67,15 @@ type LogEntry struct {
 	Message string    `json:"msg"`
 }
 
+// SetOutput sets where the logs go: Debug and Info to stdout, Warn and Error to stderr, so that what a command
+// prints stays clean when it is piped (`futrou ... | jq`) and the problems still reach the terminal.
 func SetOutput(stdout, stderr io.Writer) {
 	currentStdout = stdout
 	currentStderr = stderr
-	traceLogger.SetOutput(stdout)
 	debugLogger.SetOutput(stdout)
 	infoLogger.SetOutput(stdout)
-	warnLogger.SetOutput(stdout)
+	warnLogger.SetOutput(stderr)
 	errorLogger.SetOutput(stderr)
-	fatalLogger.SetOutput(stderr)
 }
 
 func SetLogLevel(level string) {
@@ -104,10 +102,6 @@ func SetLogFormat(format string) {
 	default:
 		logFormat = FormatText
 	}
-}
-
-func GetLogFormat() string {
-	return logFormat
 }
 
 // UseColors reports whether ANSI colors should be used for output,
@@ -145,12 +139,6 @@ func Log(l *log.Logger, level, color, format string, args ...interface{}) {
 
 // DebugEnabled reports whether debug output is on (--debug, or LOG_LEVEL=debug).
 func DebugEnabled() bool { return logLevel <= LevelDebug }
-
-func Trace(format string, args ...interface{}) {
-	if logLevel <= LevelDebug {
-		Log(traceLogger, "TRACE", colorGray, format, args...)
-	}
-}
 
 func Debug(format string, args ...interface{}) {
 	if logLevel <= LevelDebug {
