@@ -61,8 +61,6 @@ const (
 	BuildDir   = ".futrou"
 	CacheDir   = BuildDir + "/cache"   // survives from run to run: hashes, finished installs
 	StaticoDir = BuildDir + "/statico" // staged files of a statico upload, <name>/<version>
-	TmpDir     = BuildDir + "/tmp"     // scratch files of a run, cleared at the start of the next
-	DebugDir   = BuildDir + "/debug"   // what a run writes for debugging (requests, logs), cleared at the start of the next
 )
 
 // configFileNames lists every base.extension combination (base-major), then the

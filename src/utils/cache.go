@@ -23,12 +23,6 @@ func StaticoDir(base string) string {
 	return filepath.Join(base, filepath.FromSlash(constants.StaticoDir))
 }
 
-// TmpDir is <base>/.futrou/tmp, for scratch files that a run does not keep.
-func TmpDir(base string) string { return filepath.Join(base, filepath.FromSlash(constants.TmpDir)) }
-
-// DebugDir is <base>/.futrou/debug, where a run writes what helps to debug it.
-func DebugDir(base string) string { return filepath.Join(base, filepath.FromSlash(constants.DebugDir)) }
-
 // MakeCacheDir creates <base>/.futrou/cache and, when .futrou is new, its
 // .gitignore. It returns the cache folder.
 func MakeCacheDir(base string) (string, error) {

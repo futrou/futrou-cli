@@ -61,7 +61,7 @@ func TestLocksLiveInTheLockFileNextToTheConfig(t *testing.T) {
 	if err := os.WriteFile(path+".lock", []byte(`{"networks.old": "plain"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if locks, ok, err := ReadLockFile(path); err != nil || !ok || locks["networks.old"] != "plain" {
+	if locks, ok, err := readLocks(path); err != nil || !ok || locks["networks.old"] != "plain" {
 		t.Fatalf("plain lock file = %v %v %v", locks, ok, err)
 	}
 	// the lock file wins over the locks in the config, and the config is not rewritten
@@ -82,7 +82,7 @@ func TestLocksLiveInTheLockFileNextToTheConfig(t *testing.T) {
 	if data, _ := os.ReadFile(path); strings.Contains(string(data), "locks") {
 		t.Fatalf("the config must not hold the locks:\n%s", data)
 	}
-	if locks, ok, err := ReadLockFile(path); err != nil || !ok || locks["serverlets.web"] != "h1" {
+	if locks, ok, err := readLocks(path); err != nil || !ok || locks["serverlets.web"] != "h1" {
 		t.Fatalf("lock file = %v %v %v", locks, ok, err)
 	}
 }
@@ -184,4 +184,13 @@ func TestLockFileRecordsTheNamesOfTheWorkspaceAndTheProject(t *testing.T) {
 	if data, _ := os.ReadFile(path + ".lock"); strings.Contains(string(data), `"version"`) || !strings.Contains(string(data), `"serial": 5`) {
 		t.Fatalf("lock file:\n%s", data)
 	}
+}
+
+// readLocks reads the locks of the config at path; ok is false when there is no lock file.
+func readLocks(path string) (map[string]string, bool, error) {
+	data, ok, err := ReadLock(path)
+	if err != nil || !ok {
+		return nil, ok, err
+	}
+	return data.Locks, true, nil
 }

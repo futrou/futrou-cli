@@ -5,6 +5,11 @@ import (
 	"testing"
 )
 
+// batches groups files for sending at the largest sizes, as when there are plenty of them.
+func batches(files []HashedFile) [][]HashedFile {
+	return splitBatches(files, batchFiles, batchBytes)
+}
+
 func TestBatchesGroupFilesForSending(t *testing.T) {
 	small := func(n int) []HashedFile {
 		out := make([]HashedFile, n)

@@ -12,20 +12,20 @@ import (
 )
 
 func TestFolderNames(t *testing.T) {
-	for got, want := range map[string]string{BuildDir: ".futrou", CacheDir: ".futrou/cache", StaticoDir: ".futrou/statico", TmpDir: ".futrou/tmp", DebugDir: ".futrou/debug"} {
+	for got, want := range map[string]string{BuildDir: ".futrou", CacheDir: ".futrou/cache", StaticoDir: ".futrou/statico"} {
 		if got != want {
 			t.Errorf("folder = %q, want %q", got, want)
 		}
 	}
 	// the folders are plain names directly under BuildDir, so they cannot escape it
-	for _, dir := range []string{CacheDir, StaticoDir, TmpDir, DebugDir} {
+	for _, dir := range []string{CacheDir, StaticoDir} {
 		name := strings.TrimPrefix(dir, BuildDir+"/")
 		if name == dir || name == "" || name != filepath.Base(name) || strings.HasPrefix(name, ".") {
 			t.Errorf("%q is not a plain folder directly under %q", dir, BuildDir)
 		}
 	}
 	seen := map[string]bool{}
-	for _, dir := range []string{CacheDir, StaticoDir, TmpDir, DebugDir} {
+	for _, dir := range []string{CacheDir, StaticoDir} {
 		if seen[dir] {
 			t.Errorf("%q is used twice: the folders under BuildDir must differ", dir)
 		}

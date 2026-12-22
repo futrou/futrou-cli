@@ -274,19 +274,6 @@ type Diff struct {
 // Changed reports whether an upload would create a new version.
 func (d *Diff) Changed() bool { return d.New || !d.Plan.Empty() || d.AnswersChanged }
 
-// Describe is a short summary of the changes, for a plan.
-func (d *Diff) Describe() string {
-	p := d.Plan
-	text := fmt.Sprintf("%d file(s) selected: %d to upload (%s), %d unchanged, %d to delete", len(d.Resolved.Files), len(p.Upload), utils.HumanBytes(p.Bytes()), p.Unchanged, p.Deleted)
-	if p.UnchangedDirs > 0 {
-		text += fmt.Sprintf("; %d unchanged folder(s)", p.UnchangedDirs)
-	}
-	if d.Resolved.Skipped > 0 {
-		text += fmt.Sprintf("; %d hidden or .map file(s)", d.Resolved.Skipped)
-	}
-	return text
-}
-
 // Include is what the files change, for a plan: "153 files to upload (17.8 MiB),
 // 48 files to delete (4.1 MiB), 392 files unchanged (2.3 MiB)". The sizes of the
 // files to delete and the unchanged ones come from the API; they are left out
@@ -665,14 +652,8 @@ func remaining(todo []HashedFile, staged *Staged, previous []HashedFile) []Hashe
 	return out
 }
 
-// batches groups files for sending, in order, up to batchFiles files and
-// batchBytes bytes each; a file bigger than batchBytes is a batch of its own.
-// Every batch is sent as one compressed archive.
-func batches(files []HashedFile) [][]HashedFile {
-	return splitBatches(files, batchFiles, batchBytes)
-}
-
-// batchesFor is batches with smaller archives when there are not enough of
+// batchesFor groups files for sending, in order, up to batchFiles files and batchBytes bytes each (a file bigger than
+// batchBytes is a batch of its own; every batch is sent as one compressed archive), with smaller archives when there are not enough of
 // them to keep every worker busy: the files are shared out over about Workers
 // archives (not smaller than minBatchFiles and minBatchBytes), so that they are
 // packed, sent and unpacked at the same time instead of as one big archive.

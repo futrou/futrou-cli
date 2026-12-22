@@ -164,15 +164,6 @@ func ReadLock(path string) (data *LockData, ok bool, err error) {
 	return &LockData{Locks: file.Locks, LockMeta: LockMeta{file.Workspace, file.Project}}, true, nil
 }
 
-// ReadLockFile reads the locks of the config at path. ok is false when there is no lock file.
-func ReadLockFile(path string) (map[string]string, bool, error) {
-	data, ok, err := ReadLock(path)
-	if err != nil || !ok {
-		return nil, ok, err
-	}
-	return data.Locks, true, nil
-}
-
 // RemoveLockFile deletes the lock file of the config at path, if there is one.
 func RemoveLockFile(path string) error {
 	if err := os.Remove(LockFilePath(path)); err != nil && !os.IsNotExist(err) {

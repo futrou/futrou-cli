@@ -90,8 +90,6 @@ func TestWorkFolders(t *testing.T) {
 		"futrou":  {BuildDir(base), filepath.Join(base, ".futrou")},
 		"cache":   {CacheDir(base), filepath.Join(base, ".futrou", "cache")},
 		"statico": {StaticoDir(base), filepath.Join(base, ".futrou", "statico")},
-		"tmp":     {TmpDir(base), filepath.Join(base, ".futrou", "tmp")},
-		"debug":   {DebugDir(base), filepath.Join(base, ".futrou", "debug")},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("%s folder = %q, want %q", name, tc.got, tc.want)

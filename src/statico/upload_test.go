@@ -595,9 +595,6 @@ func TestCheckComparesWithoutChangingAnything(t *testing.T) {
 	if !diff.Changed() || len(diff.Plan.Upload) != 1 || diff.Plan.Upload[0].Path != "new.txt" || !reflect.DeepEqual(diff.Plan.Delete, []string{"gone.txt"}) {
 		t.Fatalf("diff = %+v", diff.Plan)
 	}
-	if !strings.Contains(diff.Describe(), "2 file(s) selected: 1 to upload") || !strings.Contains(diff.Describe(), "1 to delete") {
-		t.Fatalf("describe = %q", diff.Describe())
-	}
 	if fake.Count("POST", "") != 0 || fake.Count("PUT", "") != 0 || fake.Count("DELETE", "") != 0 {
 		t.Fatalf("a check changed something: %v", fake.Log)
 	}
