@@ -194,3 +194,16 @@ func readLocks(path string) (map[string]string, bool, error) {
 	}
 	return data.Locks, true, nil
 }
+
+func TestLockFileIsNeverWrittenThroughALink(t *testing.T) {
+	dir := t.TempDir()
+	victim := linkedOut(t, dir, "futrou.json.lock")
+	config := filepath.Join(dir, "futrou.json")
+	if err := WriteLockFile(config, map[string]string{"a": "b"}, LockMeta{}); err == nil {
+		t.Error("written through a link")
+	}
+	if err := RemoveLockFile(config); err != nil {
+		t.Fatal(err) // removing takes the link, never what it points to
+	}
+	assertKept(t, victim)
+}

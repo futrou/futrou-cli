@@ -614,3 +614,49 @@ func TestResolveWhenOnlyHiddenFilesAreFoundThereIsNothingToUpload(t *testing.T) 
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestResolveConfinedSelectionStaysInTheBaseFolder(t *testing.T) {
+	root := project(t)
+	outside := t.TempDir()
+	write(t, outside, "secret.txt", "secret")
+	if err := os.Symlink(filepath.Join(outside, "secret.txt"), filepath.Join(root, "linked.txt")); err != nil {
+		t.Skip("symlinks not supported")
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "linkeddir")); err != nil {
+		t.Skip("symlinks not supported")
+	}
+	for _, source := range []string{
+		filepath.Join(outside, "secret.txt"), outside, "../" + filepath.Base(outside) + "/secret.txt",
+		"linked.txt", "linkeddir", "linkeddir/*.txt", "linkeddir/secret.txt",
+	} {
+		rules := utils.GlobRules{{Source: source}}
+		_, err := Resolve(root, Selection{Rules: rules, Confine: true})
+		if err == nil || !strings.Contains(err.Error(), "outside the project folder") {
+			t.Errorf("%s: err = %v", source, err)
+		}
+		// the same path typed by the user is their choice
+		if _, err := Resolve(root, Selection{Rules: rules}); err != nil {
+			t.Errorf("%s unconfined: %v", source, err)
+		}
+	}
+}
+
+func TestResolveConfinedSelectionTakesWhatIsInside(t *testing.T) {
+	root := project(t)
+	if err := os.Symlink("src", filepath.Join(root, "alias")); err != nil {
+		t.Skip("symlinks not supported")
+	}
+	for _, source := range []string{".", "README.md", filepath.Join(root, "README.md"), "alias"} {
+		if _, err := Resolve(root, Selection{Rules: utils.GlobRules{{Source: source}}, Confine: true}); err != nil {
+			t.Errorf("%s: %v", source, err)
+		}
+	}
+	// the project folder may itself be reached through a link
+	through := filepath.Join(t.TempDir(), "p")
+	if err := os.Symlink(root, through); err != nil {
+		t.Skip("symlinks not supported")
+	}
+	if _, err := Resolve(through, Selection{Rules: utils.GlobRules{{Source: "README.md"}}, Confine: true}); err != nil {
+		t.Error(err)
+	}
+}

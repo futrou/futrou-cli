@@ -89,6 +89,14 @@ declarative `futrou.json` model in `src/config/`, its validators in
 - A doc comment goes directly above its function; check this when inserting code between them.
 - Raw mode is only entered with `utils.EnterRawTerminal` (never `term.MakeRaw` on its own): it gives the terminal back on a return, a panic, SIGTERM/SIGHUP and a forced exit, undoes what the remote switched on (`TermModes`: htop's screen, mouse reports, a hidden cursor) and starts a fresh line. `exec` undoes the same modes when its output goes to a terminal. Never call `term.Restore` with a nil state (it panics), and end the process through `exitNow` so tests can see it. On Windows the console must be asked to understand escape sequences (`utils.EnableVirtualTerminal`); without it write nothing but plain text. Terminal behaviour is tested against a real pseudo-terminal (`serverlet_shell_pty_test.go`, Linux only).
 
+## Writes and deletes
+
+- **The CLI never writes or deletes outside the folder it works in**, through a link or a path. Write and delete with `src/safefs`
+  (`WriteFile`, `Remove`, `Open`, `OpenDir`, `CreateTemp`, all on `os.Root`), never `os.WriteFile`, `os.MkdirAll` or `os.Remove`
+  on a path a checkout or a server can influence. Folders the CLI empties (`.futrou`) are checked with `safefs.NoLinks` first.
+  A name from a server must pass `filepath.IsLocal` (`localName`). `~/.futrou/cli.json` is the user's own and is not confined.
+- Statico `include` rules of a config must stay inside the config folder (`Selection.Confine`); `--include` is not confined.
+
 ## Deployer structure
 
 - `deployer.go` holds the generic planner; every type of resource has its own `plan_<type>.go` (`plan_serverlet.go`, `plan_dns.go`,
@@ -137,7 +145,7 @@ declarative `futrou.json` model in `src/config/`, its validators in
   and `GPG_PASSPHRASE` (optional, empty for a key without one). The public key is not in this repo or
   the binary: it is published at the URL below.
 - `install.sh [version] [--ignore-signature]` and `install.ps1 -IgnoreSignature` verify the binary against
-  `https://futrou.com/.well-known/pgp-key.txt` in a private keyring; without `gpg` they only warn.
+  `https://futrou.com/.well-known/pgp-key.txt` in a private keyring; without `gpg` nothing is installed (`--ignore-signature` skips the check).
 
 ## Tests
 

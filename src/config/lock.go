@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"futrou-cli/src/api"
 	"futrou-cli/src/constants"
+	"futrou-cli/src/safefs"
 	"net/url"
 	"os"
 	"reflect"
@@ -166,7 +167,7 @@ func ReadLock(path string) (data *LockData, ok bool, err error) {
 
 // RemoveLockFile deletes the lock file of the config at path, if there is one.
 func RemoveLockFile(path string) error {
-	if err := os.Remove(LockFilePath(path)); err != nil && !os.IsNotExist(err) {
+	if err := safefs.Remove(LockFilePath(path)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	return nil
@@ -232,5 +233,5 @@ func WriteLockFile(path string, locks map[string]string, meta LockMeta) error {
 		return err
 	}
 	data = append(data, '\n')
-	return os.WriteFile(LockFilePath(path), data, 0o644)
+	return safefs.WriteFile(LockFilePath(path), data, 0o644)
 }

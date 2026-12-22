@@ -16,6 +16,8 @@ curl -fsSL https://futrou.com/install.sh | bash
 irm https://futrou.com/install.ps1 | iex
 ```
 
+Both installers check the PGP signature of the download and need `gpg` (GnuPG) for it: without it nothing is installed. To install without the check, run `curl -fsSL https://futrou.com/install.sh | bash -s -- --ignore-signature`, or on Windows `& ([scriptblock]::Create((irm https://futrou.com/install.ps1))) -IgnoreSignature`.
+
 ### npm / npx (Linux, MacOS and Windows)
 Requires [Node.js](https://nodejs.org/) and npm.
 

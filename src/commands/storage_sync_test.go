@@ -241,3 +241,78 @@ func TestEnsureLocalDir(t *testing.T) {
 		t.Fatal("a folder cannot be created inside a file")
 	}
 }
+
+// hostileStorage lists one file under path and serves "evil" for every download.
+func hostileStorage(t *testing.T, path string) *testServer {
+	t.Helper()
+	ts := newTestServer(t)
+	base := "/v2/storages/00000000-0000-4000-8000-700000000001/files"
+	ts.on("GET", base, respond(200, map[string]interface{}{
+		"entries": []map[string]interface{}{
+			{"name": "ok.txt", "path": "ok.txt", "isDir": false, "size": 4, "modifiedAt": "2026-01-01T00:00:00Z"},
+			{"name": "x", "path": path, "isDir": false, "size": 4, "modifiedAt": "2026-01-01T00:00:00Z"},
+		}, "total": 2,
+	}))
+	evil := func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("evil")) }
+	ts.on("GET", base+"/ok.txt", evil)
+	ts.on("GET", base+"/"+path, evil)
+	// a sync also sends the link that a test puts in the folder
+	ts.on("PUT", base+"/sub", respond(204, nil))
+	return ts
+}
+
+func TestStorageDownloadsRefuseRemotePathsThatLeaveTheFolder(t *testing.T) {
+	const id = "00000000-0000-4000-8000-700000000001"
+	for _, remote := range []string{"../escape", "a/../../escape", ".."} {
+		for name, args := range map[string]func(dir string) []string{
+			"sync":     func(dir string) []string { return []string{"storage", "sync", id, "", dir} },
+			"download": func(dir string) []string { return []string{"storage", "download", id, "", dir} },
+			"file":     func(dir string) []string { return []string{"storage", "file", "download", id, "", dir} },
+		} {
+			t.Run(name+" "+remote, func(t *testing.T) {
+				root := t.TempDir()
+				dir := filepath.Join(root, "dest")
+				_, err := runArgs(t, hostileStorage(t, remote), args(dir)...)
+				assertError(t, err)
+				assertContains(t, err.Error(), "outside")
+				for _, p := range []string{filepath.Join(root, "escape"), filepath.Join(dir, "ok.txt")} {
+					if _, err := os.Stat(p); err == nil {
+						t.Fatalf("%s was written", p)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestStorageDownloadsNeverWriteThroughALink(t *testing.T) {
+	const id = "00000000-0000-4000-8000-700000000001"
+	for name, command := range map[string][]string{
+		"sync": {"storage", "sync", id, ""},
+		"file": {"storage", "file", "download", id, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, outside := t.TempDir(), t.TempDir()
+			if err := os.Symlink(outside, filepath.Join(dir, "sub")); err != nil {
+				t.Skip("symlinks not supported")
+			}
+			_, err := runArgs(t, hostileStorage(t, "sub/x"), append(command, dir)...)
+			assertError(t, err)
+			if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+				t.Fatalf("written outside: %v", entries)
+			}
+		})
+		t.Run(name+" into a linked folder", func(t *testing.T) {
+			root, outside := t.TempDir(), t.TempDir()
+			t.Chdir(root)
+			if err := os.Symlink(outside, "dest"); err != nil {
+				t.Skip("symlinks not supported")
+			}
+			_, err := runArgs(t, hostileStorage(t, "x"), append(command, "dest")...)
+			assertError(t, err)
+			if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+				t.Fatalf("written outside: %v", entries)
+			}
+		})
+	}
+}

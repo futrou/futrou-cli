@@ -169,7 +169,7 @@ fi
 
 # ---------------------------------------------------------------------------
 # Verify the PGP signature (<file>.asc next to the binary) in a keyring of its
-# own, never the user's. Without gpg it only warns.
+# own, never the user's. Without gpg nothing is installed.
 # ---------------------------------------------------------------------------
 signature_failed() {
   rm -f "$tmp_exe"
@@ -185,8 +185,7 @@ signature_failed() {
 if [[ $ignore_signature == 1 ]]; then
   warn "Skipping signature verification (--ignore-signature)"
 elif ! command -v gpg >/dev/null 2>&1; then
-  warn "gpg is not installed, skipping signature verification."
-  info "Install gnupg and run the installer again to verify releases against $GPG_KEY_URL"
+  signature_failed "gpg is not installed (install gnupg to verify releases against $GPG_KEY_URL)"
 else
   gpg_home=$(mktemp -d)
   chmod 700 "$gpg_home"

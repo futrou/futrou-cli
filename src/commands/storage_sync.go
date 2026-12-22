@@ -3,10 +3,11 @@ package commands
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
+
+	"futrou-cli/src/safefs"
 
 	"github.com/urfave/cli/v2"
 )
@@ -75,10 +76,23 @@ func storageSyncAction(direction string) cli.ActionFunc {
 		}
 
 		sides := pairSyncSides(localFiles, remoteFiles, remoteRoot)
+		// every name is checked before anything is transferred
+		names := make(map[string]string, len(sides))
+		for _, side := range sides {
+			if names[side.relPath], err = localName(side.relPath); err != nil {
+				return err
+			}
+		}
+		var dir *os.Root
+		if direction != syncUp {
+			if dir, err = safefs.OpenDir(localDir); err != nil {
+				return err
+			}
+			defer dir.Close()
+		}
 		var uploaded, downloaded, skipped int
 		for _, side := range sides {
 			remotePath := strings.TrimSuffix(remoteRoot, "/") + "/" + side.relPath
-			localPath := filepath.Join(localDir, filepath.FromSlash(side.relPath))
 
 			action, reason := decideSync(side, direction)
 			switch action {
@@ -91,7 +105,7 @@ func storageSyncAction(direction string) cli.ActionFunc {
 			case syncDownload:
 				fmt.Printf("↓ %s (%s)\n", side.relPath, reason)
 				downloaded++
-				if err := downloadOneFile(client, id, side.remote.Path, localPath); err != nil {
+				if err := downloadInto(client, id, side.remote.Path, dir, names[side.relPath]); err != nil {
 					return fmt.Errorf("%s: %w", side.relPath, err)
 				}
 			case syncUpToDate:
@@ -108,10 +122,11 @@ func storageSyncAction(direction string) cli.ActionFunc {
 func ensureLocalDir(dir string) error {
 	info, err := os.Stat(dir)
 	if os.IsNotExist(err) {
-		if err := os.MkdirAll(dir, 0755); err != nil {
+		root, err := safefs.OpenDir(dir)
+		if err != nil {
 			return fmt.Errorf("creating %s: %w", dir, err)
 		}
-		return nil
+		return root.Close()
 	}
 	if err != nil {
 		return err

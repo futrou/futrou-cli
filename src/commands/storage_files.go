@@ -3,6 +3,7 @@ package commands
 import (
 	"fmt"
 	"futrou-cli/src/apiclient"
+	"futrou-cli/src/safefs"
 	"futrou-cli/src/utils"
 	"os"
 	"path/filepath"
@@ -204,21 +205,52 @@ func uploadOneFile(client *apiclient.ApiClient, id, localPath, remotePath string
 	return nil
 }
 
-func downloadOneFile(client *apiclient.ApiClient, id, remotePath, localPath string) error {
+// localName is where the remote file rel goes below a download folder. The
+// server chooses rel, so one that leaves the folder is refused.
+func localName(rel string) (string, error) {
+	name := filepath.FromSlash(rel)
+	if !filepath.IsLocal(name) {
+		return "", fmt.Errorf("the storage lists %q, which leads outside the download folder; nothing was downloaded", rel)
+	}
+	return name, nil
+}
+
+func fetchStorageFile(client *apiclient.ApiClient, id, remotePath string) ([]byte, error) {
 	data, _, status, err := client.DownloadFile(storagePath("files", id, remotePath))
+	if err != nil {
+		return nil, err
+	}
+	if status >= 400 {
+		return nil, fmt.Errorf("downloading %s: request failed with status %d", remotePath, status)
+	}
+	return data, nil
+}
+
+// downloadOneFile downloads to the path the user named.
+func downloadOneFile(client *apiclient.ApiClient, id, remotePath, localPath string) error {
+	data, err := fetchStorageFile(client, id, remotePath)
 	if err != nil {
 		return err
 	}
-	if status >= 400 {
-		return fmt.Errorf("downloading %s: request failed with status %d", remotePath, status)
+	if err := safefs.WriteFile(localPath, data, 0644); err != nil {
+		return fmt.Errorf("writing %s: %w", localPath, err)
 	}
-	if dir := filepath.Dir(localPath); dir != "." {
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			return fmt.Errorf("creating %s: %w", dir, err)
+	return nil
+}
+
+// downloadInto downloads to name below the folder dir, never outside of it.
+func downloadInto(client *apiclient.ApiClient, id, remotePath string, dir *os.Root, name string) error {
+	data, err := fetchStorageFile(client, id, remotePath)
+	if err != nil {
+		return err
+	}
+	if parent := filepath.Dir(name); parent != "." {
+		if err := dir.MkdirAll(parent, 0755); err != nil {
+			return fmt.Errorf("creating %s: %w", filepath.Join(dir.Name(), parent), err)
 		}
 	}
-	if err := os.WriteFile(localPath, data, 0644); err != nil {
-		return fmt.Errorf("writing %s: %w", localPath, err)
+	if err := dir.WriteFile(name, data, 0644); err != nil {
+		return fmt.Errorf("writing %s: %w", filepath.Join(dir.Name(), name), err)
 	}
 	return nil
 }
@@ -357,11 +389,20 @@ var storageFilesCommand = &cli.Command{
 					return fmt.Errorf("no files matched %q", remoteTarget)
 				}
 				root := utils.GlobRoot(strings.TrimPrefix(remoteTarget, "/"))
+				names := make([]string, len(matches))
+				for i, entry := range matches {
+					if names[i], err = localName(strings.TrimPrefix(strings.TrimPrefix(entry.Path, root), "/")); err != nil {
+						return err
+					}
+				}
+				dir, err := safefs.OpenDir(localPath)
+				if err != nil {
+					return err
+				}
+				defer dir.Close()
 				count := 0
-				for _, entry := range matches {
-					rel := strings.TrimPrefix(strings.TrimPrefix(entry.Path, root), "/")
-					dest := filepath.Join(localPath, filepath.FromSlash(rel))
-					if err := downloadOneFile(client, id, entry.Path, dest); err != nil {
+				for i, entry := range matches {
+					if err := downloadInto(client, id, entry.Path, dir, names[i]); err != nil {
 						return fmt.Errorf("%s: %w", entry.Path, err)
 					}
 					count++

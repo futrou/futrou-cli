@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"futrou-cli/src/constants"
+	"futrou-cli/src/safefs"
 	"futrou-cli/src/utils"
 )
 
@@ -39,6 +40,9 @@ func workDir(base string) string { return utils.BuildDir(base) }
 // files of an upload that failed). The folder itself, its .gitignore and its cache stay; a
 // missing .futrou is left missing.
 func ClearWorkDir(base string) error {
+	if err := safefs.NoLinks(base, constants.BuildDir); err != nil {
+		return err
+	}
 	entries, err := os.ReadDir(workDir(base))
 	if os.IsNotExist(err) {
 		return nil
@@ -75,6 +79,11 @@ func Stage(base, name, version string, files []HashedFile) (*Staged, error) {
 	}
 	futrou := workDir(base)
 	dir := filepath.Join(utils.StaticoDir(base), folderName(name), version)
+	if rel, err := filepath.Rel(base, dir); err != nil {
+		return nil, err
+	} else if err := safefs.NoLinks(base, rel); err != nil {
+		return nil, err
+	}
 	_, statErr := os.Stat(futrou)
 	if err := os.RemoveAll(dir); err != nil { // a stale folder of that version
 		return nil, fmt.Errorf("cannot replace %s: %w", dir, unwrapPathError(err))
@@ -129,6 +138,10 @@ func copyHashed(from, to string) (string, int64, error) {
 // empty, down to .futrou, which goes too when only its .gitignore remains.
 func (s *Staged) Remove() {
 	if s == nil || s.Dir == "" {
+		return
+	}
+	// a link put there while the upload ran is not followed
+	if rel, err := filepath.Rel(s.base, s.Dir); err != nil || safefs.NoLinks(s.base, rel) != nil {
 		return
 	}
 	_ = os.RemoveAll(s.Dir)

@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"futrou-cli/src/safefs"
 )
 
 // ArchiveFormat is the archive format a file name asks for: zip for .zip,
@@ -19,7 +21,7 @@ func ArchiveFormat(file string) string {
 
 // ArchiveName is the default file name of a downloaded version.
 func ArchiveName(st Statico, version string) string {
-	return unsafeName.ReplaceAllString(st.Name, "_") + "-" + version + ".tar.gz"
+	return unsafeName.ReplaceAllString(st.Name, "_") + "-" + unsafeName.ReplaceAllString(version, "_") + ".tar.gz"
 }
 
 // ArchivePath is where a download of version goes: file, else the default name;
@@ -55,14 +57,16 @@ func DownloadArchive(c Client, st Statico, version, file string) (string, error)
 		return "", err
 	}
 	file = ArchivePath(st, v.Name, file)
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		return "", fmt.Errorf("cannot create %s: %w", filepath.Dir(file), unwrapPathError(err))
+	root, name, err := safefs.Open(file)
+	if err != nil {
+		return "", fmt.Errorf("cannot write %s: %w", file, unwrapPathError(err))
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(file), ".download-")
+	defer root.Close()
+	tmp, tmpName, err := safefs.CreateTemp(root, filepath.Dir(name), ".download-")
 	if err != nil {
 		return "", fmt.Errorf("cannot write in %s: %w", filepath.Dir(file), unwrapPathError(err))
 	}
-	defer os.Remove(tmp.Name())
+	defer root.Remove(tmpName)
 	path := "/v2/storages/" + url.PathEscape(v.storage(st)) + "/archive?path=" + url.QueryEscape(v.Name) + "&format=" + ArchiveFormat(file)
 	status, err := c.Stream(path, tmp)
 	if cerr := tmp.Close(); err == nil && cerr != nil {
@@ -71,10 +75,10 @@ func DownloadArchive(c Client, st Statico, version, file string) (string, error)
 	if err := failed("downloading version "+v.Name, status, err); err != nil {
 		return "", err
 	}
-	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
+	if err := root.Chmod(tmpName, 0o644); err != nil {
 		return "", err
 	}
-	if err := os.Rename(tmp.Name(), file); err != nil {
+	if err := root.Rename(tmpName, name); err != nil {
 		return "", fmt.Errorf("cannot write %s: %w", file, unwrapPathError(err))
 	}
 	return v.Name, nil

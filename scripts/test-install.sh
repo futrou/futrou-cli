@@ -85,6 +85,34 @@ check "install.sh is valid bash" bash -n "$root/install.sh"
 check "no branch appends to a config without the guard" test "$(grep -c '>> "\$' "$root/install.sh")" = 1
 check "every shell branch checks the config first" test "$(grep -c 'if configures_futrou' "$root/install.sh")" -ge 3
 
+# without gpg nothing is run or installed, unless the check is turned off on purpose
+tools=$work/tools
+mkdir -p "$tools"
+for tool in bash uname sysctl mktemp mkdir rm mv chmod cat grep head awk sed sleep basename dirname tr touch; do
+  path=$(command -v "$tool") && ln -sf "$path" "$tools/$tool"
+done
+# a download is a "binary" that records that it ran
+cat > "$tools/curl" <<'FAKE'
+#!/usr/bin/env bash
+while [[ $# -gt 0 && $1 != --output ]]; do shift; done
+printf '#!/usr/bin/env bash\ntouch "%s"\necho 9.9.9\n' "$RAN" > "$2"
+FAKE
+chmod +x "$tools/curl"
+run_installer() {
+  rm -rf "$work/gpgless" "$work/ran"
+  env -i PATH="$tools" HOME="$work/gpgless" SHELL=/bin/sh RAN="$work/ran" "$tools/bash" "$root/install.sh" "$@" > "$work/out" 2>&1
+}
+if run_installer; then status=ok; else status=failed; fi
+check "without gpg the installer fails" test "$status" = failed
+check "without gpg the download is never run" test ! -e "$work/ran"
+check "without gpg nothing is installed" test ! -e "$work/gpgless/.futrou/bin/futrou"
+check "without gpg the download is deleted" test -z "$(ls -A "$work/gpgless/.futrou/bin")"
+check "the message says how to skip the check" grep -q -- '--ignore-signature' "$work/out"
+if run_installer --ignore-signature; then status=ok; else status=failed; fi
+check "--ignore-signature installs without gpg" test "$status" = ok -a -x "$work/gpgless/.futrou/bin/futrou"
+check "install.ps1 fails without gpg too" test -n "$(grep -A1 'Get-Command gpg' "$root/install.ps1" | grep Fail-Signature)"
+check "install.ps1 does not only warn" not grep -q 'skipping signature verification\.' "$root/install.ps1"
+
 if [[ $failures -gt 0 ]]; then
   echo "$failures install test(s) failed"
   exit 1

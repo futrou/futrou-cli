@@ -169,3 +169,34 @@ func TestSaveWritesCollectionsAsLists(t *testing.T) {
 		t.Fatalf("saved configs use the list form: %s (%v)", data, err)
 	}
 }
+
+// linkedOut makes name in dir a link to a file outside it, and returns that file.
+func linkedOut(t *testing.T, dir, name string) string {
+	t.Helper()
+	victim := filepath.Join(t.TempDir(), "victim")
+	if err := os.WriteFile(victim, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, filepath.Join(dir, name)); err != nil {
+		t.Skip("symlinks not supported")
+	}
+	return victim
+}
+
+func assertKept(t *testing.T, victim string) {
+	t.Helper()
+	if b, err := os.ReadFile(victim); err != nil || string(b) != "keep" {
+		t.Fatalf("victim = %q %v", b, err)
+	}
+}
+
+func TestSaveNeverWritesThroughALink(t *testing.T) {
+	for _, name := range []string{"futrou.json", "futrou.yaml"} {
+		dir := t.TempDir()
+		victim := linkedOut(t, dir, name)
+		if _, err := (&Config{Project: "demo"}).Save(dir, name); err == nil {
+			t.Errorf("%s: saved through a link", name)
+		}
+		assertKept(t, victim)
+	}
+}

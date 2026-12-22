@@ -13,6 +13,7 @@ import (
 	"futrou-cli/src/apiclient"
 	projectconfig "futrou-cli/src/config"
 	"futrou-cli/src/constants"
+	"futrou-cli/src/safefs"
 
 	"github.com/urfave/cli/v2"
 )
@@ -203,17 +204,11 @@ func writeMcpConfig(path, typeField string) (string, error) {
 	servers["futrou"] = entry
 	config["mcpServers"] = servers
 
-	if dir := filepath.Dir(path); dir != "." {
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			return "", fmt.Errorf("creating %s: %w", dir, err)
-		}
-	}
-
 	data, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(path, append(data, '\n'), 0644); err != nil {
+	if err := safefs.WriteFile(path, append(data, '\n'), 0644); err != nil {
 		return "", fmt.Errorf("writing %s: %w", path, err)
 	}
 	return path, nil

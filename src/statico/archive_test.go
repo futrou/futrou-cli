@@ -108,3 +108,28 @@ func TestDeleteVersionRefusesTheServedOne(t *testing.T) {
 		t.Fatal("an unknown version cannot be deleted")
 	}
 }
+
+func TestArchiveNameKeepsAVersionFromLeavingTheFolder(t *testing.T) {
+	if got := ArchiveName(Statico{Name: "docs"}, "x/../../y"); strings.ContainsAny(got, `/\`) {
+		t.Fatalf("ArchiveName = %q", got)
+	}
+}
+
+func TestDownloadArchiveNeverWritesThroughALinkedFolder(t *testing.T) {
+	fake, client := newFake(t)
+	fake.AddStatico("docs", map[string]string{"a": "a"})
+	st := staticoOf(t, client, "docs")
+	outside := t.TempDir()
+	t.Chdir(t.TempDir())
+	if err := os.Symlink(outside, "out"); err != nil {
+		t.Skip("symlinks not supported")
+	}
+	for _, file := range []string{"out", "out/site.tar.gz", "out/sub/site.tar.gz"} {
+		if _, err := DownloadArchive(client, st, "", file); err == nil {
+			t.Errorf("%s: written through a link", file)
+		}
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Fatalf("written outside: %v", entries)
+	}
+}

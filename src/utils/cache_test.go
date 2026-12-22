@@ -133,3 +133,23 @@ func TestDependenciesMissingNeedsNodeModulesOfAnNpmProject(t *testing.T) {
 		t.Fatal("node_modules is there")
 	}
 }
+
+func TestCacheIsNeverWrittenThroughALink(t *testing.T) {
+	for _, linked := range []string{".futrou", ".futrou/cache"} {
+		base, outside := t.TempDir(), t.TempDir()
+		name := filepath.Join(base, filepath.FromSlash(linked))
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, name); err != nil {
+			t.Skip("symlinks not supported")
+		}
+		if _, err := MakeCacheDir(base); err == nil {
+			t.Errorf("%s: MakeCacheDir followed the link", linked)
+		}
+		MarkCommandDone(base, "k")
+		if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+			t.Errorf("%s: written outside: %v", linked, entries)
+		}
+	}
+}

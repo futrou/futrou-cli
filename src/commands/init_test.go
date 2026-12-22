@@ -213,3 +213,22 @@ func TestCheckServerletNameSuggestsAFreeName(t *testing.T) {
 		})
 	}
 }
+
+func TestWriteMcpConfigNeverWritesThroughALink(t *testing.T) {
+	outside := t.TempDir()
+	t.Chdir(t.TempDir())
+	if err := os.Symlink(outside, ".cursor"); err != nil {
+		t.Skip("symlinks not supported")
+	}
+	if err := os.Symlink(filepath.Join(outside, "victim.json"), ".mcp.json"); err != nil {
+		t.Skip("symlinks not supported")
+	}
+	for _, path := range []string{".mcp.json", filepath.Join(".cursor", "mcp.json")} {
+		if _, err := writeMcpConfig(path, "type"); err == nil {
+			t.Errorf("%s: written through a link", path)
+		}
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Fatalf("written outside: %v", entries)
+	}
+}

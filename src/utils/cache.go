@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"futrou-cli/src/constants"
+	"futrou-cli/src/safefs"
 )
 
 // BuildDir is <base>/.futrou, the folder next to a config file where the CLI
@@ -29,6 +30,9 @@ func MakeCacheDir(base string) (string, error) {
 	work := BuildDir(base)
 	_, statErr := os.Stat(work)
 	dir := CacheDir(base)
+	if err := safefs.NoLinks(base, constants.CacheDir); err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}

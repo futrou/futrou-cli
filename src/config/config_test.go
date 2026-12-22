@@ -477,7 +477,7 @@ func TestStaticoConfigOtherOptionsAndTheConfigFilePath(t *testing.T) {
 		t.Fatalf("File = %q BaseDir = %q, want the folder of %q", cfg.File, cfg.BaseDir(), abs)
 	}
 	sel := cfg.StaticoSelection(site)
-	if !sel.NoHTMLToFolders || len(sel.Ignore) != 1 || sel.Ignore[0] != cfg.File {
+	if !sel.Confine || !sel.NoHTMLToFolders || len(sel.Ignore) != 1 || sel.Ignore[0] != cfg.File {
 		t.Fatalf("selection = %#v", sel)
 	}
 	options, err := site.VersionOptions()

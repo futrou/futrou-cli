@@ -139,3 +139,38 @@ func TestStageNeverLeavesTheStagingFolderWhateverTheWebsiteIsCalled(t *testing.T
 		})
 	}
 }
+
+func TestWorkFolderThatIsALinkIsNeverClearedOrFilled(t *testing.T) {
+	for _, linked := range []string{".futrou", ".futrou/statico", ".futrou/statico/docs"} {
+		t.Run(linked, func(t *testing.T) {
+			root, outside := t.TempDir(), t.TempDir()
+			write(t, root, "a.txt", "a")
+			write(t, outside, "v1/keep.txt", "keep")
+			write(t, outside, "docs/v1/keep.txt", "keep")
+			write(t, outside, "statico/docs/v1/keep.txt", "keep")
+			name := filepath.Join(root, filepath.FromSlash(linked))
+			if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, name); err != nil {
+				t.Skip("symlinks not supported")
+			}
+			_, err := Stage(root, "docs", "v1", []HashedFile{{LocalFile: LocalFile{Abs: filepath.Join(root, "a.txt"), Path: "a.txt"}}})
+			if err == nil || !strings.Contains(err.Error(), "link") {
+				t.Fatalf("Stage: %v", err)
+			}
+			if linked == ".futrou" {
+				if err := ClearWorkDir(root); err == nil || !strings.Contains(err.Error(), "link") {
+					t.Fatalf("ClearWorkDir: %v", err)
+				}
+			} else if err := ClearWorkDir(root); err != nil {
+				t.Fatal(err) // the link itself is cleared
+			}
+			for _, p := range []string{"v1/keep.txt", "docs/v1/keep.txt", "statico/docs/v1/keep.txt"} {
+				if _, err := os.Stat(filepath.Join(outside, p)); err != nil {
+					t.Errorf("%s was deleted", p)
+				}
+			}
+		})
+	}
+}

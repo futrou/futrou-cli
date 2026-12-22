@@ -100,7 +100,7 @@ type StaticoConfig struct {
 
 // StaticoSelection is the files a website uploads. The config file itself is never uploaded.
 func (cfg *Config) StaticoSelection(site StaticoConfig) statico.Selection {
-	sel := statico.Selection{Rules: site.Include, NoHTMLToFolders: site.HtmlToFolders != nil && !*site.HtmlToFolders}
+	sel := statico.Selection{Rules: site.Include, Confine: true, NoHTMLToFolders: site.HtmlToFolders != nil && !*site.HtmlToFolders}
 	if cfg.File != "" {
 		sel.Ignore = []string{cfg.File}
 	}

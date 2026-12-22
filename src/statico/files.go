@@ -26,6 +26,10 @@ type Selection struct {
 	NoHTMLToFolders bool
 	// Ignore lists absolute paths that are never uploaded (the config file).
 	Ignore []string
+	// Confine refuses a file that is outside the base folder once links are
+	// followed. It is set for the rules of a config, which someone else may have
+	// written; paths the user types are their own choice.
+	Confine bool
 }
 
 // LocalFile is one selected file: where it is and where it lands in the website.
@@ -237,6 +241,24 @@ func (r *resolver) matches(source string, mustExist bool) ([]match, error) {
 	return all, nil
 }
 
+// confined fails when a matched file is really outside the base folder.
+func (r *resolver) confined(source string, found []match) error {
+	base, err := filepath.EvalSymlinks(filepath.FromSlash(r.base))
+	if err != nil {
+		return err
+	}
+	for _, m := range found {
+		real, err := filepath.EvalSymlinks(filepath.FromSlash(m.Abs))
+		if err != nil {
+			return fmt.Errorf("cannot read %s: %w", m.Abs, unwrapPathError(err))
+		}
+		if rel, err := filepath.Rel(base, real); err != nil || !filepath.IsLocal(rel) {
+			return fmt.Errorf("include %q reaches %s, outside the project folder %s; a config only uploads files inside it (to upload others, type them: futrou statico upload <name> --include <path>)", source, real, base)
+		}
+	}
+	return nil
+}
+
 // destPath is where a matched file lands in the website.
 func destPath(rule utils.GlobRule, m match) (string, error) {
 	if rule.Dest == "" {
@@ -309,6 +331,11 @@ func Resolve(base string, sel Selection) (*Resolved, error) {
 		}
 		if len(found) == 0 {
 			return nil, &IncludeError{Source: rule.Source}
+		}
+		if sel.Confine {
+			if err := r.confined(rule.Source, found); err != nil {
+				return nil, err
+			}
 		}
 		for _, m := range found {
 			p, err := destPath(rule, m)

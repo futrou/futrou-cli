@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"fmt"
+	"futrou-cli/src/safefs"
 	"futrou-cli/src/validators"
 	"os"
 	"path/filepath"
@@ -108,10 +109,7 @@ func (cfg *Config) validateForSave(path string) error {
 }
 
 func writeConfigFile(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return fmt.Errorf("creating config directory: %w", err)
-	}
-	if err := os.WriteFile(path, data, 0644); err != nil {
+	if err := safefs.WriteFile(path, data, 0644); err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
 	return nil

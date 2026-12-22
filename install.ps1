@@ -127,7 +127,7 @@ if (-not (Test-Path $TmpExe)) {
 
 # ---------------------------------------------------------------------------
 # Verify the PGP signature (<file>.asc next to the binary). Needs gpg; without
-# it only a warning is shown. A private keyring is used, never the user's.
+# it nothing is installed. A private keyring is used, never the user's.
 # ---------------------------------------------------------------------------
 function Fail-Signature([String]$Reason) {
   Remove-Item -Force $TmpExe -ErrorAction SilentlyContinue
@@ -141,8 +141,7 @@ function Fail-Signature([String]$Reason) {
 if ($IgnoreSignature) {
   Write-Warn "Skipping signature verification (-IgnoreSignature)"
 } elseif (-not (Get-Command gpg -ErrorAction SilentlyContinue)) {
-  Write-Warn "gpg is not installed, skipping signature verification."
-  Write-Info "Install gnupg and run the installer again to verify releases against $GpgKeyURL"
+  Fail-Signature "gpg is not installed (install gnupg to verify releases against $GpgKeyURL)"
 } else {
   $GpgHome = Join-Path ([IO.Path]::GetTempPath()) ("futrou-gpg-" + [Guid]::NewGuid())
   $null = New-Item -ItemType Directory -Force -Path $GpgHome
