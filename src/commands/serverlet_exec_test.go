@@ -1,11 +1,14 @@
 package commands
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -395,5 +398,98 @@ func TestFinishExecReportsWhyACommandDidNotRun(t *testing.T) {
 	exited := recordExit(t)
 	if err := finishExec(0, errors.New("boom")); err == nil || atomic.LoadInt32(exited) != -1 {
 		t.Fatalf("an error is returned and the process goes on: %v, exit %d", err, atomic.LoadInt32(exited))
+	}
+}
+
+// syncBuffer is a terminal that can be written to from several goroutines, as os.Stdout can.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// execToTerminal makes exec believe it prints to a terminal and returns what it writes there.
+func execToTerminal(t *testing.T) *syncBuffer {
+	t.Helper()
+	out := &syncBuffer{}
+	old := execTerminal
+	execTerminal = func() (io.Writer, func()) { return out, func() {} }
+	t.Cleanup(func() { execTerminal = old })
+	return out
+}
+
+// htopScreen is what a full-screen program prints first: the alternate screen, mouse reports, a hidden cursor.
+const htopScreen = "\x1b[?1049h\x1b[?1000h\x1b[?1006h\x1b[?25l\x1b[?2004h"
+
+// A command that switches the terminal's modes (htop, less, vim) must not leave them on, whichever way exec ends.
+func TestExecUndoesWhatTheCommandSwitchedOnInTheTerminal(t *testing.T) {
+	undo := []string{"\x1b[?1049l", "\x1b[?1000l", "\x1b[?1006l", "\x1b[?25h", "\x1b[?2004l"}
+	for name, tc := range map[string]struct {
+		serve   func(conn *websocket.Conn, sentinel string)
+		timeout time.Duration
+		wantErr bool
+	}{
+		"the command finishes": {func(c *websocket.Conn, s string) {
+			c.WriteMessage(websocket.TextMessage, []byte(htopScreen+"screen\r\n"+s+":0\r\n"))
+		}, 0, false},
+		"the command fails": {func(c *websocket.Conn, s string) {
+			c.WriteMessage(websocket.TextMessage, []byte(htopScreen+"boom\r\n"+s+":1\r\n"))
+		}, 0, false},
+		"the timeout passes": {func(c *websocket.Conn, s string) {
+			c.WriteMessage(websocket.TextMessage, []byte(htopScreen))
+			time.Sleep(time.Second)
+		}, 100 * time.Millisecond, true},
+		"the connection drops": {func(c *websocket.Conn, s string) {
+			c.WriteMessage(websocket.TextMessage, []byte(htopScreen))
+			c.UnderlyingConn().Close()
+		}, 0, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			terminal := execToTerminal(t)
+			server := newShellServer(t, func(conn *websocket.Conn) {
+				_, payload, err := conn.ReadMessage()
+				if err != nil {
+					return
+				}
+				sentinel := string(payload[strings.Index(string(payload), "__FUTROU_EXIT_"):])
+				tc.serve(conn, sentinel[:strings.Index(sentinel, ":")])
+			})
+			var err error
+			captureStdout(t, func() { _, err = runExecTimeout(server.wsURL(), "tok", "htop", tc.timeout) })
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, want error: %v", err, tc.wantErr)
+			}
+			for _, want := range undo {
+				if !strings.Contains(terminal.String(), want) {
+					t.Errorf("the terminal was not given %q: %q", want, terminal.String())
+				}
+			}
+		})
+	}
+}
+
+// Piped to a file or another program, exec prints exactly what the command printed: no sequences of its own.
+func TestExecWritesNoTerminalSequencesWhenItDoesNotPrintToATerminal(t *testing.T) {
+	server := newShellServer(t, func(conn *websocket.Conn) {
+		_, payload, _ := conn.ReadMessage()
+		sentinel := string(payload[strings.Index(string(payload), "__FUTROU_EXIT_"):])
+		sentinel = sentinel[:strings.Index(sentinel, ":")]
+		conn.WriteMessage(websocket.TextMessage, []byte("hello\r\n"+sentinel+":0\r\n"))
+	})
+	var out string
+	out = captureStdout(t, func() { runExecTimeout(server.wsURL(), "tok", "echo hello", 0) })
+	if out != "hello\n" {
+		t.Fatalf("output = %q", out)
 	}
 }

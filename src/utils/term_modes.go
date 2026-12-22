@@ -3,6 +3,7 @@ package utils
 import (
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // TermModes follows the terminal modes a remote program switches on in the local terminal
@@ -12,8 +13,12 @@ import (
 // sequences typed into it, and a sequence cut in half by the drop is cancelled instead of
 // swallowing what follows. Nothing is changed for a mode the remote never touched, so a
 // normal exit leaves the screen as it is.
+//
+// It is safe to use from several goroutines: the output is read on one, and a signal handler may Reset.
 type TermModes struct {
-	state      int // 0 text, 1 after ESC, 2 inside CSI, 3 inside a string (OSC, DCS, ...), 4 ESC inside a string
+	mu         sync.Mutex
+	last       byte // the last byte of output, 0 before any
+	state      int  // 0 text, 1 after ESC, 2 inside CSI, 3 inside a string (OSC, DCS, ...), 4 ESC inside a string
 	marker     byte
 	params     []byte
 	modes      map[int]bool // private modes (CSI ? n h/l) the remote set or reset
@@ -24,9 +29,22 @@ const maxCSIParams = 64
 
 // Feed reads output that is being written to the terminal. Sequences may be split across calls.
 func (t *TermModes) Feed(p []byte) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	for _, b := range p {
 		t.feedByte(b)
 	}
+	if len(p) > 0 {
+		t.last = p[len(p)-1]
+	}
+}
+
+// AtLineStart reports whether the cursor is at the start of a line as far as the output read tells: nothing was
+// written yet, or the last thing written was a line break.
+func (t *TermModes) AtLineStart() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.last == 0 || t.last == '\n' || t.last == '\r'
 }
 
 func (t *TermModes) feedByte(b byte) {
@@ -107,6 +125,8 @@ var resetModes = []int{1000, 1001, 1002, 1003, 1004, 1005, 1006, 1015, 1016, 200
 
 // Reset returns what to write to the terminal to undo what the remote left behind, and forgets it.
 func (t *TermModes) Reset() []byte {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	var out strings.Builder
 	if t.state != 0 {
 		out.WriteByte(0x18) // cancels a sequence that was cut off

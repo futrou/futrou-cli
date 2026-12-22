@@ -230,8 +230,7 @@ var openPickerTerminal = func() (*pickerTerminal, error) {
 	if !utils.IsTerminal(os.Stdout) || !term.IsTerminal(int(os.Stdin.Fd())) {
 		return nil, nil
 	}
-	fd := int(os.Stdin.Fd())
-	state, err := term.MakeRaw(fd)
+	raw, err := utils.EnterRawTerminal(int(os.Stdin.Fd()), os.Stdout, nil) // also makes a Windows console understand the sequences
 	if err != nil {
 		return nil, err
 	}
@@ -239,5 +238,5 @@ var openPickerTerminal = func() (*pickerTerminal, error) {
 	if err != nil {
 		width, height = 0, 0
 	}
-	return &pickerTerminal{in: os.Stdin, out: os.Stdout, width: width, height: height, restore: func() { term.Restore(fd, state) }}, nil
+	return &pickerTerminal{in: os.Stdin, out: os.Stdout, width: width, height: height, restore: raw.Restore}, nil
 }

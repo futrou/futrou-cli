@@ -11,6 +11,11 @@ import (
 )
 
 func Execute() {
+	// cmd.exe and PowerShell in the classic console print colors and spinners as text until asked to understand them
+	for _, f := range []*os.File{os.Stdout, os.Stderr} {
+		_, restore := utils.EnableVirtualTerminal(f)
+		defer restore()
+	}
 	app := newApp()
 	if err := runApp(app, os.Args); err != nil {
 		printError(err)

@@ -122,3 +122,24 @@ func TestTermModesSurviveAnyInput(t *testing.T) {
 		}
 	}
 }
+
+func TestTermModesAtLineStart(t *testing.T) {
+	for name, tc := range map[string]struct {
+		output string
+		want   bool
+	}{
+		"nothing yet":  {"", true},
+		"a full line":  {"hello\r\n", true},
+		"carriage ret": {"hello\r", true},
+		"a prompt":     {"user@host:~$ ", false},
+		"a sequence":   {"\x1b[?25l", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var m TermModes
+			m.Feed([]byte(tc.output))
+			if got := m.AtLineStart(); got != tc.want {
+				t.Fatalf("AtLineStart() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

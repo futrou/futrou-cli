@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	"golang.org/x/term"
 )
 
 // shellKeys reads the keyboard for as long as the shell is used and sends it to the
@@ -20,12 +19,13 @@ type shellKeys struct {
 	conn          *websocket.Conn
 	state         escapeState
 	disconnecting bool
-	left          chan struct{} // closed once the user typed "~."
-	interrupted   chan struct{} // gets a value when Ctrl+C is typed while there is no connection
-	line          []byte        // what was typed on the current line, to notice "exit"
-	exitTyped     time.Time     // when "exit", "logout" or Ctrl+D on an empty line was last sent
-	lastCtrlC     time.Time     // when Ctrl+C was last typed on a live connection
-	holding       bool          // there is no shell ready to type into
+	forceExit     func(code int) // gives the terminal back and ends the process; nil: just ends it
+	left          chan struct{}  // closed once the user typed "~."
+	interrupted   chan struct{}  // gets a value when Ctrl+C is typed while there is no connection
+	line          []byte         // what was typed on the current line, to notice "exit"
+	exitTyped     time.Time      // when "exit", "logout" or Ctrl+D on an empty line was last sent
+	lastCtrlC     time.Time      // when Ctrl+C was last typed on a live connection
+	holding       bool           // there is no shell ready to type into
 	pending       utils.PendingInput
 	keep          bool   // leaving keeps the shell running (--attach)
 	sent          []byte // the end of what was sent to the session, to send again what did not arrive
@@ -148,8 +148,13 @@ func (k *shellKeys) track(b byte) {
 // is still in flight, it exits at once in case the close hangs.
 func (k *shellKeys) leave(stdin *os.File) {
 	if k.disconnecting {
-		term.Restore(int(stdin.Fd()), nil)
-		os.Exit(130)
+		// the terminal is given back by whoever put it in raw mode before the process ends
+		if k.forceExit != nil {
+			k.forceExit(130)
+		} else {
+			exitNow(130)
+		}
+		return
 	}
 	k.disconnecting = true
 	close(k.left)

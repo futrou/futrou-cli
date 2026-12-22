@@ -16,7 +16,6 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/urfave/cli/v2"
-	"golang.org/x/term"
 )
 
 const shellMaxReconnects = 3
@@ -124,15 +123,20 @@ func runShell(wsURL, token string, state *shellState) error {
 		return fmt.Errorf("shell requires an interactive terminal")
 	}
 
-	fd := int(os.Stdin.Fd())
-	oldState, err := term.MakeRaw(fd)
+	// The terminal is given back whichever way the shell ends: it returns, panics, gets SIGTERM or SIGHUP, or
+	// exits at once on a second Ctrl+C. What the remote switched on (htop's screen, mouse reports) is undone with it.
+	raw, err := utils.EnterRawTerminal(int(os.Stdin.Fd()), os.Stdout, state.termModes())
 	if err != nil {
 		return fmt.Errorf("entering raw terminal mode: %w", err)
 	}
-	defer term.Restore(fd, oldState)
+	raw.SetExit(exitNow)
+	defer raw.Restore()
+	defer raw.Recover()
+	defer raw.RestoreOnSignals()()
 
 	keys := newShellKeys(os.Stdin)
 	keys.keep = state.attach
+	keys.forceExit = raw.ExitNow
 	return runShellWith(wsURL, token, keys, state)
 }
 
@@ -147,7 +151,7 @@ func runShellWith(wsURL, token string, keys *shellKeys, state *shellState) error
 	if err != nil {
 		return err
 	}
-	modes := &utils.TermModes{}
+	modes := state.termModes()
 	quickLosses := 0
 	restarts := 0
 	worked := false              // a shell was open at some point: from then on the session is worth keeping

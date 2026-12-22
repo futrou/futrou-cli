@@ -3,6 +3,7 @@ package commands
 import (
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -266,5 +267,39 @@ func TestShellKeepsTheTypedLineAcrossAReconnect(t *testing.T) {
 	}
 	if !strings.Contains(out, "\r\x1b[2Knew$ ") {
 		t.Fatalf("the new prompt must be drawn over the old line, got %q", out)
+	}
+}
+
+// A second Ctrl+C while the first is still closing the connection ends the process at once. It used to call
+// term.Restore with no state, which panics, in raw mode: the terminal stayed raw and the stack trace was unreadable.
+func TestSecondLeaveEndsThroughTheTerminalGuardWithoutPanicking(t *testing.T) {
+	withPipedStdin(t)
+	keys := newShellKeys(os.Stdin)
+	exits := make(chan int, 2)
+	keys.forceExit = func(code int) { exits <- code }
+	keys.mu.Lock()
+	keys.leave(os.Stdin)
+	keys.leave(os.Stdin)
+	keys.mu.Unlock()
+	select {
+	case code := <-exits:
+		if code != 130 || len(exits) != 0 {
+			t.Fatalf("exit code %d, want one exit with 130", code)
+		}
+	default:
+		t.Fatal("the second leave must end the process")
+	}
+}
+
+func TestSecondLeaveWithoutAGuardStillEnds(t *testing.T) {
+	withPipedStdin(t)
+	exited := recordExit(t)
+	keys := newShellKeys(os.Stdin)
+	keys.mu.Lock()
+	keys.leave(os.Stdin)
+	keys.leave(os.Stdin)
+	keys.mu.Unlock()
+	if got := atomic.LoadInt32(exited); got != 130 {
+		t.Fatalf("exit code = %d, want 130", got)
 	}
 }

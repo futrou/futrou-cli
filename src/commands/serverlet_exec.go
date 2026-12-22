@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"futrou-cli/src/utils"
+	"io"
 	"math/rand"
 	"os"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/urfave/cli/v2"
+	"golang.org/x/term"
 )
 
 var execCommand = &cli.Command{
@@ -141,6 +143,16 @@ func runExecTimeout(wsURL, token, command string, timeout time.Duration) (int, e
 	}
 	defer conn.Close()
 
+	// What the command prints goes to the terminal as it is, so a program that switches the terminal's modes
+	// (htop, less, vim: the alternate screen, mouse reports) would leave them on. They are undone when exec ends,
+	// however it ends: it finishes, times out, fails, or is stopped with Ctrl+C or a kill.
+	modes := &utils.TermModes{}
+	if terminal, done := execTerminal(); terminal != nil {
+		defer done()
+		defer func() { _, _ = terminal.Write(modes.Reset()) }()
+		defer utils.ResetModesOnSignals(terminal, modes, exitNow)()
+	}
+
 	var timedOut atomic.Bool
 	if timeout > 0 {
 		timer := time.AfterFunc(timeout, func() {
@@ -158,7 +170,7 @@ func runExecTimeout(wsURL, token, command string, timeout time.Duration) (int, e
 		return 0, fmt.Errorf("sending command: %w", err)
 	}
 
-	code, err := pumpExec(conn, sentinel)
+	code, err := pumpExec(conn, sentinel, modes)
 	if err != nil {
 		if timedOut.Load() {
 			return 0, fmt.Errorf("%w (%s)", errExecTimeout, timeout)
@@ -168,10 +180,24 @@ func runExecTimeout(wsURL, token, command string, timeout time.Duration) (int, e
 	return code, nil
 }
 
+// execTerminal is where the terminal sequences that undo what a command switched on go: the terminal exec prints
+// to, or nil when its output goes to a file or a pipe (it is left exactly as the command printed it). Tests replace it.
+// On Windows the console is asked to understand escape sequences first; done puts it back.
+var execTerminal = func() (terminal io.Writer, done func()) {
+	if !term.IsTerminal(int(os.Stdout.Fd())) {
+		return nil, nil
+	}
+	ok, restore := utils.EnableVirtualTerminal(os.Stdout)
+	if !ok {
+		return nil, nil // plain text only: a sequence would be printed as it is
+	}
+	return os.Stdout, restore
+}
+
 // pumpExec reads the shell's output stream until it finds a line containing
 // "sentinel:<exit code>", writing everything else to stdout as it arrives.
 // It returns the parsed exit code.
-func pumpExec(conn *websocket.Conn, sentinel string) (int, error) {
+func pumpExec(conn *websocket.Conn, sentinel string, modes *utils.TermModes) (int, error) {
 	var pending strings.Builder
 
 	// A command may be silent for minutes; only a dead connection ends it.
@@ -199,6 +225,7 @@ func pumpExec(conn *websocket.Conn, sentinel string) (int, error) {
 			continue
 		}
 
+		modes.Feed(data)
 		pending.WriteString(string(data))
 		buf := pending.String()
 

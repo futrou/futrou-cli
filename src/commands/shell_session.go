@@ -57,6 +57,15 @@ type shellState struct {
 	received int64  // bytes of its output that reached this terminal
 	attach   bool   // joined with --attach: leaving keeps the shell, and only this shell will do
 	target   shellTarget
+	modes    *utils.TermModes // what the remote switched on in this terminal; shared with the guard that gives it back
+}
+
+// termModes is what the remote switched on in the terminal, followed for the whole session.
+func (s *shellState) termModes() *utils.TermModes {
+	if s.modes == nil {
+		s.modes = &utils.TermModes{}
+	}
+	return s.modes
 }
 
 // dialURL is the shell's URL asking for a new session, or for the one the terminal had.
