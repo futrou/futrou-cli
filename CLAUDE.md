@@ -27,7 +27,7 @@ declarative `futrou.json` model in `src/config/`, its validators in
   A renamed flag keeps its old name as a **hidden** flag (see `firstSet`), as for aliases.
 - `--project` is always the Cloud project. `deploy`/`down`/`config` pick a config file with `--project-name` (`-p`).
 - CLI login and credentials (`~/.futrou/cli.json`) are in `src/cliconfig`; the `futrou.json` model is in `src/config`.
-- Project run folders are constants (`constants.BuildDir`, `CacheDir`, `StaticoDir`, `TmpDir`, `DebugDir`) with helpers
+- Project run folders are constants (`constants.BuildDir`, `CacheDir`, `StaticoDir`) with helpers
   such as `utils.BuildDir(base)`; never write the names as string literals (a test checks it).
 - API types in `src/api/types.go` are generated from `https://api.futrou.com/v2/openapi.json`
   (`make build-types`). Do not edit them by hand.
@@ -88,6 +88,17 @@ declarative `futrou.json` model in `src/config/`, its validators in
   resources: a deploy only matches names within its own project (`inProject`).
 - A doc comment goes directly above its function; check this when inserting code between them.
 
+## Deployer structure
+
+- `deployer.go` holds the generic planner; every type of resource has its own `plan_<type>.go` (`plan_serverlet.go`, `plan_dns.go`,
+  `plan_proxy.go`, `plan_storage.go`, `plan_statico.go`, `plan_network.go`, `plan_cron.go`, and `plan_project.go` for the project itself)
+  with its `resourceSpec` and a test file named after it. What only some types need is a hook of the spec (`prepare`, `take`, `fields`,
+  `equivalent`, `onCreate`, `onUpdate`, `afterItem`), never a `spec.resource == "..."` branch in `deployer.go`. A new type is a new `plan_<type>.go`
+  added to `resources`; `assertResourcePlanned` (in `deployer_test.go`) runs the create/unchanged/update/delete checks for it.
+- The API refuses a list that names neither `workspaceId` nor `projectId`: use `listWorkspaceResources` / `listQuery` / `lookupWorkspace`, never an unscoped list.
+  The test API of `commands/root_scope_test.go` refuses them like the real one; every read command is run against it with and without `--workspace` / `--project`.
+- `exec` ends the process through `exitNow` (tests replace it); `--timeout` exits 124. The sentinel is on a line of its own after the command.
+
 ## Statico (static websites)
 
 - Types: `Statico` is a website and `StaticoVersion` one deploy that can be activated (`src/statico`).
@@ -112,7 +123,7 @@ declarative `futrou.json` model in `src/config/`, its validators in
 ## Install and build commands
 
 - Top-level `commands` (`install`, `build`, `dev`, `start`; `Config.Commands`; read with `cfg.Install()` etc.) and the older `installCommand` / `buildCommand` strings, which `commands.*` wins over. `futrou dev` / `futrou start` (`commands/run.go`) run `commands.dev` / `commands.start` after the install. `--skip-install` / `--skip-build` skip them. `runProjectCommands` (`commands/build.go`) runs them with
-  `utils.RunShell` (sh -c, cmd /C on Windows) in `Config.BaseDir()`, streaming stdout/stderr, in `deploy` (after validation,
+  `utils.RunShellEnv` (sh -c, cmd /C on Windows) in `Config.BaseDir()`, streaming stdout/stderr, in `deploy` (after validation,
   before login) and `statico upload` (before anything). The install is remembered in `<config folder>/.futrou/cache/done-commands.json`
   (`utils.CommandDone`), keyed by the command, only after it succeeded; the build runs every time, also with
   `--dry-run`. A failure stops the deploy before any API request. JSON mode sends their output to stderr.
@@ -141,8 +152,15 @@ declarative `futrou.json` model in `src/config/`, its validators in
 ## Before every commit
 
 - `make build` and `make test` must both pass. Fix failures instead of committing around them.
-- Commit messages are short and imperative. **Do not add a `Co-Authored-By` line** (or any
-  other co-author/attribution trailer) to commits.
+- **HARD RULE: every commit subject starts with its type, then ` - `, then the real message**, as in Futrou Cloud
+  (`Feat - add exec --timeout`, `Fix - list resources in the workspace`, `Test - cover the log parameters`). Types: `Feat` (new
+  feature or behaviour), `Fix` (bug fix), `Perf`, `Refactor`, `Docs`, `Test`, `Build` (build, CI, dependencies, release),
+  `Chore` (everything else, such as removing unused code). One type per commit: split a commit that is both a feature and a
+  fix. The message says what changed for the user, short and imperative, not "update stuff". Check the subject before every
+  `git commit`: one without a type is wrong.
+- Never name dependencies or their versions in a commit message; write what it means (`Build - security fixes and upgrades of 3 dependencies`).
+- Build, test and commit once per finished piece of work, not per tweak: one commit for the whole piece.
+- **Do not add a `Co-Authored-By` line** (or any other co-author/attribution trailer) to commits.
 
 ## Locks
 
