@@ -640,3 +640,84 @@ func TestCommandJobsRunTheProjectCommandOnceAndOverridePerService(t *testing.T) 
 		t.Fatalf("dev = %s", got)
 	}
 }
+
+// schemaOptionNames are the names of every option the JSON Schema of futrou.json knows, at any depth.
+func schemaOptionNames(t *testing.T) map[string]bool {
+	t.Helper()
+	var schema map[string]interface{}
+	data, err := json.Marshal((&Config{}).ToJSONSchema())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &schema); err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	var walk func(node interface{})
+	walk = func(node interface{}) {
+		switch v := node.(type) {
+		case map[string]interface{}:
+			if properties, ok := v["properties"].(map[string]interface{}); ok {
+				for name := range properties {
+					names[name] = true
+				}
+			}
+			for _, child := range v {
+				walk(child)
+			}
+		case []interface{}:
+			for _, child := range v {
+				walk(child)
+			}
+		}
+	}
+	walk(schema)
+	return names
+}
+
+// exampleKeys are the keys used anywhere in an example, in objects and in the items of lists.
+func exampleKeys(node interface{}, keys map[string]bool) map[string]bool {
+	switch v := node.(type) {
+	case map[string]interface{}:
+		for key, child := range v {
+			keys[key] = true
+			exampleKeys(child, keys)
+		}
+	case []interface{}:
+		for _, child := range v {
+			exampleKeys(child, keys)
+		}
+	}
+	return keys
+}
+
+// A new option of the model must be shown in the examples, which are what people copy: this fails until it is.
+func TestExamplesSetEveryOptionOfTheSchema(t *testing.T) {
+	notSet := map[string]string{
+		"id": "set by Cloud", "createdAt": "set by Cloud", "updatedAt": "set by Cloud", "startedAt": "set by Cloud", "status": "set by Cloud",
+		"arch": "set by Cloud", "isVerified": "set by Cloud", "displayName": "set by Cloud", "workspaceId": "taken from workspace and project",
+		"projectId": "taken from workspace and project", "locks": "kept in the lock file",
+		"installCommand": "older spelling of commands.install", "buildCommand": "older spelling of commands.build",
+		"template": "metadata of the template store, not used by the CLI",
+		"domain":   "the key of a proxy or a DNS zone in the keyed form the examples use",
+	}
+	raw, err := os.ReadFile("../../examples/futrou.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var example interface{}
+	if err := json.Unmarshal(raw, &example); err != nil {
+		t.Fatal(err)
+	}
+	used := exampleKeys(example, map[string]bool{}) // the file as written: loading drops options that equal their defaults
+	for name := range schemaOptionNames(t) {
+		if _, skipped := notSet[name]; !skipped && !used[name] {
+			t.Errorf("examples/futrou.json (and the yaml and mjs) should set the option %q", name)
+		}
+	}
+	for name := range notSet {
+		if !schemaOptionNames(t)[name] {
+			t.Errorf("%q is no option of the schema any more: take it out of the list of options the examples leave out", name)
+		}
+	}
+}
