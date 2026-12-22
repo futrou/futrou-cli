@@ -1,11 +1,20 @@
 ---
 name: futrou-cli
-description: Use when working with Futrou Cloud — deploying serverlets, managing proxies, DNS, storage, networks, projects, or calling the Futrou REST API directly.
+description: Use when working with Futrou Cloud or the futrou CLI — deploying a project from futrou.json/yaml, managing serverlets, proxies, DNS, storage, networks, crons, static websites (statico), projects and servers, reading logs and metrics, running a shell or exec in a serverlet, or calling the Futrou REST API directly.
 ---
 
 # Futrou Cloud Skill
 
-Futrou Cloud lets you run containerised workloads (serverlets), manage HTTP/TCP proxies, DNS zones, private networks, persistent storage, and projects — all from the CLI or REST API.
+Futrou Cloud lets you run containerised workloads (serverlets), manage HTTP/TCP/UDP proxies, DNS zones, private networks, persistent storage, crons, static websites and projects — all from the CLI or REST API.
+
+What the CLI does:
+
+- **Deploys a project from a file** (`futrou up`): `futrou.json`, `futrou.yaml`, a JS/TS config or a Docker Compose file describes the resources, the CLI prints a Terraform-style plan and applies it after you confirm. `futrou down` removes it again.
+- **Manages every resource directly** with the same verbs everywhere: `ls`, `show`, `create`, `update`, `rm`, `metrics`, `logs`.
+- **Reads logs and metrics** of serverlets, proxies (and their WAF), DNS zones, storages, crons and servers.
+- **Opens a shell or runs a command** in a serverlet or on a server (`shell`, `exec`).
+- **Publishes static websites** (`statico upload`), sending only the files that changed.
+- **Validates configs** against a JSON Schema (`futrou config schema`, `https://futrou.com/futrou.schema.json`).
 
 ## Installation
 
@@ -54,7 +63,22 @@ Credentials are stored in `~/.futrou/cli.json`. The env var `FUTROU_API_TOKEN` a
 | **Cron** | An HTTP call on a schedule (free) |
 | **Region** | Where resources run; set once per project with the top-level `region` |
 | **Project** | Logical grouping for serverlets, crons, and variables |
+| **Workspace** | The account that owns projects, servers and limits; the CLI works in the one chosen at login |
+| **Statico** | A static website; every upload is a version that can be served or rolled back |
 | **DNS** | DNS zone management |
+
+---
+
+## Working with the CLI
+
+- **Workspace and project.** Commands work in the workspace chosen at login (`futrou switch` changes it), or the `workspace` of the config in the current folder. Listings and name lookups cover **every project** of it; `--project`/`-p` narrows them to one, `--workspace`/`-w` picks another workspace. `create` puts a resource in the project `default` (created when missing) or in `--project`. Projects, servers and `limits` belong to the workspace and take only `--workspace`. On `up`, `down` and `config`, `-p` is `--project-name` (which config file to use).
+- **Names or IDs.** Every command takes a name (a domain for proxies and DNS zones) or an ID. When several resources share a name the command lists their IDs and asks for one. `create`, `update`, `rm`, `show` and `metrics` take several names or IDs at once.
+- **Output.** Text for people; `--log-format json` (or `FUTROU_LOG_FORMAT=json`) for scripts and agents. Results go to stdout, warnings and errors to stderr, so redirecting stdout captures only the results. A failing command exits non-zero, and `exec` exits with the exit code of its command. Flags can come before or after the values; everything after `--` is a value.
+- **Deploying.** Write the config, check it with `futrou config -f futrou.yaml` (validates and prints it as JSON), look at the changes with `futrou plan`, apply them with `futrou up` (it asks `[y/N]`; `-y` or `CI=true` skips the question), remove everything with `futrou down`. `futrou up --destroy` deletes only what the config declares. A config can be started from `futrou init config`, or from what exists with `futrou config pull --project <name>`.
+- **Schema.** `futrou config schema` prints the JSON Schema of the config, published at `https://futrou.com/futrou.schema.json`. Put `"$schema": "https://futrou.com/futrou.schema.json"` in a JSON config, or `# yaml-language-server: $schema=https://futrou.com/futrou.schema.json` on top of a YAML one, for completion and checks in editors. Every option is in the examples below and in `examples/` (see `examples/README.md`).
+- **Local config follows changes.** After a command changes a resource, the JSON or YAML config of the current folder is refreshed from Cloud (`config pull`); JS/TS configs and Compose files are never rewritten.
+- **Authentication in CI.** Set `FUTROU_API_TOKEN` (or pass `--api-token`); nothing is stored and no browser opens.
+- **Logs, metrics, shell, exec** work on the same names: see the sections below, and `futrou <resource> --help` for the flags and examples of every command.
 
 ---
 
@@ -138,7 +162,11 @@ Describe the project in `futrou.json`, `futrou.js`/`.cjs`/`.mjs`/`.ts` or `futro
       "defaultFile": "/index.html",
       "defaultStatus": 200,
       "fallbackFile": "/404.html",
-      "fallbackStatus": 404
+      "fallbackStatus": 404,
+      "redirects": [
+        { "from": "/old", "to": "/new", "statusCode": 301 },
+        { "to": "/maintenance.html" }
+      ]
     }
   },
   "serverlets": {
@@ -217,7 +245,16 @@ Describe the project in `futrou.json`, `futrou.js`/`.cjs`/`.mjs`/`.ts` or `futro
       "preserveHost": true,
       "preservePath": true,
       "preserveQuery": true,
-      "verifyTls": true
+      "verifyTls": true,
+      "rules": [
+        {
+          "if": { "host": "www.example.com", "path": "/old/*", "method": "get" },
+          "then": [
+            { "type": "redirect", "from": "/old/*", "to": "/new", "statusCode": 301 },
+            { "type": "setResponseHeader", "key": "X-Frame-Options", "value": "DENY" }
+          ]
+        }
+      ]
     }
   },
   "dns": {
@@ -323,6 +360,11 @@ statico:
     defaultStatus: 200
     fallbackFile: /404.html
     fallbackStatus: 404
+    redirects: # in order, before those of a _redirects file; `from` is optional (default: every path)
+      - from: /old
+        to: /new
+        statusCode: 301
+      - to: /maintenance.html
 
 serverlets:
   db:
@@ -384,6 +426,19 @@ proxies:
     preservePath: true
     preserveQuery: true
     verifyTls: true
+    rules: # routing rules: when `if` matches (host, port, path, method), every action in `then` is applied
+      - if:
+          host: www.example.com
+          path: /old/*
+          method: get
+        then:
+          - type: redirect # redirect, rewrite, setResponseHeader, setRequestHeader, deleteResponseHeader or deleteRequestHeader
+            from: /old/*
+            to: /new
+            statusCode: 301
+          - type: setResponseHeader
+            key: X-Frame-Options
+            value: DENY
 
 dns:
   example.com: # the key is the domain
@@ -475,7 +530,11 @@ export default {
       "defaultFile": "/index.html",
       "defaultStatus": 200,
       "fallbackFile": "/404.html",
-      "fallbackStatus": 404
+      "fallbackStatus": 404,
+      "redirects": [
+        { "from": "/old", "to": "/new", "statusCode": 301 },
+        { "to": "/maintenance.html" }
+      ]
     }
   },
   "serverlets": {
@@ -554,7 +613,16 @@ export default {
       "preserveHost": true,
       "preservePath": true,
       "preserveQuery": true,
-      "verifyTls": true
+      "verifyTls": true,
+      "rules": [
+        {
+          "if": { "host": "www.example.com", "path": "/old/*", "method": "get" },
+          "then": [
+            { "type": "redirect", "from": "/old/*", "to": "/new", "statusCode": 301 },
+            { "type": "setResponseHeader", "key": "X-Frame-Options", "value": "DENY" }
+          ]
+        }
+      ]
     }
   },
   "dns": {
@@ -636,7 +704,7 @@ Commands use singular names with `ls`/`rm`. The older plural names (`serverlets`
 
 ```bash
 futrou serverlet ls                            # all projects of the default workspace; --project <name> narrows it
-futrou serverlet show <name|id>                     # also: get, inspect
+futrou serverlet show <name|id>
 futrou serverlet create my-app                 # only the name: Cloud sets the image, size and the rest
 futrou serverlet create my-app --image nginx:latest --cpu 0.5 --ram 512M   # --ram: MB, or 512MiB, 2G, ...
 futrou serverlet update <name|id> --image nginx:1.25
@@ -672,8 +740,8 @@ futrou serverlet metrics --logs <name|id>     # how many lines and bytes its log
 ### Logs
 
 ```bash
-futrou logs web                          # serverlet logs, by name or ID; streams live by default
-futrou logs web                         # print once and exit
+futrou logs web                          # serverlet logs, by name or ID: printed once, then it exits
+futrou logs --live web                   # keep following new entries until interrupted
 futrou logs --tail -t proxy app.example.com  # only the most recent entries
 futrou logs --instance <instance-id> web # one serverlet instance
 futrou logs -t proxy app.example.com     # also: waf, dns, storage, server, cron
@@ -682,6 +750,33 @@ futrou logs --limit 100 --search error --start-at 2026-01-01T00:00:00Z web
 ```
 
 Every resource also has its own `logs` command with the same flags, for example `futrou proxy logs <name|id>`, `futrou dns logs --tail <name|id>`, `futrou storage logs <name|id>` and `futrou serverlet logs <id>`. `--tail` uses the API's recent-logs endpoint where there is one (proxy, waf, dns, storage, cron); otherwise it keeps the last 100 entries. `--live` polls every 2 seconds and prints only new entries until interrupted; without it the logs are printed once and the command exits. `futrou proxy logs tail <name|id>` and `futrou dns logs tail <name|id>` print the recent entries once. `futrou proxy logs --waf <name|id>` (or `futrou logs -t waf <domain>`) shows what the proxy's WAF blocked.
+
+### Metrics
+
+Every resource with numbers has a `metrics` command (serverlets, instances, proxies, DNS zones, storages, networks, crons, servers), answering one block per window (1h, 24h, 7d, 30d).
+
+```bash
+futrou serverlet metrics <name|id>
+futrou serverlet metrics --logs <name|id>    # how many lines and bytes its logs took (also: proxy, cron)
+futrou proxy metrics <name|id>
+futrou proxy metrics --waf <name|id>         # what the WAF blocked, with the countries it came from
+futrou server metrics <name|id>
+```
+
+### Shell and exec
+
+```bash
+futrou serverlet shell <name|id>                  # interactive; a lost connection is resumed in the same shell
+futrou serverlet shell <name|id> --detached       # start a shell nobody is attached to; prints its shellId
+futrou serverlet shell --attach <shell-id>        # connect to it later (kept for an hour while nobody is attached)
+futrou serverlet exec <name|id> -- ls -la         # run one command and exit with its exit code
+futrou serverlet exec <name|id> --instance <instance-id> -- uptime
+futrou serverlet exec <name|id> --timeout 30s -- ./migrate.sh   # exit 124 if it is still running after 30 s
+futrou server shell <name|id>                     # the same for the machine itself
+futrou server exec <name|id> --timeout 1m -- df -h
+```
+
+`exec` passes the words after `--` to the remote shell as the local shell split them, each quoted, so `-- sh -c 'echo "$HOME" | tr a-z A-Z'` runs `sh` with that script, and `$HOME` is the remote one. One word is a shell script as written (`-- 'ls | head'`). Put the flags of `exec` before the `--`. The output is the shell's, so it includes the echoed command; use the exit code for scripts.
 
 ### Networks
 
@@ -763,7 +858,7 @@ A statico website serves a folder of files (single or multi page) from `statico-
 
 **Pages.** (`htmlToFolders`, on by default.) Every `page.html` or `page.htm` is also copied as `page/index.html` (and `index.htm` as `index.html`) unless that path exists, so a proxy serves `/page` (`htmlToFolders: false` or `--html-to-folders=false` turns it off). A `_redirects` file at the root of the website uses the syntax of [Cloudflare Pages](https://developers.cloudflare.com/pages/configuration/redirects/): `source destination [status]` per line, `#` comments, `:name` placeholders, a `*` splat used as `:splat`, status 301, 302 (default), 303, 307 or 308. It sets the redirects of the version after the version is created and is not uploaded; lines that cannot be converted (status 200 proxying, queries in the source) are reported as warnings and skipped. Prefer the `_redirects` file; `redirects` in `futrou.json` (`{"from": "/old", "to": "/new", "statusCode": 301}`, `from` optional) is also accepted and comes first.
 
-**Staging.** The selected files are copied to `.futrou/statico/<name>/<version>` next to the config and uploaded from there, so a file edited during the upload cannot make a half-new version. `.futrou` is cleared at the start of every `deploy` and `statico deploy` (its `cache` folder, with the hashes and the install record, is kept; `.futrou` is made only when needed and ignores itself), and the staged files are removed when the upload worked; after a failure they stay for inspection. A terminal shows the batch being sent with a percentage per file and a total; otherwise each file is printed as it starts and finishes, with the total so far.
+**Staging.** The selected files are copied to `.futrou/statico/<name>/<version>` next to the config and uploaded from there, so a file edited during the upload cannot make a half-new version. `.futrou` is cleared at the start of every `up` and `statico upload` (its `cache` folder, with the hashes and the install record, is kept; `.futrou` is made only when needed and ignores itself), and the staged files are removed when the upload worked; after a failure they stay for inspection. A terminal shows the batch being sent with a percentage per file and a total; otherwise each file is printed as it starts and finishes, with the total so far.
 
 A website declared under `statico` in `futrou.json` is uploaded by `futrou up` every time (the plan shows what changes: a change of the files or of how the website answers; nothing happens when the served version already has exactly these files and answers). `futrou statico upload` with no `--include` uses the declared selection.
 
@@ -783,7 +878,7 @@ futrou statico show docs
 futrou statico rm docs
 ```
 
-`futrou statico upload` (the older `deploy` and `up` still work) is the only upload command: it creates the website on the first run, finds it on later ones, compares the files with the served version and sends only what changed. With no name it uses the one website `futrou.json` declares, else the name of the current folder; with no `--include` it uses the declared selection, else the whole folder at the root. `--include SOURCE[:DESTINATION]` and `--exclude SOURCE` are repeatable: includes run in the order given, then the excludes (the same as `SOURCE: false`). Other options: `--version <name>`, `--empty`, `--activate=false`, `--html-to-folders=false`, `--default-file`, `--default-status`, `--fallback-file`, `--fallback-status` (a single page app: `--fallback-file /index.html --fallback-status 200`), `--dry-run`, and `--region` and `--public=false` for a website the deploy creates. `futrou statico version ls` lists the versions and `futrou statico version activate --version <name>` serves one (`versions` and `activate` still work).
+`futrou statico upload` (the older `deploy` and `up` still work) is the only upload command: it creates the website on the first run, finds it on later ones, compares the files with the served version and sends only what changed. With no name it uses the one website `futrou.json` declares, else the name of the current folder; with no `--include` it uses the declared selection, else the whole folder at the root. `--include SOURCE[:DESTINATION]` and `--exclude SOURCE` are repeatable: includes run in the order given, then the excludes (the same as `SOURCE: false`). Other options: `--version <name>`, `--empty`, `--activate=false`, `--html-to-folders=false`, `--default-file`, `--default-status`, `--fallback-file`, `--fallback-status` (a single page app: `--fallback-file /index.html --fallback-status 200`), and `--region` and `--public=false` for a website the upload creates (`futrou plan` shows what a deploy would upload). `futrou statico version ls` lists the versions and `futrou statico version activate --version <name>` serves one (`versions` and `activate` still work).
 
 ### DNS
 
@@ -834,12 +929,13 @@ futrou server show <name|id>
 futrou server create --name edge-1 --region <region-id>
 futrou server update <name|id> --name edge-2
 futrou server rm <name|id>
-futrou server logs <name|id>
+futrou server logs <name|id>                       # the node's own output
+futrou server logs <name|id> --type proxy --id <proxy-id>   # also: stderr, dns, waf, storage, or a resource type
 futrou server metrics <name|id>
 futrou server shell <name|id>
 futrou server shell <name|id> --detached
 futrou server shell --attach <shell-id>
-futrou server exec <name|id> -- ls -la
+futrou server exec <name|id> --timeout 1m -- ls -la
 ```
 
 ### Other

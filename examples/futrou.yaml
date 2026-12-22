@@ -55,6 +55,11 @@ statico:
     defaultStatus: 200
     fallbackFile: /404.html
     fallbackStatus: 404
+    redirects: # in order, before those of a _redirects file; `from` is optional (default: every path)
+      - from: /old
+        to: /new
+        statusCode: 301
+      - to: /maintenance.html
 
 serverlets:
   db:
@@ -116,6 +121,19 @@ proxies:
     preservePath: true
     preserveQuery: true
     verifyTls: true
+    rules: # routing rules: when `if` matches (host, port, path, method), every action in `then` is applied
+      - if:
+          host: www.example.com
+          path: /old/*
+          method: get
+        then:
+          - type: redirect # redirect, rewrite, setResponseHeader, setRequestHeader, deleteResponseHeader or deleteRequestHeader
+            from: /old/*
+            to: /new
+            statusCode: 301
+          - type: setResponseHeader
+            key: X-Frame-Options
+            value: DENY
 
 dns:
   example.com: # the key is the domain

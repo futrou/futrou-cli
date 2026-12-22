@@ -61,22 +61,39 @@ Every resource has the same verbs: `ls`, `show`, `create`, `update` and `rm` (th
 
 ## Configuration
 
-The project is described in the first of these files found in the current directory (or the one given with `-f`): `futrou.json`, `futrou.js`, `futrou.cjs`, `futrou.mjs`, `futrou.ts`, `futrou.yaml`, `futrou.yml`, and last a Docker Compose file (`compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml`). YAML is converted to the JSON form and validated the same way. When the CLI updates the file (`config pull`) it keeps the format; JS and TS configs are code and are never rewritten. After a deploy the CLI writes the IDs of the existing resources to a lock file with the same name plus `.lock` (like Terraform's: it is deleted when nothing exists any more, and everything works without it, but renames then show as a create plus a delete) (`futrou.yml.lock`, JSON with an explanatory comment, the `cliVersion` that last changed it, a `lineage` that identifies the project, a `serial` that counts the changes, and the workspace and project names, so a project renamed in the config is renamed and not created again); commit it with the config and leave the config itself as you wrote it.
+Describe the project in a `futrou.yaml` (or `futrou.json`, a JS/TS file, or a Docker Compose file):
 
-- **Several projects in one directory:** `futrou up --project-name prod` (or `-p prod`) (also `down` and `config`) reads `futrou.prod.json` first (or `.js`, `.yaml`, ... in the usual order), so a directory can hold `futrou.dev.json`, `futrou.prod.json` and so on. A project file without its own `project` is named after the flag. If no such file exists, the default config is used and renamed to that project.
-- `region` sets the default region (name or ID) of every resource except DNS; a resource's own `regionId` wins.
-- **`commands.install`** (for example `npm ci`; also spelled `installCommand`):
-  - Runs in the config's folder, and again only when the command, a lock file or a manifest of a common package manager (package-lock.json, yarn.lock, pnpm-lock.yaml, go.sum, Cargo.lock, ...) changes, node_modules is gone, or it failed.
-  - Its output is streamed, and a failure stops the deploy before any request.
-- **`commands.build`** (for example `npx astro build`; also spelled `buildCommand`); **`commands.dev`** and **`commands.start`** are run by `futrou dev` and `futrou start`:
-  - Runs before every `futrou up` and `futrou statico upload`, also with `futrou plan`.
-  - With both set, `futrou up` alone builds and deploys.
-- A serverlet's `needs` lists the serverlets it waits for: `db`, `db:started` or `db:healthy`. They are created after, and deleted before, the ones they need.
-- Like services in Docker Compose, `networks`, `storages`, `statico`, `serverlets`, `proxies`, `dns` and `crons` can be a list of items or an object whose keys are the names (the domain for `proxies` and `dns`): `serverlets: { web: { image: nginx } }`. A `name` inside an item wins over its key. The CLI itself writes lists.
-- A serverlet's `entrypoint` is one string such as `node server.js`.
-- **Docker Compose:** with no futrou config, `futrou up` converts the Compose file: services become serverlets, networks and named volumes become networks and storages, `depends_on` becomes `needs`. Options without a Futrou equivalent are logged as warnings and skipped. Futrou-only settings such as `regionId` or a storage `size` go in `x-futrou` mappings; see [examples/docker-compose.yml](examples/docker-compose.yml). The Compose file is never rewritten.
+```yaml
+workspace: acme
+project: website
+region: europe
 
-Every option is set in [examples/futrou.json](examples/futrou.json), [examples/futrou.yaml](examples/futrou.yaml) and [examples/futrou.mjs](examples/futrou.mjs). `futrou init config` creates a starter file.
+serverlets:
+  web:
+    image: ghcr.io/acme/web:1.4.2
+    cpu: 0.5
+    ram: 512M
+    env:
+      PORT: "8080"
+
+proxies:
+  www.example.com:
+    target: web
+    port: 8080
+
+statico: # a static website
+  docs:
+    include:
+      ./dist: true
+```
+
+```bash
+futrou plan   # show what would change
+futrou up     # apply it after asking (-y skips the question)
+futrou down   # remove it again
+```
+
+Networks, storages, DNS zones, crons, `needs` between serverlets, build commands, several projects per directory and more are in [examples/](examples/README.md), with every option set in [futrou.json](examples/futrou.json), [futrou.yaml](examples/futrou.yaml) and [futrou.mjs](examples/futrou.mjs). `futrou init config` creates a starter file.
 
 ## Commands
 

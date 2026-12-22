@@ -52,7 +52,11 @@ export default {
       "defaultFile": "/index.html",
       "defaultStatus": 200,
       "fallbackFile": "/404.html",
-      "fallbackStatus": 404
+      "fallbackStatus": 404,
+      "redirects": [
+        { "from": "/old", "to": "/new", "statusCode": 301 },
+        { "to": "/maintenance.html" }
+      ]
     }
   },
   "serverlets": {
@@ -131,7 +135,16 @@ export default {
       "preserveHost": true,
       "preservePath": true,
       "preserveQuery": true,
-      "verifyTls": true
+      "verifyTls": true,
+      "rules": [
+        {
+          "if": { "host": "www.example.com", "path": "/old/*", "method": "get" },
+          "then": [
+            { "type": "redirect", "from": "/old/*", "to": "/new", "statusCode": 301 },
+            { "type": "setResponseHeader", "key": "X-Frame-Options", "value": "DENY" }
+          ]
+        }
+      ]
     }
   },
   "dns": {
