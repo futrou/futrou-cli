@@ -180,6 +180,8 @@ func flagSyntax(flag cli.Flag, optional bool) string {
 		out += " <int>"
 	case *cli.Float64Flag:
 		out += " <number>"
+	case *cli.DurationFlag:
+		out += " <duration>"
 	case *cli.StringSliceFlag:
 		out += " <string>..."
 	case *cli.BoolFlag:

@@ -238,3 +238,82 @@ func TestShellAttachThatCannotConnectSaysWhy(t *testing.T) {
 		t.Fatalf("err %v, output %q", err, out)
 	}
 }
+
+// detachedRoute makes the shell of path start a session and print its first output, as a node with sessions does.
+func detachedRoute(ts *testServer, path string, queries chan<- string) {
+	ts.on("GET", path, func(w http.ResponseWriter, r *http.Request) {
+		if queries != nil {
+			queries <- r.URL.RawQuery
+		}
+		conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		announce(conn, testSession, "new", 0, 0)
+		conn.WriteMessage(websocket.BinaryMessage, []byte("$ "))
+		readUntil(conn, "x")
+	})
+}
+
+// Both kinds of shell start a detached session and print the ID to attach with, as text or as JSON.
+func TestShellDetachedPrintsTheShellID(t *testing.T) {
+	for _, tc := range []struct{ kind, id, path string }{
+		{"serverlet", execServerletID, "/v2/serverlets/" + execServerletID + "/shell"},
+		{"server", execServerID, "/v2/servers/" + execServerID + "/shell"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			ts := newTestServer(t)
+			detachedRoute(ts, tc.path, nil)
+			out, err := runArgs(t, ts, tc.kind, "shell", tc.id, "--detached")
+			assertNoError(t, err)
+			assertContains(t, out, "shellId: "+tc.id+"."+testSession)
+			assertContains(t, out, "Attach with: futrou "+tc.kind+" shell --attach "+tc.id+"."+testSession)
+
+			out, err = runArgs(t, ts, "--log-format", "json", tc.kind, "shell", tc.id, "--detached")
+			assertNoError(t, err)
+			assertContains(t, out, "shellId") // the JSON mode prints it as a log entry
+			assertContains(t, out, tc.id+"."+testSession)
+		})
+	}
+}
+
+func TestShellRefusesDetachedAndAttachTogether(t *testing.T) {
+	ts := newTestServer(t) // nothing is mocked: no request may be made
+	_, err := runArgs(t, ts, "serverlet", "shell", execServerletID, "--detached", "--attach", execServerletID+"."+testSession)
+	assertError(t, err)
+	assertContains(t, err.Error(), "not both")
+}
+
+func TestShellAttachNeedsAShellID(t *testing.T) {
+	for _, id := range []string{"web", "not-a-uuid." + testSession, execServerletID, execServerletID + ".short", execServerletID + "." + testSession + ".extra.more"} {
+		ts := newTestServer(t)
+		_, err := runArgs(t, ts, "serverlet", "shell", "--attach", id)
+		assertError(t, err)
+		assertContains(t, err.Error(), "shell ID")
+	}
+}
+
+// --attach needs no name: the ID says which serverlet and instance, and it reaches the shell (which needs a terminal here).
+func TestShellAttachGoesStraightToTheSession(t *testing.T) {
+	ts := newTestServer(t) // the serverlet is not looked up
+	_, err := runArgs(t, ts, "serverlet", "shell", "--attach", execServerletID+"."+testSession)
+	assertError(t, err)
+	assertContains(t, err.Error(), "terminal")
+}
+
+func TestShellDetachedFailsWhenTheNodeHasNoSessions(t *testing.T) {
+	ts := newTestServer(t)
+	ts.on("GET", "/v2/serverlets/"+execServerletID+"/shell", func(w http.ResponseWriter, r *http.Request) {
+		conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		conn.WriteMessage(websocket.BinaryMessage, []byte("$ ")) // output without announcing a session
+		readUntil(conn, "x")
+	})
+	_, err := runArgs(t, ts, "serverlet", "shell", execServerletID, "--detached")
+	assertError(t, err)
+	assertContains(t, err.Error(), "detached")
+}

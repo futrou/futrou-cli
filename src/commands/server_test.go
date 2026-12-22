@@ -243,6 +243,7 @@ const namedServerID = "00000000-0000-4000-8000-600000000001"
 
 func namedServers(t *testing.T) (*testServer, *[]string) {
 	ts := newTestServer(t)
+	writeCLIConfig(t, ts.URL, logsWorkspace) // the login default: a name is looked up in a workspace
 	queries := &[]string{}
 	ts.on("GET", "/v2/servers", func(w http.ResponseWriter, r *http.Request) {
 		*queries = append(*queries, r.URL.RawQuery)
@@ -281,6 +282,7 @@ func TestServerShellTakesANameOrAnID(t *testing.T) {
 }
 
 func TestServerExecAndShowTakeAName(t *testing.T) {
+	fastShellTimes(t) // the refused dial is retried without the real delays
 	ts, _ := namedServers(t)
 	dialed := false
 	ts.on("GET", "/v2/servers/"+namedServerID+"/shell", func(w http.ResponseWriter, r *http.Request) {
@@ -314,7 +316,7 @@ func TestServerNamesThatMatchNoneOrSeveralAreErrors(t *testing.T) {
 func TestServerLogsAskForTheNodesOwnOutputWhenNoTypeIsGiven(t *testing.T) {
 	for _, args := range [][]string{
 		{"server", "logs", "--live=false", "00000000-0000-4000-8000-600000000001"},
-		{"logs", "--live=false", "--type", "server", "00000000-0000-4000-8000-600000000001"},
+		{"logs", "--live=false", "--type", "server", "00000000-0000-4000-8000-600000000001", "--workspace", logsWorkspace},
 	} {
 		ts := newTestServer(t)
 		ts.on("GET", "/v2/servers", respond(200, []any{map[string]any{"id": "00000000-0000-4000-8000-600000000001", "name": "node-1"}}))

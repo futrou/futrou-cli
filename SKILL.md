@@ -664,6 +664,9 @@ futrou serverlet shell <name|id>              # a lost connection is reconnected
 futrou serverlet shell <name|id> --detached   # start a shell, leave it running, print its shellId
 futrou serverlet shell --attach <shell-id>    # connect to it ("~." leaves it running, exit ends it)
 futrou serverlet exec <name|id> -- ls -la
+futrou serverlet exec <name|id> --timeout 30s -- ./migrate.sh   # exits 124 if it has not finished by then
+futrou serverlet exec <name|id> -- sh -c 'echo "$HOME" | tr a-z A-Z'   # several words keep their quoting
+futrou serverlet metrics --logs <name|id>     # how many lines and bytes its logs take
 ```
 
 ### Logs
@@ -673,12 +676,12 @@ futrou logs web                          # serverlet logs, by name or ID; stream
 futrou logs web                         # print once and exit
 futrou logs --tail -t proxy app.example.com  # only the most recent entries
 futrou logs --instance <instance-id> web # one serverlet instance
-futrou logs -t proxy app.example.com     # also: dns, storage, server, monitor, cron
+futrou logs -t proxy app.example.com     # also: waf, dns, storage, server, cron
 futrou logs --ls -t proxy                # list what can be browsed
 futrou logs --limit 100 --search error --start-at 2026-01-01T00:00:00Z web
 ```
 
-Every resource also has its own `logs` command with the same flags, for example `futrou proxy logs <name|id>`, `futrou dns logs --tail <name|id>`, `futrou storage logs <name|id>` and `futrou serverlet logs <id>`. `--tail` uses the API's recent-logs endpoint where there is one (proxy, dns, storage, monitor); otherwise it keeps the last 100 entries. `--live` polls every 2 seconds and prints only new entries until interrupted; without it the logs are printed once and the command exits. `futrou proxy logs tail <name|id>` and `futrou dns logs tail <name|id>` print the recent entries once.
+Every resource also has its own `logs` command with the same flags, for example `futrou proxy logs <name|id>`, `futrou dns logs --tail <name|id>`, `futrou storage logs <name|id>` and `futrou serverlet logs <id>`. `--tail` uses the API's recent-logs endpoint where there is one (proxy, waf, dns, storage, cron); otherwise it keeps the last 100 entries. `--live` polls every 2 seconds and prints only new entries until interrupted; without it the logs are printed once and the command exits. `futrou proxy logs tail <name|id>` and `futrou dns logs tail <name|id>` print the recent entries once. `futrou proxy logs --waf <name|id>` (or `futrou logs -t waf <domain>`) shows what the proxy's WAF blocked.
 
 ### Networks
 
@@ -704,6 +707,7 @@ futrou proxy update <name|id> --target new-target --port 9000
 futrou proxy rm <name|id>
 futrou proxy purge <name|id>
 futrou proxy metrics <name|id>
+futrou proxy metrics --waf <name|id>         # what the WAF blocked (also --logs: the size of the logs)
 futrou proxy logs <name|id>
 futrou proxy logs tail <name|id>
 ```
@@ -897,40 +901,40 @@ futrou project create --name <string> [--display-name <string>] [--workspace|-w 
 futrou project update <name|id> [--name <string>] [--display-name <string>] [--workspace|-w <string>]  # Update a project
 futrou project rm <name|id>... [--workspace|-w <string>]                                   # Delete a project
 
-futrou server shell <name|id> [--detached] [--attach <string>] [--workspace|-w <string>]  # Open an interactive shell on a server (exit ends it, Ctrl+C twice disconnects)
-futrou server exec [--workspace|-w <string>] <name|id> -- <command>                       # Run a command on a server and wait for it to exit
-futrou server ls [--workspace|-w <string>] [--region <string>]                            # List servers
-futrou server show <name|id>... [--workspace|-w <string>]                                 # Show a server by name or ID
-futrou server create --name <string> [--region <string>] [--workspace|-w <string>]        # Create a server in the workspace
+futrou server shell <name|id> [--detached] [--attach <string>] [--workspace|-w <string>]    # Open an interactive shell on a server (exit ends it, Ctrl+C twice disconnects)
+futrou server exec [--timeout <duration>] [--workspace|-w <string>] <name|id> -- <command>  # Run a command on a server and wait for it to exit
+futrou server ls [--workspace|-w <string>] [--region <string>]                              # List servers
+futrou server show <name|id>... [--workspace|-w <string>]                                   # Show a server by name or ID
+futrou server create --name <string> [--region <string>] [--workspace|-w <string>]          # Create a server in the workspace
 futrou server update <name|id>... [--name <string>] [--ipv4 <string>] [--ipv6 <string>] [--api-port <string>] [--workspace|-w <string>]  # Update a server
-futrou server rm <name|id>... [--workspace|-w <string>]                                   # Delete a server
-futrou server metrics <name|id>... [--workspace|-w <string>]                              # Show server metrics
+futrou server rm <name|id>... [--workspace|-w <string>]                                     # Delete a server
+futrou server metrics <name|id>... [--workspace|-w <string>]                                # Show server metrics
 futrou server logs <name|id> [--type <string>] [--id <string>] [--instance <string>] [--workspace|-w <string>] [LOG-OPTIONS]  # View server logs
 
-futrou serverlet ls [--workspace|-w <string>] [--project|-p <string>]                            # List serverlets (--project: only one project)
-futrou serverlet show <name|id>... [--workspace|-w <string>] [--project|-p <string>]             # Show a serverlet by name or ID
+futrou serverlet ls [--workspace|-w <string>] [--project|-p <string>]                             # List serverlets (--project: only one project)
+futrou serverlet show <name|id>... [--workspace|-w <string>] [--project|-p <string>]              # Show a serverlet by name or ID
 futrou serverlet create <name>... [--name <string>] [--image <string>] [--cpu <string>] [--ram <string>] [--workspace|-w <string>] [--project|-p <string>]  # Create serverlets in the default project, or in --project
 futrou serverlet update <name|id>... [--name <string>] [--image <string>] [--cpu <string>] [--ram <string>] [--workspace|-w <string>] [--project|-p <string>]  # Update a serverlet
-futrou serverlet rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]               # Delete a serverlet
-futrou serverlet start <name|id> [--workspace|-w <string>] [--project|-p <string>]               # Start a serverlet
-futrou serverlet stop <name|id> [--workspace|-w <string>] [--project|-p <string>]                # Stop a serverlet
-futrou serverlet restart <name|id> [--workspace|-w <string>] [--project|-p <string>]             # Restart a serverlet
-futrou serverlet wake <name|id> [--workspace|-w <string>] [--project|-p <string>]                # Wake a sleeping serverlet
-futrou serverlet logs <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]  # View serverlet logs
-futrou serverlet metrics <name|id>... [--workspace|-w <string>] [--project|-p <string>]          # Show serverlet metrics
-futrou serverlet instance <name|id> [--workspace|-w <string>] [--project|-p <string>]            # Manage serverlet instances
-futrou serverlet instance ls <name|id> [--workspace|-w <string>] [--project|-p <string>]         # List serverlet instances
+futrou serverlet rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]                # Delete a serverlet
+futrou serverlet start <name|id> [--workspace|-w <string>] [--project|-p <string>]                # Start a serverlet
+futrou serverlet stop <name|id> [--workspace|-w <string>] [--project|-p <string>]                 # Stop a serverlet
+futrou serverlet restart <name|id> [--workspace|-w <string>] [--project|-p <string>]              # Restart a serverlet
+futrou serverlet wake <name|id> [--workspace|-w <string>] [--project|-p <string>]                 # Wake a sleeping serverlet
+futrou serverlet logs <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]   # View serverlet logs
+futrou serverlet metrics <name|id>... [--logs] [--workspace|-w <string>] [--project|-p <string>]  # Show serverlet metrics
+futrou serverlet instance <name|id> [--workspace|-w <string>] [--project|-p <string>]             # Manage serverlet instances
+futrou serverlet instance ls <name|id> [--workspace|-w <string>] [--project|-p <string>]          # List serverlet instances
 futrou serverlet instance start <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>]  # Start a serverlet instance
 futrou serverlet instance stop <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>]  # Stop a serverlet instance
 futrou serverlet instance restart <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>]  # Restart a serverlet instance
 futrou serverlet instance logs <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]  # View logs of a serverlet instance
 futrou serverlet instance metrics <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>]  # Show metrics of a serverlet instance
-futrou serverlet env ls <name|id> [--workspace|-w <string>] [--project|-p <string>]              # List the variables of a serverlet (a secret is shown only as a mask)
+futrou serverlet env ls <name|id> [--workspace|-w <string>] [--project|-p <string>]               # List the variables of a serverlet (a secret is shown only as a mask)
 futrou serverlet env set <name|id> <KEY=VALUE>... [--secret] [--workspace|-w <string>] [--project|-p <string>]  # Create or update variables of a serverlet, keeping the others
-futrou serverlet env rm <name|id> <KEY>... [--workspace|-w <string>] [--project|-p <string>]     # Remove variables of a serverlet
+futrou serverlet env rm <name|id> <KEY>... [--workspace|-w <string>] [--project|-p <string>]      # Remove variables of a serverlet
 futrou serverlet env replace <name|id> [KEY=VALUE]... [--secret KEY=VALUE]... [--secret <string>...] [--workspace|-w <string>] [--project|-p <string>]  # Replace all variables of a serverlet with the given ones (none: removes them all)
 futrou serverlet shell <name|id> [--instance <string>] [--detached] [--attach <string>] [--workspace|-w <string>] [--project|-p <string>]  # Open an interactive shell in a serverlet (exit ends it, Ctrl+C twice disconnects)
-futrou serverlet exec [--instance <string>] [--workspace|-w <string>] [--project|-p <string>] <name|id> -- <command>  # Run a command in a serverlet and wait for it to exit
+futrou serverlet exec [--instance <string>] [--timeout <duration>] [--workspace|-w <string>] [--project|-p <string>] <name|id> -- <command>  # Run a command in a serverlet and wait for it to exit
 
 futrou network ls [--workspace|-w <string>] [--project|-p <string>]                    # List networks (--project: only one project)
 futrou network show <name|id>... [--workspace|-w <string>] [--project|-p <string>]     # Show a network by name or ID
@@ -940,15 +944,15 @@ futrou network rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]
 futrou network devices <name|id> [--workspace|-w <string>] [--project|-p <string>]     # List devices attached to a network
 futrou network metrics <name|id>... [--workspace|-w <string>] [--project|-p <string>]  # Show network metrics
 
-futrou proxy ls [--workspace|-w <string>] [--project|-p <string>]                                 # List proxies (--project: only one project)
-futrou proxy show <name|id>... [--workspace|-w <string>] [--project|-p <string>]                  # Show a proxy by name or ID
+futrou proxy ls [--workspace|-w <string>] [--project|-p <string>]                                     # List proxies (--project: only one project)
+futrou proxy show <name|id>... [--workspace|-w <string>] [--project|-p <string>]                      # Show a proxy by name or ID
 futrou proxy create <domain>... [--workspace|-w <string>] [--project|-p <string>] [--domain <string>] --target <string> [--port <int>] [--type <string>] [--strategy <string>] [--https]  # Create proxies in the default project, or in --project
 futrou proxy update <name|id>... [--domain <string>] [--target <string>] [--port <int>] [--type <string>] [--https] [--workspace|-w <string>] [--project|-p <string>]  # Update a proxy
-futrou proxy rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]                    # Delete a proxy
-futrou proxy purge <name|id> [--workspace|-w <string>] [--project|-p <string>]                    # Purge cached responses for a proxy
-futrou proxy metrics <name|id>... [--workspace|-w <string>] [--project|-p <string>]               # Get metrics for a proxy
-futrou proxy logs <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]       # View logs for a proxy
-futrou proxy logs tail <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]  # View recent logs for a proxy
+futrou proxy rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]                        # Delete a proxy
+futrou proxy purge <name|id> [--workspace|-w <string>] [--project|-p <string>]                        # Purge cached responses for a proxy
+futrou proxy metrics <name|id>... [--logs] [--waf] [--workspace|-w <string>] [--project|-p <string>]  # Get metrics for a proxy
+futrou proxy logs <name|id> [--waf] [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]   # View logs for a proxy
+futrou proxy logs tail <name|id> [--waf] [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]  # View recent logs for a proxy
 
 futrou dns ls [--workspace|-w <string>] [--project|-p <string>]                                      # List DNS zones (--project: only one project)
 futrou dns show <name|id>... [--workspace|-w <string>] [--project|-p <string>]                       # Show a DNS zone by name or ID
@@ -991,7 +995,7 @@ futrou cron update <name|id>... [--name <string>] [--schedule <string>] [--url <
 futrou cron rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]                    # Delete a cron
 futrou cron pause <name|id>... [--workspace|-w <string>] [--project|-p <string>]                 # Pause a cron: it stops running on its schedule
 futrou cron resume <name|id>... [--workspace|-w <string>] [--project|-p <string>]                # Resume a paused cron
-futrou cron metrics <name|id>... [--workspace|-w <string>] [--project|-p <string>]               # Show the runs of a cron: executions, failures, timeouts and duration
+futrou cron metrics <name|id>... [--logs] [--workspace|-w <string>] [--project|-p <string>]      # Show the runs of a cron: executions, failures, timeouts and duration
 futrou cron logs <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]       # View the logs of a cron: every run, with its status code and duration
 futrou cron logs tail <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]  # View recent logs for a cron
 
@@ -1005,10 +1009,10 @@ futrou statico version activate [name|id] [version] [--workspace|-w <string>] [-
 futrou statico version rm [name|id] [version] [--workspace|-w <string>] [--project|-p <string>] [--version <string>]  # Delete a version of a statico website with its files (the served version cannot be deleted)
 futrou statico download [name|id] [file|folder] [--workspace|-w <string>] [--project|-p <string>] [--version <string>]  # Download a version of a statico website (the latest one by default) as <name>-<version>.tar.gz, or into the file or folder given (.zip makes a zip)
 
-futrou logs <name-or-id> [--type|-t <string>] [--instance <string>] [--ls] [LOG-OPTIONS]  # Browse logs of all services
-futrou upgrade [version]                                                                  # Upgrade Futrou CLI to the latest or a specific version
-futrou version                                                                            # Display the Futrou CLI version
-futrou license                                                                            # Display the Futrou CLI license
+futrou logs <name-or-id> [--type|-t <string>] [--instance <string>] [--ls] [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]  # Browse logs of all services
+futrou upgrade [version]  # Upgrade Futrou CLI to the latest or a specific version
+futrou version            # Display the Futrou CLI version
+futrou license            # Display the Futrou CLI license
 ```
 
 <!-- cli-reference:end -->

@@ -140,7 +140,8 @@ var serverletCommand = &cli.Command{
 			Name:      "metrics",
 			Usage:     "Show serverlet metrics",
 			ArgsUsage: "<name|id>",
-			Action:    metricsAction("serverlet", "/v2/serverlets"),
+			Flags:     []cli.Flag{logsMetricsFlag},
+			Action:    metricsActionWith("serverlet", "/v2/serverlets", false),
 		},
 		{
 			Name:  "instance",

@@ -443,6 +443,7 @@ func TestCommandsTakeAResourceByName(t *testing.T) {
 
 func TestSharedNamesRequireTheID(t *testing.T) {
 	ts := newTestServer(t)
+	writeCLIConfig(t, ts.URL, logsWorkspace) // the login default: a name is looked up in a workspace
 	twins := []any{map[string]any{"id": "id-one", "name": "twin"}, map[string]any{"id": "id-two", "name": "twin"}}
 	ts.on("GET", "/v2/servers", respond(200, twins))
 	ts.on("GET", "/v2/storages", respond(200, twins))
@@ -494,6 +495,7 @@ func TestCommandsSayWhatIsMissing(t *testing.T) {
 
 func TestStorageSyncOfAnUnknownNameTouchesNothing(t *testing.T) {
 	ts := newTestServer(t)
+	writeCLIConfig(t, ts.URL, logsWorkspace) // the login default: a name is looked up in a workspace
 	ts.on("GET", "/v2/storages", respond(200, []any{}))
 	local := filepath.Join(t.TempDir(), "new")
 	_, err := runArgs(t, ts, "storage", "sync", "nope", "remote", local)

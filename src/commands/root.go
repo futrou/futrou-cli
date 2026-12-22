@@ -298,7 +298,7 @@ func appCommands() []*cli.Command {
 		scopeAll(bulkCommands(storageCommand, refSpecs["/v2/storages"], "show", "rm", "update", "metrics", "create"), refSpecs["/v2/storages"]),
 		scopeAll(bulkCommands(cronCommand, refSpecs["/v2/crons"], "show", "rm", "update", "metrics", "create", "pause", "resume"), refSpecs["/v2/crons"]),
 		staticoCommand,
-		logsCommand,
+		scopeAll(logsCommand, refSpecs["/v2/serverlets"]),
 
 		upgradeCommand,
 		versionCommand,

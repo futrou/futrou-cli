@@ -122,7 +122,7 @@ func TestUnknownFlagAfterTheValueIsAnError(t *testing.T) {
 // reference must show the flags of exec in front of it.
 func TestReferenceShowsExecFlagsBeforeTheCommand(t *testing.T) {
 	reference := ReferenceMarkdown()
-	want := "futrou serverlet exec [--instance <string>] [--workspace|-w <string>] [--project|-p <string>] <name|id> -- <command>"
+	want := "futrou serverlet exec [--instance <string>] [--timeout <duration>] [--workspace|-w <string>] [--project|-p <string>] <name|id> -- <command>"
 	if !strings.Contains(reference, want) {
 		t.Errorf("reference lacks %q", want)
 	}

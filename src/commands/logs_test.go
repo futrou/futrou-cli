@@ -3,12 +3,23 @@ package commands
 import (
 	"fmt"
 	"net/http"
+	"net/url"
+	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/urfave/cli/v2"
 )
+
+// logsWorkspace is the workspace the top-level logs command is given: it needs one to list in.
+const logsWorkspace = "11111111-1111-1111-1111-111111111111"
+
+// runLogs runs the top-level logs command in logsWorkspace.
+func runLogs(t *testing.T, ts *testServer, args ...string) (string, error) {
+	t.Helper()
+	return runArgs(t, ts, append(args, "--workspace", logsWorkspace)...)
+}
 
 func TestLogsByName(t *testing.T) {
 	ts := newTestServer(t)
@@ -20,7 +31,7 @@ func TestLogsByName(t *testing.T) {
 		map[string]interface{}{"timestamp": "2026-01-01T00:00:00Z", "message": "boot-ok"},
 	}))
 
-	out, err := runArgs(t, ts, "logs", "--live=false", "web")
+	out, err := runLogs(t, ts, "logs", "--live=false", "web")
 	assertNoError(t, err)
 	assertContains(t, out, "2026-01-01T00:00:00Z boot-ok")
 }
@@ -29,13 +40,13 @@ func TestLogsOtherTypeAndInstance(t *testing.T) {
 	ts := newTestServer(t)
 	ts.on("GET", "/v2/proxies", respond(200, []interface{}{map[string]interface{}{"id": "00000000-0000-4000-8000-400000000001", "domain": "app.example.com"}}))
 	ts.on("GET", "/v2/proxies/00000000-0000-4000-8000-400000000001/logs", respond(200, []interface{}{map[string]interface{}{"message": "proxy-line"}}))
-	out, err := runArgs(t, ts, "logs", "--live=false", "--type", "proxy", "app.example.com")
+	out, err := runLogs(t, ts, "logs", "--live=false", "--type", "proxy", "app.example.com")
 	assertNoError(t, err)
 	assertContains(t, out, "proxy-line")
 
 	ts.on("GET", "/v2/serverlets", respond(200, []interface{}{map[string]interface{}{"id": "00000000-0000-4000-8000-100000000001", "name": "web"}}))
 	ts.on("GET", "/v2/serverlets/00000000-0000-4000-8000-100000000001/instances/i-1/logs", respond(200, []interface{}{map[string]interface{}{"message": "inst-line"}}))
-	out, err = runArgs(t, ts, "logs", "--live=false", "--instance", "i-1", "web")
+	out, err = runLogs(t, ts, "logs", "--live=false", "--instance", "i-1", "web")
 	assertNoError(t, err)
 	assertContains(t, out, "inst-line")
 }
@@ -43,18 +54,18 @@ func TestLogsOtherTypeAndInstance(t *testing.T) {
 func TestLogsErrors(t *testing.T) {
 	ts := newTestServer(t)
 	ts.on("GET", "/v2/serverlets", respond(200, []interface{}{map[string]interface{}{"id": "00000000-0000-4000-8000-100000000001", "name": "web"}}))
-	_, err := runArgs(t, ts, "logs", "--live=false", "missing")
+	_, err := runLogs(t, ts, "logs", "--live=false", "missing")
 	assertError(t, err)
-	_, err = runArgs(t, ts, "logs")
+	_, err = runLogs(t, ts, "logs")
 	assertError(t, err)
-	_, err = runArgs(t, ts, "logs", "--type", "nope", "web")
+	_, err = runLogs(t, ts, "logs", "--type", "nope", "web")
 	assertError(t, err)
 }
 
 func TestLogsLs(t *testing.T) {
 	ts := newTestServer(t)
 	ts.on("GET", "/v2/serverlets", respond(200, []interface{}{map[string]interface{}{"id": "00000000-0000-4000-8000-100000000001", "name": "web"}}))
-	out, err := runArgs(t, ts, "logs", "--ls")
+	out, err := runLogs(t, ts, "logs", "--ls")
 	assertNoError(t, err)
 	assertContains(t, out, "web")
 }
@@ -151,10 +162,10 @@ func TestLogsAmbiguousNameRequiresID(t *testing.T) {
 	}))
 	ts.on("GET", "/v2/serverlets/00000000-0000-4000-8000-100000000002/logs", respond(200, []interface{}{map[string]interface{}{"message": "by-id"}}))
 
-	_, err := runArgs(t, ts, "logs", "--live=false", "web")
+	_, err := runLogs(t, ts, "logs", "--live=false", "web")
 	assertError(t, err)
 	assertContains(t, err.Error(), "00000000-0000-4000-8000-100000000001, 00000000-0000-4000-8000-100000000002")
-	out, err := runArgs(t, ts, "logs", "--live=false", "00000000-0000-4000-8000-100000000002")
+	out, err := runLogs(t, ts, "logs", "--live=false", "00000000-0000-4000-8000-100000000002")
 	assertNoError(t, err)
 	assertContains(t, out, "by-id")
 }
@@ -165,7 +176,7 @@ func TestLogsJSONFormatPrintsOneEntryPerLine(t *testing.T) {
 	ts.on("GET", "/v2/serverlets/00000000-0000-4000-8000-100000000001/logs", respond(200, []interface{}{
 		map[string]interface{}{"message": "one"}, map[string]interface{}{"message": "two"},
 	}))
-	out, err := runArgs(t, ts, "--log-format", "json", "logs", "--live=false", "web")
+	out, err := runLogs(t, ts, "--log-format", "json", "logs", "--live=false", "web")
 	assertNoError(t, err)
 	assertContains(t, out, `{"message":"one"}`)
 	assertContains(t, out, `{"message":"two"}`)
@@ -182,30 +193,94 @@ func TestLogsNonListResponseIsPrintedOnce(t *testing.T) {
 func TestLogsAPIErrorsAndTypeRestrictions(t *testing.T) {
 	ts := newTestServer(t)
 	ts.on("GET", "/v2/serverlets", respond(500, fixtureAPIError("boom")))
-	_, err := runArgs(t, ts, "logs", "web")
+	_, err := runLogs(t, ts, "logs", "web")
 	assertError(t, err)
 
 	ts.on("GET", "/v2/proxies", respond(200, []interface{}{map[string]interface{}{"id": "00000000-0000-4000-8000-400000000001", "domain": "a.example.com"}}))
-	_, err = runArgs(t, ts, "logs", "--type", "proxy", "--instance", "i-1", "a.example.com")
+	_, err = runLogs(t, ts, "logs", "--type", "proxy", "--instance", "i-1", "a.example.com")
 	assertError(t, err)
 
 	ts.on("GET", "/v2/proxies/00000000-0000-4000-8000-400000000001/logs", respond(404, fixtureAPIError("gone")))
 	_, err = runArgs(t, ts, "proxy", "logs", "--live=false", "00000000-0000-4000-8000-400000000001")
 	assertError(t, err)
-	_, err = runArgs(t, ts, "logs", "--ls", "--type", "nope")
+	_, err = runLogs(t, ts, "logs", "--ls", "--type", "nope")
 	assertError(t, err)
 }
 
 func TestLogsLsJSONAndOtherTypes(t *testing.T) {
 	ts := newTestServer(t)
-	ts.on("GET", "/v2/monitors", respond(200, []interface{}{map[string]interface{}{"id": "m-1", "name": "uptime"}}))
-	out, err := runArgs(t, ts, "--log-format", "json", "logs", "--ls", "--type", "monitor")
+	ts.on("GET", "/v2/crons", respond(200, []interface{}{map[string]interface{}{"id": "c-1", "name": "nightly"}}))
+	out, err := runLogs(t, ts, "--log-format", "json", "logs", "--ls", "--type", "cron")
 	assertNoError(t, err)
-	assertContains(t, out, "uptime")
-	ts.on("GET", "/v2/monitors/m-1/logs/tail", respond(200, []interface{}{map[string]interface{}{"message": "monitor-line"}}))
-	out, err = runArgs(t, ts, "logs", "--live=false", "--tail", "--type", "monitor", "uptime")
+	assertContains(t, out, "nightly")
+	ts.on("GET", "/v2/crons/c-1/logs/tail", respond(200, []interface{}{map[string]interface{}{"message": "cron-line"}}))
+	out, err = runLogs(t, ts, "logs", "--live=false", "--tail", "--type", "cron", "nightly")
 	assertNoError(t, err)
-	assertContains(t, out, "monitor-line")
+	assertContains(t, out, "cron-line")
+}
+
+// The API refuses a list that names no workspace, so logs looks the resource up in one,
+// whatever its type.
+func TestLogsListsInTheWorkspaceForEveryType(t *testing.T) {
+	for _, tc := range []struct{ typ, path, name string }{
+		{"serverlet", "/v2/serverlets", "web"}, {"proxy", "/v2/proxies", "app.example.com"}, {"waf", "/v2/proxies", "app.example.com"},
+		{"dns", "/v2/dns", "example.com"}, {"storage", "/v2/storages", "data"}, {"cron", "/v2/crons", "nightly"}, {"server", "/v2/servers", "rumble"},
+	} {
+		t.Run(tc.typ, func(t *testing.T) {
+			ts := newTestServer(t)
+			var query url.Values
+			ts.on("GET", tc.path, func(w http.ResponseWriter, r *http.Request) {
+				query = r.URL.Query()
+				respond(200, []interface{}{map[string]interface{}{"id": "r-1", "name": tc.name, "domain": tc.name}})(w, r)
+			})
+			_, err := runLogs(t, ts, "logs", "--ls", "--type", tc.typ, "--workspace", logsWorkspace)
+			assertNoError(t, err)
+			if query.Get("workspaceId") != logsWorkspace {
+				t.Fatalf("the list of %s must name the workspace, got %v", tc.typ, query)
+			}
+		})
+	}
+}
+
+// The WAF of a proxy has its own logs below the proxy; its recent-logs endpoint takes no offset or limit.
+func TestLogsOfTheWAFOfAProxy(t *testing.T) {
+	ts := newTestServer(t)
+	ts.on("GET", "/v2/proxies", respond(200, []interface{}{map[string]interface{}{"id": "p-1", "domain": "app.example.com"}}))
+	ts.on("GET", "/v2/proxies/p-1/waf/logs", respond(200, []interface{}{map[string]interface{}{"message": "waf-line"}}))
+	var tailQuery url.Values
+	ts.on("GET", "/v2/proxies/p-1/waf/logs/tail", func(w http.ResponseWriter, r *http.Request) {
+		tailQuery = r.URL.Query()
+		respond(200, []interface{}{map[string]interface{}{"message": "waf-tail-line"}})(w, r)
+	})
+	for _, args := range [][]string{
+		{"logs", "--live=false", "--type", "waf", "app.example.com"},
+		{"proxy", "logs", "--waf", "app.example.com"},
+	} {
+		out, err := runLogs(t, ts, args...)
+		assertNoError(t, err)
+		assertContains(t, out, "waf-line")
+	}
+	for _, args := range [][]string{
+		{"logs", "--live=false", "--tail", "--type", "waf", "--limit", "5", "--offset", "1", "app.example.com"},
+		{"proxy", "logs", "tail", "--waf", "--limit", "5", "--offset", "1", "app.example.com"},
+	} {
+		tailQuery = nil
+		out, err := runLogs(t, ts, args...)
+		assertNoError(t, err)
+		assertContains(t, out, "waf-tail-line")
+		if tailQuery.Has("limit") || tailQuery.Has("offset") {
+			t.Fatalf("the WAF tail endpoint takes no offset or limit: %v", tailQuery)
+		}
+	}
+}
+
+// monitors have no API, so they are not a log type any more
+func TestLogsHasNoMonitorType(t *testing.T) {
+	_, err := runArgs(t, newTestServer(t), "logs", "--ls", "--type", "monitor")
+	assertError(t, err)
+	if _, ok := logKinds["monitor"]; ok {
+		t.Fatal("monitor is not a log type")
+	}
 }
 
 func TestFormatLogEntry(t *testing.T) {
@@ -252,7 +327,7 @@ func TestLogsPrintPlainTextLines(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, "[SYSTEM] 2026-01-01T00:00:00Z INFO: created serverlet web\n[SYSTEM] 2026-01-01T00:00:01Z INFO: starting\n")
 	})
-	out, err := runArgs(t, ts, "logs", "--live=false", "web")
+	out, err := runLogs(t, ts, "logs", "--live=false", "web")
 	assertNoError(t, err)
 	assertContains(t, out, "INFO: created serverlet web")
 	assertContains(t, out, "INFO: starting")
@@ -272,5 +347,124 @@ func TestLogsKeepAnErrorOfTheAPI(t *testing.T) {
 	_, err := runArgs(t, ts, "proxy", "logs", "00000000-0000-4000-8000-400000000001")
 	if err == nil || !strings.Contains(err.Error(), "Bad Request") {
 		t.Fatalf("want the API's error, got %v", err)
+	}
+}
+
+// Every resource's logs send exactly the query parameters its endpoint accepts (the API's OpenAPI document is the source):
+// all five filters on /logs, and on /logs/tail only the ones the endpoint takes.
+func TestLogsSendTheQueryParametersEachEndpointAccepts(t *testing.T) {
+	all := []string{"endAt", "limit", "offset", "search", "startAt"}
+	noPaging := []string{"endAt", "search", "startAt"}
+	filters := []string{"--offset", "2", "--limit", "5", "--search", "err", "--start-at", "2026-01-01T00:00:00Z", "--end-at", "2026-01-02T00:00:00Z"}
+	for _, tc := range []struct {
+		name       string
+		collection string
+		ref        string
+		logsPath   string   // below the resource
+		tailPath   string   // "" when there is no /logs/tail endpoint
+		tailParams []string // what the tail endpoint takes
+		topType    string
+		own        []string // the resource's own logs command, before the name
+		extra      []string // flags the resource's own command needs
+	}{
+		{"serverlet", "/v2/serverlets", "web", "/logs", "", nil, "serverlet", []string{"serverlet", "logs"}, nil},
+		{"proxy", "/v2/proxies", "app.example.com", "/logs", "/logs/tail", all, "proxy", []string{"proxy", "logs"}, nil},
+		{"waf", "/v2/proxies", "app.example.com", "/waf/logs", "/waf/logs/tail", noPaging, "waf", []string{"proxy", "logs"}, []string{"--waf"}},
+		{"dns", "/v2/dns", "example.com", "/logs", "/logs/tail", all, "dns", []string{"dns", "logs"}, nil},
+		{"storage", "/v2/storages", "data", "/logs", "/logs/tail", noPaging, "storage", []string{"storage", "logs"}, nil},
+		{"cron", "/v2/crons", "nightly", "/logs", "/logs/tail", noPaging, "cron", []string{"cron", "logs"}, nil},
+	} {
+		for _, via := range []string{"logs --type", "own command", "own tail command"} {
+			if via == "own tail command" && (tc.name == "serverlet" || tc.name == "storage") {
+				continue // they have no `logs tail`
+			}
+			for _, tail := range []bool{false, true} {
+				if via == "own tail command" && !tail {
+					continue
+				}
+				name := tc.name + " / " + via
+				if tail {
+					name += " / --tail"
+				}
+				t.Run(name, func(t *testing.T) {
+					ts := newTestServer(t)
+					id := "00000000-0000-4000-8000-" + "00000000abcd"
+					item := map[string]any{"id": id, "name": tc.ref, "domain": tc.ref}
+					ts.on("GET", tc.collection, respond(200, []any{item}))
+					got := map[string]url.Values{}
+					for _, suffix := range []string{tc.logsPath, tc.tailPath} {
+						if suffix == "" {
+							continue
+						}
+						ts.on("GET", tc.collection+"/"+id+suffix, func(w http.ResponseWriter, r *http.Request) {
+							got[r.URL.Path] = r.URL.Query()
+							respond(200, []any{map[string]any{"message": "line"}})(w, r)
+						})
+					}
+					var args []string
+					if via == "logs --type" {
+						args = append([]string{"logs", "--type", tc.topType, tc.ref, "--workspace", logsWorkspace}, filters...)
+					} else if via == "own tail command" {
+						args = append(append(append(append([]string{}, tc.own...), "tail", tc.ref, "--workspace", logsWorkspace), tc.extra...), filters...)
+					} else {
+						args = append(append(append([]string{}, tc.own...), tc.ref, "--workspace", logsWorkspace), tc.extra...)
+						args = append(args, filters...)
+					}
+					if tail && via != "own tail command" {
+						args = append(args, "--tail")
+					}
+					args = append(args, "--live=false")
+					out, err := runArgs(t, ts, args...)
+					assertNoError(t, err)
+					assertContains(t, out, "line")
+					wantPath, wantParams := tc.collection+"/"+id+tc.logsPath, all
+					if tail && tc.tailPath != "" {
+						wantPath, wantParams = tc.collection+"/"+id+tc.tailPath, tc.tailParams
+					}
+					query, ok := got[wantPath]
+					if !ok {
+						t.Fatalf("%s was not read, got %v", wantPath, got)
+					}
+					var sent []string
+					for key := range query {
+						if key != "workspaceId" {
+							sent = append(sent, key)
+						}
+					}
+					sort.Strings(sent)
+					if strings.Join(sent, ",") != strings.Join(wantParams, ",") {
+						t.Fatalf("%s got %v, the endpoint takes %v", wantPath, sent, wantParams)
+					}
+					if query.Get("search") != "err" || query.Get("startAt") == "" {
+						t.Fatalf("the filters must carry their values: %v", query)
+					}
+				})
+			}
+		}
+	}
+}
+
+// A server's logs also name which logs: the node's own output unless --type, --id or --instance say otherwise.
+func TestServerLogsSendTheirOwnParameters(t *testing.T) {
+	ts := newTestServer(t)
+	writeCLIConfig(t, ts.URL, logsWorkspace)
+	id := "00000000-0000-4000-8000-600000000001"
+	ts.on("GET", "/v2/servers", respond(200, []any{map[string]any{"id": id, "name": "node-1"}}))
+	var query url.Values
+	ts.on("GET", "/v2/servers/"+id+"/logs", func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.Query()
+		respond(200, []any{map[string]any{"message": "line"}})(w, r)
+	})
+	_, err := runArgs(t, ts, "server", "logs", "node-1", "--type", "proxy", "--id", "p-1", "--instance", "i-1", "--limit", "3", "--search", "x", "--live=false")
+	assertNoError(t, err)
+	for key, want := range map[string]string{"type": "proxy", "id": "p-1", "instanceId": "i-1", "limit": "3", "search": "x"} {
+		if query.Get(key) != want {
+			t.Errorf("%s = %q, want %q (query %v)", key, query.Get(key), want, query)
+		}
+	}
+	_, err = runArgs(t, ts, "server", "logs", "node-1", "--live=false")
+	assertNoError(t, err)
+	if query.Get("type") != "stdout" {
+		t.Errorf("without --type a server's logs are its own output: %v", query)
 	}
 }

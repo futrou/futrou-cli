@@ -94,6 +94,28 @@ func metricsAction(label, collection string) cli.ActionFunc {
 	return getEachAction(specFor(label, collection), "/metrics")
 }
 
+// logsMetricsFlag and wafMetricsFlag pick another metrics endpoint of a resource that has one.
+var (
+	logsMetricsFlag = &cli.BoolFlag{Name: "logs", Usage: "Show how many lines and bytes the logs take instead"}
+	wafMetricsFlag  = &cli.BoolFlag{Name: "waf", Usage: "Show the metrics of the proxy's WAF instead"}
+)
+
+// metricsActionWith is metricsAction plus --logs (GET .../logs/metrics) and, when waf is set,
+// --waf (GET .../waf/metrics) for the resources whose API has those endpoints.
+func metricsActionWith(label, collection string, waf bool) cli.ActionFunc {
+	spec := specFor(label, collection)
+	plain, logs, wafMetrics := getEachAction(spec, "/metrics"), getEachAction(spec, "/logs/metrics"), getEachAction(spec, "/waf/metrics")
+	return func(c *cli.Context) error {
+		switch {
+		case waf && c.Bool("waf"):
+			return wafMetrics(c)
+		case c.Bool("logs"):
+			return logs(c)
+		}
+		return plain(c)
+	}
+}
+
 // showAction returns the Action for "<resource> show <name|id>...", which prints
 // GET <collection>/<id> of every resource named.
 func showAction(label, collection string) cli.ActionFunc {
@@ -109,7 +131,7 @@ func getEachAction(spec refSpec, suffix string) cli.ActionFunc {
 			return err
 		}
 		verb := "Loading"
-		if suffix == "/metrics" {
+		if strings.HasSuffix(suffix, "metrics") {
 			verb = "Loading metrics of"
 		}
 		spin := startProgress(c, workMessage(spec, verb, len(targets), 0, targets[0]))

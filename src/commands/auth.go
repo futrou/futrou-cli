@@ -55,7 +55,7 @@ func requireAuth(c *cli.Context) (*apiclient.ApiClient, error) {
 	client := apiclient.NewApiClientWithToken(apiUrl, token)
 	installBusyHook(c, client)
 	client.SetAfterMutation(func() error {
-		if err := syncLocalProjectConfig(client); err != nil {
+		if err := syncLocalProjectConfig(c, client); err != nil {
 			logger.Warn("resource changed but local Futrou config was not refreshed: %v", err)
 		}
 		return nil
@@ -91,7 +91,10 @@ func ensureConfigWorkspace(c *cli.Context, client *apiclient.ApiClient, cfg *pro
 // syncLocalProjectConfig refreshes an existing JSON or YAML project
 // configuration. It intentionally skips projects without a local config and
 // executable configs, which cannot safely be rewritten.
-func syncLocalProjectConfig(client *apiclient.ApiClient) error {
+//
+// A config that names a project but no workspace is deployed in the workspace chosen at
+// login, so it is refreshed in that one too; the workspace is not written into the file.
+func syncLocalProjectConfig(c *cli.Context, client *apiclient.ApiClient) error {
 	cfg, path, err := projectconfig.LoadConfig(".", "")
 	if errors.Is(err, projectconfig.ErrNoFutrouConfig) {
 		return nil
@@ -102,8 +105,24 @@ func syncLocalProjectConfig(client *apiclient.ApiClient) error {
 	if !projectconfig.CanSave(path) || cfg.Project == "" {
 		return nil
 	}
+	unpinned := cfg.Workspace == ""
+	if unpinned {
+		stored, err := cliconfig.Load()
+		if err != nil {
+			return err
+		}
+		if stored.DefaultWorkspaceFor(globalApiUrl(c)) == "" {
+			return nil // no workspace to look the project up in
+		}
+		if err := ensureConfigWorkspace(c, client, cfg); err != nil {
+			return err
+		}
+	}
 	if err := cfg.Pull(client, ""); err != nil {
 		return err
+	}
+	if unpinned {
+		cfg.Workspace = ""
 	}
 	_, err = projectconfig.SaveConfig(".", path, cfg)
 	return err

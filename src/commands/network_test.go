@@ -125,6 +125,7 @@ func TestNetworkShowDevicesAndMetrics(t *testing.T) {
 
 func TestNetworkRequests_apiError(t *testing.T) {
 	ts := newTestServer(t)
+	writeCLIConfig(t, ts.URL, logsWorkspace) // the login default: a name is looked up in a workspace
 	ts.on("GET", "/v2/networks/bad", respond(404, fixtureAPIError("not found")))
 	ts.on("DELETE", "/v2/networks/bad", respond(404, fixtureAPIError("not found")))
 	ts.on("GET", "/v2/networks", respond(500, fixtureAPIError("boom")))

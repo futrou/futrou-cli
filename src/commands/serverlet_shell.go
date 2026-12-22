@@ -136,11 +136,6 @@ func runShell(wsURL, token string, state *shellState) error {
 	return runShellWith(wsURL, token, keys, state)
 }
 
-// runShellSession is runShellWith for a new shell.
-func runShellSession(wsURL, token string, keys *shellKeys) error {
-	return runShellWith(wsURL, token, keys, &shellState{})
-}
-
 // runShellWith keeps one shell session connected: it dials, pumps, and dials again when
 // the connection is lost, until the session is over. When the node no longer has the shell, what
 // the user had typed and not submitted is typed into the new one (see utils.PendingInput).

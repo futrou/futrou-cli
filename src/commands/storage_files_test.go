@@ -517,6 +517,7 @@ func TestStorageFilesUploadAndDownloadDefaultToTheCurrentFolder(t *testing.T) {
 // A folder is answered as {"entries": [...]}: the listing is a table of its files, not the raw JSON object.
 func TestStorageFileLsShowsAFoldersEntriesAsATable(t *testing.T) {
 	ts := newTestServer(t)
+	writeCLIConfig(t, ts.URL, logsWorkspace) // the login default: a name is looked up in a workspace
 	ts.on("GET", "/v2/storages", respond(200, []any{map[string]any{"id": "00000000-0000-4000-8000-300000000001", "name": "web"}}))
 	ts.on("GET", "/v2/storages/00000000-0000-4000-8000-300000000001/files", respond(200, map[string]any{
 		"entries": []any{map[string]any{"name": "index.html", "path": "index.html", "size": 12}}, "total": 1}))

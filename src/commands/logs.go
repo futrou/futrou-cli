@@ -19,17 +19,21 @@ type logKind struct {
 	nameKey  []string // fields matched against a name argument, besides the ID
 	hasTail  bool     // the API has a /logs/tail endpoint
 	tailOmit []string // query parameters /logs/tail does not accept
+	suffix   string   // path below the resource that holds /logs, e.g. /waf
 }
 
 var logKinds = map[string]logKind{
-	"serverlet": {"/v2/serverlets", []string{"name"}, false, nil},
-	"proxy":     {"/v2/proxies", []string{"domain", "name"}, true, nil},
-	"dns":       {"/v2/dns", []string{"domain", "name"}, true, nil},
-	"storage":   {"/v2/storages", []string{"name"}, true, []string{"offset", "limit"}},
-	"server":    {"/v2/servers", []string{"name", "hostname"}, false, nil},
-	"monitor":   {"/v2/monitors", []string{"name"}, true, nil},
-	"cron":      {"/v2/crons", []string{"name"}, true, nil},
+	"serverlet": {"/v2/serverlets", []string{"name"}, false, nil, ""},
+	"proxy":     {"/v2/proxies", []string{"domain", "name"}, true, nil, ""},
+	"waf":       {"/v2/proxies", []string{"domain", "name"}, true, []string{"offset", "limit"}, "/waf"},
+	"dns":       {"/v2/dns", []string{"domain", "name"}, true, nil, ""},
+	"storage":   {"/v2/storages", []string{"name"}, true, []string{"offset", "limit"}, ""},
+	"server":    {"/v2/servers", []string{"name", "hostname"}, false, nil, ""},
+	"cron":      {"/v2/crons", []string{"name"}, true, []string{"offset", "limit"}, ""},
 }
+
+// logTypes is the list of --type values, for the usage text and the error.
+const logTypes = "serverlet, proxy, waf, dns, storage, server, cron"
 
 var logsPollInterval = 2 * time.Second
 
@@ -41,21 +45,30 @@ var logsCommand = &cli.Command{
 		"   Use --type to pick another resource, --instance for a single serverlet instance,\n" +
 		"   --live to keep following new entries and --tail to keep only the recent ones.",
 	Flags: append([]cli.Flag{
-		&cli.StringFlag{Name: "type", Aliases: []string{"t"}, Value: "serverlet", Usage: "Resource type: serverlet, proxy, dns, storage, server, monitor, cron"},
+		&cli.StringFlag{Name: "type", Aliases: []string{"t"}, Value: "serverlet", Usage: "Resource type: " + logTypes},
 		&cli.StringFlag{Name: "instance", Usage: "Serverlet instance ID"},
 		&cli.BoolFlag{Name: "ls", Usage: "List the resources of --type whose logs can be browsed"},
 	}, logFlags...),
 	Action: func(c *cli.Context) error {
 		kind, ok := logKinds[strings.ToLower(c.String("type"))]
 		if !ok {
-			return fmt.Errorf("unknown --type %q (serverlet, proxy, dns, storage, server, monitor, cron)", c.String("type"))
+			return fmt.Errorf("unknown --type %q (%s)", c.String("type"), logTypes)
 		}
 		client, err := requireAuth(c)
 		if err != nil {
 			return err
 		}
+		// The API refuses to list without a workspace (servers belong to the workspace, not to a project).
+		scope := listQuery
+		if strings.ToLower(c.String("type")) == "server" {
+			scope = workspaceQuery
+		}
+		query, err := scope(c)
+		if err != nil {
+			return err
+		}
 		var items []map[string]interface{}
-		_, err = client.RequestInto("GET", kind.path, nil, &items)
+		_, err = client.RequestInto("GET", kind.path+query, nil, &items)
 		if err != nil {
 			return err
 		}
@@ -75,7 +88,7 @@ var logsCommand = &cli.Command{
 		if err != nil {
 			return err
 		}
-		path := kind.path + "/" + id
+		path := kind.path + "/" + id + kind.suffix
 		if instance := c.String("instance"); instance != "" {
 			if c.String("type") != "serverlet" {
 				return fmt.Errorf("--instance only applies to --type serverlet")
@@ -100,6 +113,7 @@ type logOptions struct {
 	forceTail bool       // behave as if --tail was passed and never stream
 	tailOmit  []string   // query parameters the /logs/tail endpoint does not accept
 	extra     url.Values // additional query parameters for this resource type
+	suffix    string     // path below the resource that holds /logs, e.g. /waf
 }
 
 // streamLogs prints the logs of the resource at base (e.g. /v2/proxies/<id>).
@@ -183,7 +197,7 @@ func resourceLogsAction(label, collection string, opts logOptions) cli.ActionFun
 		if err != nil {
 			return err
 		}
-		return streamLogs(c, client, collection+"/"+id, opts)
+		return streamLogs(c, client, collection+"/"+id+opts.suffix, opts)
 	}
 }
 

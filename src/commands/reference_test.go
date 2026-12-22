@@ -101,6 +101,7 @@ func TestFlagSyntax(t *testing.T) {
 		"bool":            {&cli.BoolFlag{Name: "yes", Aliases: []string{"y"}}, true, "[--yes|-y]"},
 		"bool default on": {&cli.BoolFlag{Name: "live", Value: true}, true, "[--live=false]"},
 		"int":             {&cli.IntFlag{Name: "limit"}, true, "[--limit <int>]"},
+		"duration":        {&cli.DurationFlag{Name: "timeout"}, true, "[--timeout <duration>]"},
 		"slice":           {&cli.StringSliceFlag{Name: "env"}, true, "[--env <string>...]"},
 	} {
 		t.Run(name, func(t *testing.T) {

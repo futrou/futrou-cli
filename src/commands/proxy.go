@@ -133,25 +133,44 @@ var proxyCommand = &cli.Command{
 			Name:      "metrics",
 			Usage:     "Get metrics for a proxy",
 			ArgsUsage: "<name|id>",
-			Action:    metricsAction("proxy", "/v2/proxies"),
+			Flags:     []cli.Flag{logsMetricsFlag, wafMetricsFlag},
+			Action:    metricsActionWith("proxy", "/v2/proxies", true),
 		},
 		{
 			Name:      "logs",
 			Usage:     "View logs for a proxy",
 			ArgsUsage: "<name|id>",
-			Flags:     logFlags,
-			Action:    resourceLogsAction("proxy", "/v2/proxies", logOptions{hasTail: true}),
+			Flags:     proxyLogFlags,
+			Action:    proxyLogsAction(false),
 			Subcommands: []*cli.Command{
 				{
 					Name:      "tail",
 					Usage:     "View recent logs for a proxy",
 					ArgsUsage: "<name|id>",
-					Flags:     logFlags,
-					Action:    resourceLogsAction("proxy", "/v2/proxies", logOptions{hasTail: true, forceTail: true}),
+					Flags:     proxyLogFlags,
+					Action:    proxyLogsAction(true),
 				},
 			},
 		},
 	},
+}
+
+// proxyLogFlags are the log flags of a proxy and --waf for the logs of its web application firewall.
+var proxyLogFlags = append([]cli.Flag{
+	&cli.BoolFlag{Name: "waf", Usage: "Show the logs of the proxy's WAF instead of its requests"},
+}, logFlags...)
+
+// proxyLogsAction prints the logs of a proxy, or of its WAF with --waf (whose recent-logs
+// endpoint does not take offset or limit).
+func proxyLogsAction(forceTail bool) cli.ActionFunc {
+	return func(c *cli.Context) error {
+		opts := logOptions{hasTail: true, forceTail: forceTail}
+		if c.Bool("waf") {
+			opts.suffix = "/waf"
+			opts.tailOmit = []string{"offset", "limit"}
+		}
+		return resourceLogsAction("proxy", "/v2/proxies", opts)(c)
+	}
 }
 
 // tidyProxy prepares a proxy for the text output only (JSON is untouched): the

@@ -46,16 +46,21 @@ func (s *reconnectServer) url() string {
 	return "ws" + strings.TrimPrefix(s.URL, "http") + "/v2/serverlets/00000000-0000-4000-8000-100000000001/shell"
 }
 
+// runShellSession is runShellWith for a new shell.
+func runShellSession(wsURL, token string, keys *shellKeys) error {
+	return runShellWith(wsURL, token, keys, &shellState{})
+}
+
 func fastShellTimes(t *testing.T) {
 	t.Helper()
+	oldUnit, oldPing, oldDead, oldQuiet := reconnectUnit, shellPingInterval, shellDeadAfter, shellQuietReconnect
+	oldRestart, oldSettle, oldSilent := shellRestartPause, shellSettle, shellSilentReady
 	reconnectUnit = time.Millisecond
-	oldPing, oldDead := shellPingInterval, shellDeadAfter
-	oldQuiet := shellQuietReconnect
 	shellQuietReconnect = 0 // say "Reconnecting..." at once, so the tests see it
+	shellRestartPause, shellSettle, shellSilentReady = time.Millisecond, 2*time.Millisecond, 20*time.Millisecond
 	t.Cleanup(func() {
-		shellQuietReconnect = oldQuiet
-		reconnectUnit = time.Second
-		shellPingInterval, shellDeadAfter = oldPing, oldDead
+		reconnectUnit, shellPingInterval, shellDeadAfter, shellQuietReconnect = oldUnit, oldPing, oldDead, oldQuiet
+		shellRestartPause, shellSettle, shellSilentReady = oldRestart, oldSettle, oldSilent
 	})
 }
 
@@ -118,7 +123,7 @@ func TestShellReconnectsWhenCloudCouldNotReachTheNodeButNotForOtherErrors(t *tes
 	fastShellTimes(t)
 	closeWith := func(text string) func(*websocket.Conn) {
 		return func(conn *websocket.Conn) {
-			time.Sleep(60 * time.Millisecond)
+			time.Sleep(15 * time.Millisecond)
 			conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(4000, text), time.Now().Add(time.Second))
 		}
 	}
@@ -276,7 +281,7 @@ func TestShellEndsAfterExitWhateverTheCloseIs(t *testing.T) {
 				go func() {
 					out = captureStdout(t, func() { done <- runShellSession(s.url(), "tok", newShellKeys(os.Stdin)) })
 				}()
-				time.Sleep(50 * time.Millisecond)
+				time.Sleep(10 * time.Millisecond)
 				stdin.Write([]byte(typed))
 				select {
 				case err := <-done:
@@ -298,8 +303,8 @@ func TestShellEndsAfterExitWhateverTheCloseIs(t *testing.T) {
 // hang the terminal for ever: now it counts as lost and the shell dials again.
 func TestShellReconnectsWhenTheConnectionGoesSilent(t *testing.T) {
 	fastShellTimes(t)
-	shellPingInterval = 20 * time.Millisecond
-	shellDeadAfter = 150 * time.Millisecond
+	shellPingInterval = 5 * time.Millisecond
+	shellDeadAfter = 40 * time.Millisecond
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	s := newReconnectServer(t,
@@ -321,8 +326,8 @@ func TestShellReconnectsWhenTheConnectionGoesSilent(t *testing.T) {
 // A live connection is never cut for being quiet: the pings keep it alive.
 func TestShellStaysOpenWhileTheServerAnswersPings(t *testing.T) {
 	fastShellTimes(t)
-	shellPingInterval = 20 * time.Millisecond
-	shellDeadAfter = 150 * time.Millisecond
+	shellPingInterval = 5 * time.Millisecond
+	shellDeadAfter = 40 * time.Millisecond
 	s := newReconnectServer(t, func(conn *websocket.Conn) {
 		go func() { // reading answers the client's pings
 			for {
@@ -331,7 +336,7 @@ func TestShellStaysOpenWhileTheServerAnswersPings(t *testing.T) {
 				}
 			}
 		}()
-		time.Sleep(500 * time.Millisecond) // longer than shellDeadAfter
+		time.Sleep(150 * time.Millisecond) // longer than shellDeadAfter
 		finished(conn)
 	})
 	if _, err := runSession(t, s); err != nil {
@@ -345,8 +350,8 @@ func TestShellStaysOpenWhileTheServerAnswersPings(t *testing.T) {
 // A command that prints nothing for longer than the dead time still finishes (it used to fail after 30 s).
 func TestExecWaitsForASilentCommandOnALiveConnection(t *testing.T) {
 	fastShellTimes(t)
-	shellPingInterval = 20 * time.Millisecond
-	shellDeadAfter = 150 * time.Millisecond
+	shellPingInterval = 5 * time.Millisecond
+	shellDeadAfter = 40 * time.Millisecond
 	s := newReconnectServer(t, func(conn *websocket.Conn) {
 		_, payload, err := conn.ReadMessage()
 		if err != nil {
@@ -359,8 +364,8 @@ func TestExecWaitsForASilentCommandOnALiveConnection(t *testing.T) {
 				}
 			}
 		}()
-		time.Sleep(500 * time.Millisecond)
-		sentinel := strings.Fields(strings.TrimPrefix(string(payload), "sleep; echo "))[0]
+		time.Sleep(150 * time.Millisecond) // longer than shellDeadAfter
+		sentinel := strings.Fields(strings.TrimPrefix(string(payload), "sleep\necho "))[0]
 		conn.WriteMessage(websocket.BinaryMessage, []byte(strings.Split(sentinel, ":")[0]+":0\n"))
 	})
 	code, err := runExec(s.url(), "tok", "sleep")
@@ -372,8 +377,8 @@ func TestExecWaitsForASilentCommandOnALiveConnection(t *testing.T) {
 // A dead connection ends exec with an error instead of waiting for ever.
 func TestExecFailsWhenTheConnectionGoesSilent(t *testing.T) {
 	fastShellTimes(t)
-	shellPingInterval = 20 * time.Millisecond
-	shellDeadAfter = 150 * time.Millisecond
+	shellPingInterval = 5 * time.Millisecond
+	shellDeadAfter = 40 * time.Millisecond
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	s := newReconnectServer(t, func(conn *websocket.Conn) { <-release })

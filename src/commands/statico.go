@@ -304,7 +304,7 @@ func staticoSession(c *cli.Context) (*apiclient.ApiClient, statico.Scope, error)
 	}
 	client.SetAfterMutation(nil) // one refresh per file would be thousands of requests
 	var scope statico.Scope
-	narrowed := c.String("workspace") != "" || c.String("project") != ""
+	narrowed := c.String("project") != "" // --workspace alone still looks in every project of it
 	if !narrowed {
 		if cfg, _, err := projectconfig.LoadConfig(".", ""); err == nil && cfg.Project != "" {
 			narrowed = true

@@ -1,12 +1,15 @@
 package commands
 
 import (
+	"errors"
 	"fmt"
 	"futrou-cli/src/utils"
 	"math/rand"
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/urfave/cli/v2"
@@ -18,6 +21,7 @@ var execCommand = &cli.Command{
 	ArgsUsage: "<name|id> -- <command>",
 	Flags: []cli.Flag{
 		&cli.StringFlag{Name: "instance", Usage: "Run in a specific instance ID instead of a random one"},
+		execTimeoutFlag,
 	},
 	Action: func(c *cli.Context) error {
 		ref := c.Args().First()
@@ -31,6 +35,10 @@ var execCommand = &cli.Command{
 		command := execCommandLine(args)
 		if command == "" {
 			return usageErr("give the command to run after --")
+		}
+		timeout, err := execTimeout(c)
+		if err != nil {
+			return err
 		}
 
 		client, err := requireAuth(c)
@@ -47,13 +55,34 @@ var execCommand = &cli.Command{
 			return err
 		}
 
-		code, err := runExec(wsURL, client.ApiToken(), command)
-		if err != nil {
-			return err
-		}
-		os.Exit(code)
-		return nil
+		return finishExec(runExecTimeout(wsURL, client.ApiToken(), command, timeout))
 	},
+}
+
+// execTimeoutFlag is --timeout of serverlet exec and server exec.
+var execTimeoutFlag = &cli.DurationFlag{Name: "timeout", Usage: "Give up and exit with 124 when the command has not finished after this long, e.g. 30s or 5m (default: wait for it)"}
+
+// execTimeout is the --timeout of an exec command: none (0) unless given, never negative.
+func execTimeout(c *cli.Context) (time.Duration, error) {
+	if c.Duration("timeout") < 0 {
+		return 0, usageErr("--timeout must not be negative")
+	}
+	return c.Duration("timeout"), nil
+}
+
+// finishExec ends the process with the exit code of the command that ran (124 when it timed out) or
+// returns why it did not run.
+func finishExec(code int, err error) error {
+	if errors.Is(err, errExecTimeout) {
+		fmt.Fprintln(os.Stderr, "✗ "+err.Error())
+		exitNow(execTimeoutCode)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	exitNow(code)
+	return nil
 }
 
 // execCommandLine is what the remote shell runs for the words after `--`. One word is a script, as written
@@ -87,14 +116,23 @@ func shellQuote(word string) string {
 	return "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
 }
 
-// runExec connects to the shell WebSocket, runs command non-interactively,
+// errExecTimeout is what runExecTimeout returns when the command did not finish in time.
+var errExecTimeout = errors.New("the command did not finish in time")
+
+// execTimeoutCode is the exit code of a command that timed out, the one timeout(1) uses.
+const execTimeoutCode = 124
+
+// runExecTimeout connects to the shell WebSocket, runs command non-interactively,
 // streams its combined stdout/stderr to the local terminal as it arrives
 // (the remote PTY interleaves them, so they can't be separated), and
-// returns the command's exit code once it finishes.
+// returns the command's exit code once it finishes. A timeout above zero ends the
+// connection and returns errExecTimeout when the command is still running after it.
 //
-// The exit code is recovered by appending a sentinel echo after the
-// command; the sentinel line is parsed out of the stream and never shown.
-func runExec(wsURL, token, command string) (int, error) {
+// The exit code is recovered by echoing a sentinel on a line of its own after the
+// command; the sentinel line is parsed out of the stream and never shown. It is a
+// line of its own so that nothing the command ends with can swallow it: a comment
+// (`ls # all`) would hide `; echo ...` and `cmd &; echo ...` is a syntax error.
+func runExecTimeout(wsURL, token, command string, timeout time.Duration) (int, error) {
 	sentinel := fmt.Sprintf("__FUTROU_EXIT_%d__", rand.Int63())
 
 	conn, err := dialShellWithRetry(wsURL, token)
@@ -103,13 +141,28 @@ func runExec(wsURL, token, command string) (int, error) {
 	}
 	defer conn.Close()
 
-	payload := command + fmt.Sprintf("; echo %s:$?\n", sentinel)
+	var timedOut atomic.Bool
+	if timeout > 0 {
+		timer := time.AfterFunc(timeout, func() {
+			timedOut.Store(true)
+			conn.Close()
+		})
+		defer timer.Stop()
+	}
+
+	payload := command + fmt.Sprintf("\necho %s:$?\n", sentinel)
 	if err := conn.WriteMessage(websocket.BinaryMessage, []byte(payload)); err != nil {
+		if timedOut.Load() {
+			return 0, fmt.Errorf("%w (%s)", errExecTimeout, timeout)
+		}
 		return 0, fmt.Errorf("sending command: %w", err)
 	}
 
 	code, err := pumpExec(conn, sentinel)
 	if err != nil {
+		if timedOut.Load() {
+			return 0, fmt.Errorf("%w (%s)", errExecTimeout, timeout)
+		}
 		return 0, err
 	}
 	return code, nil
@@ -125,11 +178,14 @@ func pumpExec(conn *websocket.Conn, sentinel string) (int, error) {
 	extend, stopPings := keepConnAlive(conn, shellPingInterval, shellDeadAfter)
 	defer stopPings()
 
+	printed := false
 	flushLine := func(line string) {
 		// The shell service's own greeting is not the command's output (it would break `exec | jq`).
-		if text := strings.TrimSpace(utils.StripAnsi(line)); strings.HasPrefix(text, "Connecting to remote shell") || strings.HasPrefix(text, "✓ Connected to ") {
+		// It comes before anything else, so a command that prints such a line itself keeps it.
+		if text := strings.TrimSpace(utils.StripAnsi(line)); !printed && isShellGreeting(text) {
 			return
 		}
+		printed = true
 		fmt.Fprintln(os.Stdout, line)
 	}
 
@@ -158,7 +214,11 @@ func pumpExec(conn *websocket.Conn, sentinel string) (int, error) {
 				rest = buf[idx+2:]
 			}
 
-			if code, ok := parseSentinelLine(line, sentinel); ok {
+			if before, code, ok := splitSentinelLine(line, sentinel); ok {
+				// the command's last output had no newline: it shares the line with the sentinel
+				if before != "" {
+					fmt.Fprint(os.Stdout, before)
+				}
 				if rem := strings.TrimRight(rest, "\r\n"); rem != "" {
 					flushLine(rem)
 				}
@@ -173,19 +233,29 @@ func pumpExec(conn *websocket.Conn, sentinel string) (int, error) {
 	}
 }
 
-// parseSentinelLine checks whether line is "<sentinel>:<exit code>" and
-// returns the parsed code.
-func parseSentinelLine(line, sentinel string) (int, bool) {
+// isShellGreeting is a line the shell service prints when it connects: "Connecting to remote shell...",
+// "Connecting to serverlet web...", "✓ Connected to server shell".
+func isShellGreeting(text string) bool {
+	for _, prefix := range []string{"Connecting to remote shell", "Connecting to serverlet ", "Connecting to server ", "✓ Connected to "} {
+		if strings.HasPrefix(text, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// splitSentinelLine checks whether line is "<sentinel>:<exit code>" and returns the parsed code, and what the line holds before
+// the sentinel: the end of the command's output when that had no newline (`printf abc`).
+func splitSentinelLine(line, sentinel string) (before string, code int, ok bool) {
 	prefix := sentinel + ":"
 	idx := strings.Index(line, prefix)
 	if idx < 0 {
-		return 0, false
+		return "", 0, false
 	}
-	rest := line[idx+len(prefix):]
-	rest = strings.TrimSpace(rest)
+	rest := strings.TrimSpace(line[idx+len(prefix):])
 	code, err := strconv.Atoi(rest)
 	if err != nil {
-		return 0, false
+		return "", 0, false
 	}
-	return code, true
+	return line[:idx], code, true
 }

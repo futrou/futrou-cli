@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1193,5 +1194,32 @@ func TestStaticoUploadWithoutIncludeSendsTheCurrentFolder(t *testing.T) {
 	got := fake.ActiveFiles("docs")
 	if len(got) != 2 || got["index.html"] != "<h1>" || got["css/a.css"] != "c" {
 		t.Fatalf("served = %v (the current folder, without node_modules and hidden folders)", got)
+	}
+}
+
+// --workspace alone looks in every project of the workspace; only --project (or the project of
+// futrou.json) narrows to one. It used to fall back to the "default" project and miss the website.
+func TestStaticoWithOnlyAWorkspaceLooksInEveryProject(t *testing.T) {
+	ts, fake := staticoServer(t)
+	fake.AddStatico("docs", map[string]string{"index.html": "i"})
+	var queries []url.Values
+	ts.fallback = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method == "GET" && r.URL.Path == "/v2/staticos" {
+			queries = append(queries, r.URL.Query())
+		}
+		return fake.Handle(w, r)
+	}
+	withWorkingDirectory(t, t.TempDir())
+
+	out, err := runArgs(t, ts, "statico", "show", "docs", "--workspace", mock.WorkspaceID)
+	assertNoError(t, err)
+	assertContains(t, out, "Active version:")
+	if len(queries) == 0 {
+		t.Fatal("no website list was requested")
+	}
+	for _, query := range queries {
+		if query.Get("workspaceId") != mock.WorkspaceID || query.Get("projectId") != "" {
+			t.Fatalf("a list for --workspace alone must name the workspace and no project: %v", query)
+		}
 	}
 }

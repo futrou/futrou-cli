@@ -153,3 +153,52 @@ func TestResourceCommandsLeaveJavaScriptConfigsAndConfiglessDirsAlone(t *testing
 		t.Fatalf("a config without a project is untouched: %s", after)
 	}
 }
+
+// A config with a project but no workspace is deployed in the workspace chosen at login, and a
+// command on a resource refreshes it there too: no warning, and the workspace is not written into the file.
+func TestResourceCommandsRefreshAConfigWithoutAWorkspaceInTheDefaultWorkspace(t *testing.T) {
+	dir := t.TempDir()
+	withWorkingDirectory(t, dir)
+	path := filepath.Join(dir, "futrou.yaml")
+	if err := os.WriteFile(path, []byte("project: demo\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ts, cloud := newCloudServer(t)
+	cloud.add("/v2/networks", map[string]any{"id": "00000000-0000-4000-8000-200000000001", "name": "backend", "projectId": "proj-1"})
+	writeCLIConfig(t, ts.URL, "ws-1")
+
+	out, err := runArgs(t, ts, "network", "update", "--name", "backend", "00000000-0000-4000-8000-200000000001")
+	assertNoError(t, err)
+	if strings.Contains(out, "not refreshed") {
+		t.Fatalf("the refresh must use the default workspace:\n%s", out)
+	}
+	saved, _ := os.ReadFile(path)
+	if !strings.Contains(string(saved), "backend") {
+		t.Fatalf("the config should hold the network after the change:\n%s", saved)
+	}
+	if strings.Contains(string(saved), "workspace") {
+		t.Fatalf("the default workspace must not be written into the config:\n%s", saved)
+	}
+}
+
+// Without any workspace to look in there is nothing to refresh, and no warning about it.
+func TestResourceCommandsSkipTheRefreshWhenNoWorkspaceIsKnown(t *testing.T) {
+	dir := t.TempDir()
+	withWorkingDirectory(t, dir)
+	path := filepath.Join(dir, "futrou.yaml")
+	if err := os.WriteFile(path, []byte("project: demo\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ts, cloud := newCloudServer(t)
+	cloud.add("/v2/networks", map[string]any{"id": "00000000-0000-4000-8000-200000000001", "name": "backend", "projectId": "proj-1"})
+	t.Setenv("HOME", t.TempDir())
+
+	out, err := runArgs(t, ts, "network", "update", "--name", "backend", "--workspace", "ws-1", "00000000-0000-4000-8000-200000000001")
+	assertNoError(t, err)
+	if strings.Contains(out, "not refreshed") {
+		t.Fatalf("no warning when there is nothing to refresh:\n%s", out)
+	}
+	if saved, _ := os.ReadFile(path); string(saved) != "project: demo\n" {
+		t.Fatalf("the config must stay as it was:\n%s", saved)
+	}
+}

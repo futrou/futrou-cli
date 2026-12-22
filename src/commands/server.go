@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"futrou-cli/src/apiclient"
 	"net/url"
-	"os"
 
 	"github.com/urfave/cli/v2"
 )
@@ -184,6 +183,7 @@ var serverExecCommand = &cli.Command{
 	Name:      "exec",
 	Usage:     "Run a command on a server and wait for it to exit",
 	ArgsUsage: "<name|id> -- <command>",
+	Flags:     []cli.Flag{execTimeoutFlag},
 	Action: func(c *cli.Context) error {
 		ref := c.Args().First()
 		if ref == "" {
@@ -197,6 +197,10 @@ var serverExecCommand = &cli.Command{
 		if command == "" {
 			return fmt.Errorf("command required, e.g. futrou server exec <name|id> -- <command>")
 		}
+		timeout, err := execTimeout(c)
+		if err != nil {
+			return err
+		}
 		client, err := requireAuth(c)
 		if err != nil {
 			return err
@@ -209,11 +213,6 @@ var serverExecCommand = &cli.Command{
 		if err != nil {
 			return err
 		}
-		code, err := runExec(wsURL, client.ApiToken(), command)
-		if err != nil {
-			return err
-		}
-		os.Exit(code)
-		return nil
+		return finishExec(runExecTimeout(wsURL, client.ApiToken(), command, timeout))
 	},
 }

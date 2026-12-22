@@ -77,8 +77,8 @@ func (t target) String() string {
 }
 
 // lookupWorkspace is the workspace names are looked up in: --workspace, else
-// futrou.json, else the default of the login; "" when there is none, and the
-// lookup then covers everything the token can see.
+// futrou.json, else the default of the login, else the one the account has. The API
+// refuses a list without a workspace, so without any the error says to pass --workspace.
 func lookupWorkspace(c *cli.Context) (string, error) {
 	if c.String("workspace") != "" {
 		return resolveWorkspaceID(c)
@@ -92,7 +92,7 @@ func lookupWorkspace(c *cli.Context) (string, error) {
 			name = stored.DefaultWorkspaceFor(globalApiUrl(c))
 		}
 	}
-	if name == "" || utils.IsUuid(name) {
+	if utils.IsUuid(name) {
 		return name, nil
 	}
 	return resolveWorkspaceID(c)

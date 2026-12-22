@@ -409,7 +409,7 @@ func withPipedStdin(t *testing.T) *os.File {
 		// pumpShellConn leaves its stdin reader running; closing the pipe ends it,
 		// and it needs a moment to notice before os.Stdin is put back.
 		w.Close()
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(5 * time.Millisecond)
 		os.Stdin = original
 		r.Close()
 	})

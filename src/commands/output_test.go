@@ -338,3 +338,43 @@ func TestServerletListShowsMountsAndNetworksByName(t *testing.T) {
 		t.Errorf("JSON is the API's own answer: %s", out)
 	}
 }
+
+// Proxies, serverlets and crons also have the metrics of their logs, and a proxy those of its WAF.
+func TestMetricsFlagsPickTheOtherMetricsEndpoints(t *testing.T) {
+	const (
+		proxy     = "00000000-0000-4000-8000-400000000001"
+		serverlet = "00000000-0000-4000-8000-100000000001"
+		cron      = "00000000-0000-4000-8000-700000000001"
+	)
+	ts := newTestServer(t)
+	for path, key := range map[string]string{
+		"/v2/proxies/" + proxy + "/metrics":             "proxy-plain",
+		"/v2/proxies/" + proxy + "/logs/metrics":        "proxy-logs",
+		"/v2/proxies/" + proxy + "/waf/metrics":         "proxy-waf",
+		"/v2/serverlets/" + serverlet + "/metrics":      "serverlet-plain",
+		"/v2/serverlets/" + serverlet + "/logs/metrics": "serverlet-logs",
+		"/v2/crons/" + cron + "/metrics":                "cron-plain",
+		"/v2/crons/" + cron + "/logs/metrics":           "cron-logs",
+	} {
+		ts.on("GET", path, respond(200, map[string]any{"which": key}))
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"proxy", "metrics", proxy}, "proxy-plain"},
+		{[]string{"proxy", "metrics", "--logs", proxy}, "proxy-logs"},
+		{[]string{"proxy", "metrics", "--waf", proxy}, "proxy-waf"},
+		{[]string{"serverlet", "metrics", serverlet}, "serverlet-plain"},
+		{[]string{"serverlet", "metrics", "--logs", serverlet}, "serverlet-logs"},
+		{[]string{"cron", "metrics", cron}, "cron-plain"},
+		{[]string{"cron", "metrics", "--logs", cron}, "cron-logs"},
+	} {
+		out, err := runArgs(t, ts, tc.args...)
+		assertNoError(t, err)
+		assertContains(t, out, tc.want)
+	}
+	// only a proxy has a WAF
+	_, err := runArgs(t, ts, "serverlet", "metrics", "--waf", serverlet)
+	assertError(t, err)
+}
