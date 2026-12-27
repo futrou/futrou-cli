@@ -1,5 +1,5 @@
 // Code generated from the Futrou OpenAPI spec. DO NOT EDIT.
-// Generated at: 2026-12-21T23:42:01Z
+// Generated at: 2026-12-27T16:33:42Z
 // Source: https://api.futrou.com/v2/openapi.json
 
 package api
@@ -478,17 +478,18 @@ type ProformaInvoiceItem struct {
 
 // Project Project (Model)
 type Project struct {
-	CreatedAt   time.Time  `json:"createdAt,omitempty"`
-	Crons       []Cron     `json:"crons,omitempty"`
-	DisplayName string     `json:"displayName,omitempty"`
-	Icon        string     `json:"icon,omitempty"`
-	Id          string     `json:"id,omitempty"`
-	Name        string     `json:"name,omitempty"`
-	Region      *Region    `json:"region,omitempty"`
-	RegionId    string     `json:"regionId,omitempty"`
-	UpdatedAt   time.Time  `json:"updatedAt,omitempty"`
-	Workspace   *Workspace `json:"workspace,omitempty"`
-	WorkspaceId string     `json:"workspaceId,omitempty"`
+	IsDefaultOnDemand bool       `json:"$isDefaultOnDemand,omitempty"`
+	CreatedAt         time.Time  `json:"createdAt,omitempty"`
+	Crons             []Cron     `json:"crons,omitempty"`
+	DisplayName       string     `json:"displayName,omitempty"`
+	Icon              string     `json:"icon,omitempty"`
+	Id                string     `json:"id,omitempty"`
+	Name              string     `json:"name,omitempty"`
+	Region            *Region    `json:"region,omitempty"`
+	RegionId          string     `json:"regionId,omitempty"`
+	UpdatedAt         time.Time  `json:"updatedAt,omitempty"`
+	Workspace         *Workspace `json:"workspace,omitempty"`
+	WorkspaceId       string     `json:"workspaceId,omitempty"`
 }
 
 // Proxy Proxy (Model)
@@ -591,6 +592,7 @@ const (
 
 // Server Server (Model)
 type Server struct {
+	ApiTokenChanged   bool       `json:"$apiTokenChanged,omitempty"`
 	VisibilityChanged bool       `json:"$visibilityChanged,omitempty"`
 	ApiPort           string     `json:"apiPort,omitempty"`
 	ApiTokens         []ApiToken `json:"apiTokens,omitempty"`
@@ -803,6 +805,7 @@ type Workspace struct {
 	Crons                  []Cron          `json:"crons,omitempty"`
 	CronsLimit             float64         `json:"cronsLimit,omitempty"`
 	Currency               *Currency       `json:"currency,omitempty"`
+	DisabledFeatures       []string        `json:"disabledFeatures,omitempty"`
 	DisplayName            string          `json:"displayName,omitempty"`
 	DnsLimit               float64         `json:"dnsLimit,omitempty"`
 	FeatureFlags           []string        `json:"featureFlags,omitempty"`
@@ -817,6 +820,7 @@ type Workspace struct {
 	Projects               []Project       `json:"projects,omitempty"`
 	ProjectsLimit          float64         `json:"projectsLimit,omitempty"`
 	ProxiesLimit           float64         `json:"proxiesLimit,omitempty"`
+	RegionId               string          `json:"regionId,omitempty"`
 	ServerletsLimit        float64         `json:"serverletsLimit,omitempty"`
 	ServersLimit           float64         `json:"serversLimit,omitempty"`
 	StorageLimit           float64         `json:"storageLimit,omitempty"`
