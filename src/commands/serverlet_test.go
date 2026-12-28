@@ -302,19 +302,17 @@ func TestServerletHibernate(t *testing.T) {
 	ts := newTestServer(t)
 	const id = "00000000-0000-4000-8000-100000000001"
 	calls := 0
-	ts.on("POST", "/v2/serverlets/"+id+"/sleep", func(w http.ResponseWriter, r *http.Request) {
+	ts.on("POST", "/v2/serverlets/"+id+"/hibernate", func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		respondEmpty(w, r)
 	})
-	for _, name := range []string{"hibernate", "sleep"} {
-		out, err := runArgs(t, ts, "serverlet", name, id)
-		assertNoError(t, err)
-		assertContains(t, out, "✓ Serverlet hibernated")
+	out, err := runArgs(t, ts, "serverlet", "hibernate", id)
+	assertNoError(t, err)
+	assertContains(t, out, "✓ Serverlet hibernated")
+	if calls != 1 {
+		t.Errorf("Cloud is asked to hibernate the serverlet once: %d calls", calls)
 	}
-	if calls != 2 {
-		t.Errorf("each asks Cloud to put the serverlet to sleep: %d calls", calls)
-	}
-	_, err := runArgs(t, ts, "serverlet", "hibernate")
+	_, err = runArgs(t, ts, "serverlet", "hibernate")
 	assertError(t, err)
 }
 

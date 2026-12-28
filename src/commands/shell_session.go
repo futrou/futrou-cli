@@ -183,7 +183,7 @@ func shellAction(c *cli.Context, kind string,
 
 var errShellGone = errors.New("that shell has ended (it exited, or nobody attached to it for an hour)")
 
-// detachedStartWait bounds the wait for a detached shell: a sleeping serverlet is woken first.
+// detachedStartWait bounds the wait for a detached shell: a hibernated serverlet is woken first.
 var detachedStartWait = 2 * time.Minute
 
 // createDetachedShell starts a shell, leaves it running with nobody connected and returns its session.

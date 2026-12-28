@@ -128,15 +128,15 @@ var serverletCommand = &cli.Command{
 		},
 		{
 			Name:      "hibernate",
-			Usage:     "Hibernate a serverlet: it sleeps with its memory until a request or a start",
+			Usage:     "Hibernate a serverlet: its memory is kept until a request or a start",
 			ArgsUsage: "<name|id>",
-			Action:    serverletAction("sleep"),
+			Action:    serverletAction("hibernate"),
 		},
 		{
 			// "start" wakes too; this one also waits until the serverlet runs.
 			Name:      "wake",
 			Hidden:    true,
-			Usage:     "Wake a sleeping serverlet",
+			Usage:     "Wake a hibernated serverlet",
 			ArgsUsage: "<name|id>",
 			Action:    serverletAction("wake"),
 		},
@@ -227,7 +227,7 @@ func serverletAction(action string) cli.ActionFunc {
 }
 
 // actionDone is what a finished action is called.
-var actionDone = map[string]string{"start": "started", "stop": "stopped", "restart": "restarted", "sleep": "hibernated", "wake": "woken"}
+var actionDone = map[string]string{"start": "started", "stop": "stopped", "restart": "restarted", "hibernate": "hibernated", "wake": "woken"}
 
 // resourceAction POSTs <collection>/<id>/<action> for the resource named by the first argument.
 func resourceAction(spec refSpec, collection, action string) cli.ActionFunc {

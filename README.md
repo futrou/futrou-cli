@@ -159,7 +159,7 @@ futrou serverlet rm <name|id>... [--workspace|-w <string>] [--project|-p <string
 futrou serverlet start <name|id> [--workspace|-w <string>] [--project|-p <string>]                # Start a serverlet: wake it from hibernation, or start it fresh
 futrou serverlet stop <name|id> [--workspace|-w <string>] [--project|-p <string>]                 # Stop a serverlet
 futrou serverlet restart <name|id> [--workspace|-w <string>] [--project|-p <string>]              # Restart a serverlet
-futrou serverlet hibernate <name|id> [--workspace|-w <string>] [--project|-p <string>]            # Hibernate a serverlet: it sleeps with its memory until a request or a start
+futrou serverlet hibernate <name|id> [--workspace|-w <string>] [--project|-p <string>]            # Hibernate a serverlet: its memory is kept until a request or a start
 futrou serverlet logs <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]   # View serverlet logs
 futrou serverlet metrics <name|id>... [--logs] [--workspace|-w <string>] [--project|-p <string>]  # Show serverlet metrics
 futrou serverlet instance <name|id> [--workspace|-w <string>] [--project|-p <string>]             # Manage serverlet instances

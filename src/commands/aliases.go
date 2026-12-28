@@ -15,7 +15,6 @@ var legacyNames = map[string][]string{
 	"cron":      {"crons"},
 	"server":    {"servers"},
 	"init":      {"setup"},
-	"hibernate": {"sleep"},
 	"up":        {"deploy"},
 	"upload":    {"deploy", "up"},
 	"down":      {"teardown"},
