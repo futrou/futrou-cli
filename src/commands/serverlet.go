@@ -169,14 +169,14 @@ var serverletCommand = &cli.Command{
 					Hidden:    true,
 					Usage:     "Start a serverlet instance",
 					ArgsUsage: "<name|id> <instance-id>",
-					Action:    noInstanceAction("start"),
+					Action:    serverletInstanceAction("start"),
 				},
 				{
 					Name:      "stop",
 					Hidden:    true,
 					Usage:     "Stop a serverlet instance",
 					ArgsUsage: "<name|id> <instance-id>",
-					Action:    noInstanceAction("stop"),
+					Action:    serverletInstanceAction("stop"),
 				},
 				{
 					Name:      "restart",
@@ -309,16 +309,13 @@ func serverletInstanceGet(suffix string) cli.ActionFunc {
 	}
 }
 
-// noInstanceAction explains why one instance cannot be started or stopped.
-func noInstanceAction(action string) cli.ActionFunc {
-	return func(c *cli.Context) error {
-		return usageErr("instances are managed by Cloud and cannot be %s one by one: use \"futrou serverlet %s <name|id>\"", actionDone[action], action)
-	}
-}
-
-// serverletInstanceAction POSTs /v2/serverlets/<id>/instances/<instance-id>/<action>.
+// serverletInstanceAction POSTs /v2/serverlets/<id>/instances/<instance-id>/<action>. Only a restart exists: the node's
+// scheduler manages instances, so "start" and "stop" say which command to use instead.
 func serverletInstanceAction(action string) cli.ActionFunc {
 	return func(c *cli.Context) error {
+		if action != "restart" {
+			return usageErr("instances are managed by Cloud and cannot be %s one by one: use \"futrou serverlet %s <name|id>\"", actionDone[action], action)
+		}
 		ref, instanceID := c.Args().Get(0), c.Args().Get(1)
 		if ref == "" || instanceID == "" {
 			return usageErr("give the serverlet (name or ID) and the instance ID")
