@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"errors"
 	"fmt"
 	"futrou-cli/src/apiclient"
 	"futrou-cli/src/safefs"
@@ -46,6 +47,9 @@ type storageFileList struct {
 
 const storageListPageSize = 200
 
+// errRemoteFolderMissing is a listing of a folder that is not in the storage.
+var errRemoteFolderMissing = errors.New("no such folder in the storage")
+
 // listStorageFilesRecursive lists every file (not directories) under
 // remotePath in storage id, paging through the API and descending into
 // subdirectories. Returned entry paths are relative to the storage root.
@@ -68,6 +72,9 @@ func listStorageFilesRecursive(client *apiclient.ApiClient, id, remotePath strin
 			var page storageFileList
 			status, err := client.RequestInto("GET", requestPath, nil, &page)
 			if err != nil {
+				if dir == remotePath && strings.Contains(err.Error(), "File not found") {
+					return nil, fmt.Errorf("%w: %w", errRemoteFolderMissing, err)
+				}
 				return nil, err
 			}
 			if status >= 400 {
@@ -343,7 +350,11 @@ var storageFilesCommand = &cli.Command{
 				if err != nil {
 					return err
 				}
-				return printJSON(result)
+				if isJSON(c) {
+					return printJSON(result)
+				}
+				printDetails(result)
+				return nil
 			},
 		},
 		{

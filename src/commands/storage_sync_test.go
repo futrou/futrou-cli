@@ -316,3 +316,34 @@ func TestStorageDownloadsNeverWriteThroughALink(t *testing.T) {
 		})
 	}
 }
+
+// The first upload or sync into a folder that is not there yet creates it; a download from it fails.
+func TestStorageSyncIntoAMissingRemoteFolder(t *testing.T) {
+	const id = "00000000-0000-4000-8000-700000000001"
+	for _, command := range []string{"upload", "sync", "download"} {
+		ts := newTestServer(t)
+		uploads := 0
+		ts.fallback = func(w http.ResponseWriter, r *http.Request) bool {
+			if r.Method == "GET" {
+				respond(400, map[string]any{"message": "Bad Request", "errors": []any{map[string]any{"message": "File not found"}}})(w, r)
+			} else {
+				uploads++
+				respond(200, map[string]any{})(w, r)
+			}
+			return true
+		}
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := runArgs(t, ts, "storage", command, id, "/new", dir)
+		if command == "download" {
+			assertError(t, err)
+			continue
+		}
+		assertNoError(t, err)
+		if uploads != 1 {
+			t.Errorf("%s: %d uploads", command, uploads)
+		}
+	}
+}

@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -71,7 +72,8 @@ func storageSyncAction(direction string) cli.ActionFunc {
 		}
 		remoteRoot := strings.TrimPrefix(remoteDir, "/")
 		remoteFiles, err := listStorageFilesRecursive(client, id, remoteRoot)
-		if err != nil {
+		// an upload creates the folder it goes into
+		if err != nil && !(direction != syncDown && errors.Is(err, errRemoteFolderMissing)) {
 			return fmt.Errorf("listing %s: %w", remoteDir, err)
 		}
 
