@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"futrou-cli/src/apiclient"
 	"futrou-cli/src/config"
+	"slices"
 	"strings"
 )
 
@@ -50,6 +51,9 @@ func resolveDNSZoneID(client *apiclient.ApiClient, desired map[string]interface{
 // intentionally not sent to the zone endpoint, because the API exposes them
 // through /v2/dns/<zone>/records.
 func planDNSRecords(client *apiclient.ApiClient, plan *Plan, desiredZone map[string]interface{}, zoneID string, locks map[string]string) error {
+	if desiredZone["records"] == nil {
+		return nil // the config does not manage the records of this zone
+	}
 	desired, err := arrayMaps(desiredZone["records"])
 	if err != nil {
 		return fmt.Errorf("reading DNS records: %w", err)
@@ -58,6 +62,7 @@ func planDNSRecords(client *apiclient.ApiClient, plan *Plan, desiredZone map[str
 	if _, err := client.RequestInto("GET", "/v2/dns/"+zoneID+"/records", nil, &remote); err != nil {
 		return fmt.Errorf("listing DNS records: %w", err)
 	}
+	remote = withoutCloudRecords(remote, desired)
 	matchedRemote := map[string]bool{}
 	seen := map[string]int{}
 	for index, record := range desired {
@@ -114,6 +119,22 @@ func planDNSRecords(client *apiclient.ApiClient, plan *Plan, desiredZone map[str
 		}
 	}
 	return nil
+}
+
+// withoutCloudRecords leaves out what Cloud creates in every zone, its name servers and ownership record,
+// unless the config declares a record of the same name and type: a deploy never removes or overwrites them.
+func withoutCloudRecords(remote, desired []map[string]interface{}) []map[string]interface{} {
+	kept := []map[string]interface{}{}
+	for _, record := range remote {
+		name, kind := itemName(record, "name"), stringValue(record["type"])
+		ownedByCloud := name == "@" && kind == "NS" || name == "_futrou" && kind == "TXT"
+		if !ownedByCloud || slices.ContainsFunc(desired, func(d map[string]interface{}) bool {
+			return itemName(d, "name") == name && stringValue(d["type"]) == kind
+		}) {
+			kept = append(kept, record)
+		}
+	}
+	return kept
 }
 
 func dnsRecordLockKey(zone string, record map[string]interface{}, seen map[string]int) string {

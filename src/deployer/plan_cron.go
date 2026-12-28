@@ -9,4 +9,11 @@ var cronResource = resourceSpec{
 	nameKey:  "name",
 	items:    func(c *config.Config) interface{} { return c.Crons },
 	regional: true,
+	// Cloud refuses a cron without a method
+	onCreate: func(_ *resourcePlanner, _ map[string]interface{}, _ interface{}, action *Action) error {
+		if method, _ := action.Payload["method"].(string); method == "" {
+			action.Payload["method"] = "HEAD"
+		}
+		return nil
+	},
 }

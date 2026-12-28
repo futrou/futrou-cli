@@ -278,7 +278,8 @@ func TestPlanDNSRecordsNeverDeletesTheSOARecord(t *testing.T) {
 	f.seed("/v2/dns", map[string]interface{}{"id": "z-1", "domain": "example.com", "name": "example.com", "ttl": 0, "priority": 0, "workspaceId": "ws-1"})
 	f.seedRecord("z-1", map[string]interface{}{"id": "soa", "name": "@", "type": "SOA", "value": "ns1 admin 1 2 3 4 5", "ttl": 300, "priority": 0})
 	f.seedRecord("z-1", map[string]interface{}{"id": "old", "name": "old", "type": "A", "value": "192.0.2.9", "ttl": 300, "priority": 0})
-	cfg := &config.Config{Workspace: "acme", DNS: []config.DNSConfig{{Domain: "example.com", Name: "example.com"}}}
+	f.seedRecord("z-1", map[string]interface{}{"id": "keep", "name": "www", "type": "A", "value": "192.0.2.1", "ttl": 300, "priority": 0})
+	cfg := &config.Config{Workspace: "acme", DNS: []config.DNSConfig{{Domain: "example.com", Name: "example.com", Records: []config.DNSRecordConfig{{Name: "www", Type: "A", Value: "192.0.2.1", TTL: 300}}}}}
 	plan, err := BuildPlan(f.client(), cfg, false)
 	if err != nil {
 		t.Fatal(err)
@@ -290,5 +291,41 @@ func TestPlanDNSRecordsNeverDeletesTheSOARecord(t *testing.T) {
 	}
 	if got := strings.Join(actionKinds(plan), "|"); !strings.Contains(got, "delete dns record example.com / old A") {
 		t.Fatalf("other undeclared records are still deleted, got %s", got)
+	}
+}
+
+// Records are the config's only when it lists them; Cloud's own name servers and ownership record stay.
+func TestPlanDNSRecordsNeverRemovesWhatCloudCreated(t *testing.T) {
+	remote := []map[string]interface{}{
+		{"id": "ns", "name": "@", "type": "NS", "value": "ns.futrou.com", "ttl": 300},
+		{"id": "own", "name": "_futrou", "type": "TXT", "value": "ws-1", "ttl": 300},
+		{"id": "old", "name": "old", "type": "A", "value": "192.0.2.9", "ttl": 300},
+	}
+	routes := map[string]interface{}{"/v2/dns/z-1/records": remote}
+	ts := routedServer(t, routes)
+	defer ts.Close()
+	client := apiclient.NewApiClientWithToken(ts.URL, "t")
+	plan := &Plan{}
+	if err := planDNSRecords(client, plan, map[string]interface{}{"domain": "example.com"}, "z-1", nil); err != nil || len(plan.Actions) != 0 {
+		t.Fatalf("a zone without records: %v, %v", plan.Actions, err)
+	}
+	zone := map[string]interface{}{"domain": "example.com", "records": []interface{}{
+		map[string]interface{}{"name": "www", "type": "A", "value": "192.0.2.1"},
+	}}
+	if err := planDNSRecords(client, plan, zone, "z-1", nil); err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, a := range plan.Actions {
+		got = append(got, string(a.Type)+" "+a.ID+" "+a.Name)
+	}
+	// the config's record takes the place of the one it no longer lists
+	if len(plan.Actions) != 1 || plan.Actions[0].ID != "old" {
+		t.Fatalf("actions = %v", got)
+	}
+	for _, a := range plan.Actions {
+		if a.ID == "ns" || a.ID == "own" {
+			t.Fatalf("Cloud's record is changed: %v", got)
+		}
 	}
 }
