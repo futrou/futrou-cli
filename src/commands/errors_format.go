@@ -3,6 +3,7 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"futrou-cli/src/api"
 	"os"
 	"regexp"
 	"strings"
@@ -30,6 +31,10 @@ var usageProblem = regexp.MustCompile(`(?i)(\brequired\b|flag provided but not d
 
 // isUsageError reports whether err is a mistake in how the command was typed.
 func isUsageError(err error) bool {
+	var refused *api.APIError
+	if errors.As(err, &refused) {
+		return false
+	}
 	var usage *usageError
 	return errors.As(err, &usage) || usageProblem.MatchString(err.Error())
 }

@@ -175,7 +175,7 @@ func (ac *ApiClient) RequestInto(method, path string, body interface{}, v interf
 		if jsonErr := json.Unmarshal(respBody, &apiErr); jsonErr == nil && apiErr.Message != "" {
 			return resp.StatusCode, &apiErr
 		}
-		if message := strings.TrimSpace(string(respBody)); message != "" {
+		if message := refusal(respBody); message != "" {
 			return resp.StatusCode, &api.APIError{Message: fmt.Sprintf("%s (HTTP %d %s %s)", message, resp.StatusCode, method, path)}
 		}
 		return resp.StatusCode, &api.APIError{Message: fmt.Sprintf("request failed: %d (%s %s)", resp.StatusCode, method, path)}
@@ -185,10 +185,24 @@ func (ac *ApiClient) RequestInto(method, path string, body interface{}, v interf
 		return resp.StatusCode, ac.runAfterMutation(method)
 	}
 
+	if v == nil { // the caller reads nothing of what an action answers
+		return resp.StatusCode, ac.runAfterMutation(method)
+	}
 	if err := json.Unmarshal(respBody, v); err != nil {
 		return resp.StatusCode, fmt.Errorf("parsing response: %w", err)
 	}
 	return resp.StatusCode, ac.runAfterMutation(method)
+}
+
+// refusal is what the body of a refused request says: its "error" text, else the body itself.
+func refusal(body []byte) string {
+	var parsed struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(body, &parsed) == nil && parsed.Error != "" {
+		return parsed.Error
+	}
+	return strings.TrimSpace(string(body))
 }
 
 // UploadFile PUTs raw file contents to path with the given content type and
@@ -231,7 +245,7 @@ func (ac *ApiClient) SendBody(method, path, contentType string, content io.Reade
 		if jsonErr := json.Unmarshal(respBody, &apiErr); jsonErr == nil && apiErr.Message != "" {
 			return nil, resp.StatusCode, &apiErr
 		}
-		if message := strings.TrimSpace(string(respBody)); message != "" {
+		if message := refusal(respBody); message != "" {
 			return nil, resp.StatusCode, &api.APIError{Message: fmt.Sprintf("%s (HTTP %d %s %s)", message, resp.StatusCode, method, path)}
 		}
 		return nil, resp.StatusCode, &api.APIError{Message: fmt.Sprintf("request failed: %d (%s %s)", resp.StatusCode, method, path)}

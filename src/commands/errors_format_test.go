@@ -3,6 +3,7 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"futrou-cli/src/api"
 	"io"
 	"os"
 	"strings"
@@ -131,5 +132,13 @@ func TestMissingTargetMessagesAndSpecs(t *testing.T) {
 	}
 	if got := commandPath(nil); got != nil {
 		t.Errorf("no command, no path: %v", got)
+	}
+}
+
+// What the API refuses is not a mistake in how the command was typed, whatever words it uses.
+func TestAnAPIErrorShowsNoUsage(t *testing.T) {
+	got := formatError(fmt.Errorf("create: %w", &api.APIError{Message: "Method and URL are required"}), []string{"up"}, false)
+	if strings.Contains(got, "Usage:") {
+		t.Errorf("got %q", got)
 	}
 }

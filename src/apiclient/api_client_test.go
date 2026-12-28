@@ -531,3 +531,32 @@ func TestApiClientSendsTheCliUserAgent(t *testing.T) {
 		}
 	}
 }
+
+// An action that answers with a body the caller does not read (restart: {"restarting":true}) succeeds.
+func TestApiClientRequestInto_NoTargetIgnoresTheBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"restarting":true}`))
+	}))
+	defer server.Close()
+	client := NewApiClientWithToken(server.URL, "test-token")
+	mutations := 0
+	client.SetAfterMutation(func() error { mutations++; return nil })
+	status, err := client.RequestInto(http.MethodPost, "/restart", nil, nil)
+	if err != nil || status != http.StatusAccepted || mutations != 1 {
+		t.Errorf("status %d, mutations %d, error %v", status, mutations, err)
+	}
+}
+
+// Some refusals say why in "error" instead of "message".
+func TestApiClientShowsTheErrorField(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"Method and URL are required"}`))
+	}))
+	defer server.Close()
+	_, err := NewApiClientWithToken(server.URL, "t").RequestInto(http.MethodPost, "/v2/crons", nil, nil)
+	if err == nil || !strings.HasPrefix(err.Error(), "Method and URL are required (HTTP 400") {
+		t.Fatalf("error = %v", err)
+	}
+}
