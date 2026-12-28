@@ -1,5 +1,5 @@
 // Code generated from the Futrou OpenAPI spec. DO NOT EDIT.
-// Generated at: 2026-12-27T16:33:42Z
+// Generated at: 2026-12-28T14:22:34Z
 // Source: https://api.futrou.com/v2/openapi.json
 
 package api
@@ -43,6 +43,8 @@ type LoginResponse struct {
 
 // Activity Activity (Model)
 type Activity struct {
+	ApiTokenId           string                 `json:"apiTokenId,omitempty"`
+	ApiTokenIdLabel      string                 `json:"apiTokenIdLabel,omitempty"`
 	CreatedAt            time.Time              `json:"createdAt,omitempty"`
 	ExpiresAt            time.Time              `json:"expiresAt,omitempty"`
 	Id                   string                 `json:"id,omitempty"`
@@ -129,6 +131,7 @@ const (
 	ActivityTypeServerCreated                 ActivityType = "server_created"
 	ActivityTypeServerUpdated                 ActivityType = "server_updated"
 	ActivityTypeServerDeleted                 ActivityType = "server_deleted"
+	ActivityTypeServerRestarted               ActivityType = "server_restarted"
 	ActivityTypeServerJoined                  ActivityType = "server_joined"
 	ActivityTypeServerJoinTokenReset          ActivityType = "server_join_token_reset"
 	ActivityTypeServerLeft                    ActivityType = "server_left"
