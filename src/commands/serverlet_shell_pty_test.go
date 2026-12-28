@@ -275,7 +275,7 @@ func TestExecGivesTheTerminalBackAfterAFullScreenProgram(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			pty := openPTY(t)
 			server := newShellServer(t, func(conn *websocket.Conn) {
-				_, payload, err := conn.ReadMessage()
+				payload, err := readExec(conn)
 				if err != nil {
 					return
 				}

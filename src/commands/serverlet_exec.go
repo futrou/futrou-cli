@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -130,12 +131,11 @@ const execTimeoutCode = 124
 // returns the command's exit code once it finishes. A timeout above zero ends the
 // connection and returns errExecTimeout when the command is still running after it.
 //
-// The exit code is recovered by echoing a sentinel on a line of its own after the
-// command; the sentinel line is parsed out of the stream and never shown. It is a
-// line of its own so that nothing the command ends with can swallow it: a comment
-// (`ls # all`) would hide `; echo ...` and `cmd &; echo ...` is a syntax error.
+// A shell loses what is typed before it reads, so it is first asked to say it is there (again until it does). The
+// command then goes as one line that prints a marker before it and one with its exit code after it; only what is
+// between them is shown. The markers are written split ("__FUTROU_ BEGIN"), so the echo of the line never matches.
 func runExecTimeout(wsURL, token, command string, timeout time.Duration) (int, error) {
-	sentinel := fmt.Sprintf("__FUTROU_EXIT_%d__", rand.Int63())
+	run := rand.Int63()
 
 	conn, err := dialShellWithRetry(wsURL, token)
 	if err != nil {
@@ -162,15 +162,7 @@ func runExecTimeout(wsURL, token, command string, timeout time.Duration) (int, e
 		defer timer.Stop()
 	}
 
-	payload := command + fmt.Sprintf("\necho %s:$?\n", sentinel)
-	if err := conn.WriteMessage(websocket.BinaryMessage, []byte(payload)); err != nil {
-		if timedOut.Load() {
-			return 0, fmt.Errorf("%w (%s)", errExecTimeout, timeout)
-		}
-		return 0, fmt.Errorf("sending command: %w", err)
-	}
-
-	code, err := pumpExec(conn, sentinel, modes)
+	code, err := pumpExec(conn, command, run, modes)
 	if err != nil {
 		if timedOut.Load() {
 			return 0, fmt.Errorf("%w (%s)", errExecTimeout, timeout)
@@ -194,30 +186,63 @@ var execTerminal = func() (terminal io.Writer, done func()) {
 	return os.Stdout, restore
 }
 
-// pumpExec reads the shell's output stream until it finds a line containing
-// "sentinel:<exit code>", writing everything else to stdout as it arrives.
-// It returns the parsed exit code.
-func pumpExec(conn *websocket.Conn, sentinel string, modes *utils.TermModes) (int, error) {
-	var pending strings.Builder
+// execProbeEvery is how often a shell that has not answered is asked again.
+const execProbeEvery = 500 * time.Millisecond
+
+// execMarker is the arguments of printf that print marker "__FUTROU_<kind>_<run>__" without containing it.
+func execMarker(kind string, run int64) string {
+	return fmt.Sprintf("__FUTROU_ %s_%d__", kind, run)
+}
+
+// pumpExec sends command to the shell once it answers and reads its output until the line with the exit code,
+// writing what the command printed to stdout as it arrives. It returns that exit code.
+func pumpExec(conn *websocket.Conn, command string, run int64, modes *utils.TermModes) (int, error) {
+	ready, begin, exit := fmt.Sprintf("__FUTROU_READY_%d__", run), fmt.Sprintf("__FUTROU_BEGIN_%d__", run), fmt.Sprintf("__FUTROU_EXIT_%d__", run)
+	probe := "printf '%s%s\\n' " + execMarker("READY", run) + "\n"
+	line := "printf '%s%s\\n' " + execMarker("BEGIN", run) + "; ( command eval " + shellQuote(command) + " ); printf '%s%s:%s\\n' " + execMarker("EXIT", run) + " $?\n"
 
 	// A command may be silent for minutes; only a dead connection ends it.
 	extend, stopPings := keepConnAlive(conn, shellPingInterval, shellDeadAfter)
 	defer stopPings()
 
-	printed := false
-	flushLine := func(line string) {
-		// The shell service's own greeting is not the command's output (it would break `exec | jq`).
-		// It comes before anything else, so a command that prints such a line itself keeps it.
-		if text := strings.TrimSpace(utils.StripAnsi(line)); !printed && isShellGreeting(text) {
-			return
+	// one writer at a time: the goroutine that asks, until the command is sent
+	var writing sync.Mutex
+	sent := false
+	send := func(text string, isCommand bool) error {
+		writing.Lock()
+		defer writing.Unlock()
+		if sent {
+			return nil
 		}
-		printed = true
-		fmt.Fprintln(os.Stdout, line)
+		sent = isCommand
+		return conn.WriteMessage(websocket.BinaryMessage, []byte(text))
 	}
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		ticker := time.NewTicker(execProbeEvery)
+		defer ticker.Stop()
+		for {
+			if send(probe, false) != nil {
+				return // the read below reports the connection
+			}
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
 
+	var pending strings.Builder
+	var said []string // what the shell printed before the command started
+	started, asked := false, false
 	for {
 		msgType, data, err := conn.ReadMessage()
 		if err != nil {
+			if text := strings.TrimSpace(strings.Join(append(said, pending.String()), "\n")); !started && text != "" {
+				return 0, fmt.Errorf("command did not start: %w; the shell said: %s", err, utils.StripAnsi(text))
+			}
 			return 0, fmt.Errorf("command did not complete: %w", err)
 		}
 		extend()
@@ -234,41 +259,40 @@ func pumpExec(conn *websocket.Conn, sentinel string, modes *utils.TermModes) (in
 			if idx < 0 {
 				break
 			}
-			line := buf[:idx]
+			text := buf[:idx]
 			rest := buf[idx+1:]
 			// Collapse a \r\n pair.
 			if idx+1 < len(buf) && buf[idx] == '\r' && buf[idx+1] == '\n' {
 				rest = buf[idx+2:]
 			}
+			buf = rest
 
-			if before, code, ok := splitSentinelLine(line, sentinel); ok {
-				// the command's last output had no newline: it shares the line with the sentinel
-				if before != "" {
-					fmt.Fprint(os.Stdout, before)
+			if !started {
+				switch {
+				case strings.Contains(text, begin):
+					started = true
+				case strings.Contains(text, ready):
+					if !asked {
+						asked = true
+						if err := send(line, true); err != nil {
+							return 0, fmt.Errorf("sending command: %w", err)
+						}
+					}
+				case !strings.Contains(text, "__FUTROU_") && strings.TrimSpace(text) != "" && len(said) < 20:
+					said = append(said, text)
 				}
-				if rem := strings.TrimRight(rest, "\r\n"); rem != "" {
-					flushLine(rem)
-				}
+				continue
+			}
+			if before, code, ok := splitSentinelLine(text, exit); ok {
+				// the command's last output had no newline: it shares the line with the marker
+				fmt.Fprint(os.Stdout, before)
 				return code, nil
 			}
-
-			flushLine(line)
-			buf = rest
+			fmt.Fprintln(os.Stdout, text)
 		}
 		pending.Reset()
 		pending.WriteString(buf)
 	}
-}
-
-// isShellGreeting is a line the shell service prints when it connects: "Connecting to remote shell...",
-// "Connecting to serverlet web...", "✓ Connected to server shell".
-func isShellGreeting(text string) bool {
-	for _, prefix := range []string{"Connecting to remote shell", "Connecting to serverlet ", "Connecting to server ", "✓ Connected to "} {
-		if strings.HasPrefix(text, prefix) {
-			return true
-		}
-	}
-	return false
 }
 
 // splitSentinelLine checks whether line is "<sentinel>:<exit code>" and returns the parsed code, and what the line holds before

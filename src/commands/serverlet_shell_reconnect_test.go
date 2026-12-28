@@ -353,7 +353,7 @@ func TestExecWaitsForASilentCommandOnALiveConnection(t *testing.T) {
 	shellPingInterval = 5 * time.Millisecond
 	shellDeadAfter = 40 * time.Millisecond
 	s := newReconnectServer(t, func(conn *websocket.Conn) {
-		_, payload, err := conn.ReadMessage()
+		payload, err := readExec(conn)
 		if err != nil {
 			return
 		}
@@ -365,7 +365,7 @@ func TestExecWaitsForASilentCommandOnALiveConnection(t *testing.T) {
 			}
 		}()
 		time.Sleep(150 * time.Millisecond) // longer than shellDeadAfter
-		sentinel := strings.Fields(strings.TrimPrefix(string(payload), "sleep\necho "))[0]
+		sentinel := string(payload)
 		conn.WriteMessage(websocket.BinaryMessage, []byte(strings.Split(sentinel, ":")[0]+":0\n"))
 	})
 	code, err := runExec(s.url(), "tok", "sleep")

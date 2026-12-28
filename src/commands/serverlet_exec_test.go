@@ -16,6 +16,77 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// readExec plays the shell's part up to the command: it answers the CLI's "are you there", reads the command line
+// and reports its start. The result is the exit marker the command line asks for, followed by ":$?"; the command
+// line itself is kept in lastExecLine.
+func readExec(conn *websocket.Conn) ([]byte, error) {
+	_, probe, err := conn.ReadMessage()
+	if err != nil {
+		return nil, err
+	}
+	conn.WriteMessage(websocket.TextMessage, []byte(marker(string(probe), "READY_")+"\r\n"))
+	for {
+		_, payload, err := conn.ReadMessage()
+		if err != nil {
+			return nil, err
+		}
+		line := string(payload)
+		if !strings.Contains(line, "EXIT_") {
+			continue // the "are you there" again
+		}
+		lastExecLine.Store(line)
+		conn.WriteMessage(websocket.TextMessage, []byte("/ # "+line+marker(line, "BEGIN_")+"\r\n"))
+		return []byte(marker(line, "EXIT_") + ":$?"), nil
+	}
+}
+
+var lastExecLine atomic.Value
+
+// marker is the marker of a kind that a line typed into the shell asks it to print.
+func marker(line, kind string) string {
+	rest := line[strings.Index(line, "__FUTROU_ "+kind)+len("__FUTROU_ "):]
+	return "__FUTROU_" + rest[:strings.Index(rest[len(kind):], "__")+len(kind)+2]
+}
+
+// Input sent before the shell reads is lost, so the CLI asks again until it answers, sends the command once, and
+// prints only what the command wrote.
+func TestExecWaitsForTheShellAndPrintsOnlyTheCommandsOutput(t *testing.T) {
+	var commands atomic.Int32
+	server := newShellServer(t, func(conn *websocket.Conn) {
+		conn.WriteMessage(websocket.TextMessage, []byte("/ # \x1b[6n"))
+		conn.ReadMessage() // lost
+		payload, err := readExec(conn)
+		if err != nil {
+			return
+		}
+		commands.Add(1)
+		exit := strings.TrimSuffix(string(payload), ":$?")
+		conn.WriteMessage(websocket.TextMessage, []byte("hi\r\n"+exit+":0\r\n/ # "))
+	})
+	var code int
+	var err error
+	out := captureStdout(t, func() { code, err = runExec(server.wsURL(), "tok", "echo hi # it's") })
+	if err != nil || code != 0 || out != "hi\n/ # " && out != "hi\n" || commands.Load() != 1 {
+		t.Fatalf("out = %q, code = %d, err = %v, commands = %d", out, code, err, commands.Load())
+	}
+	line := lastExecLine.Load().(string)
+	if !strings.Contains(line, `( command eval 'echo hi # it'\''s' )`) || strings.Count(line, "\n") != 1 {
+		t.Errorf("command line = %q", line)
+	}
+}
+
+// What the shell said before it refused is not lost.
+func TestExecShowsWhatTheShellSaidWhenItNeverStarted(t *testing.T) {
+	server := newShellServer(t, func(conn *websocket.Conn) {
+		conn.WriteMessage(websocket.TextMessage, []byte("serverlet is not running\r\n"))
+		conn.ReadMessage()
+	})
+	_, err := runExec(server.wsURL(), "tok", "true")
+	if err == nil || !strings.Contains(err.Error(), "serverlet is not running") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func TestParseSentinelLine(t *testing.T) {
 	for name, tc := range map[string]struct {
 		line string
@@ -54,11 +125,11 @@ func TestRunExecReturnsTheExitCodeAndStreamsOutput(t *testing.T) {
 		"echoed command is shown but not the sentinel result": {func(s string) []string {
 			return []string{"$ ls; echo " + s + ":$?\r\n", "file\r\n", s + ":0\r\n"}
 		}, 0, "$ ls; echo"},
-		"trailing text after the sentinel": {func(s string) []string { return []string{s + ":1\r\nprompt$ "} }, 1, "prompt$ "},
+		"trailing text after the sentinel": {func(s string) []string { return []string{"out\r\n" + s + ":1\r\nprompt$ "} }, 1, "out\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := newShellServer(t, func(conn *websocket.Conn) {
-				_, payload, err := conn.ReadMessage()
+				payload, err := readExec(conn)
 				if err != nil {
 					return
 				}
@@ -84,33 +155,15 @@ func TestRunExecReturnsTheExitCodeAndStreamsOutput(t *testing.T) {
 	}
 }
 
-func TestRunExecSendsTheCommandWithASentinelOnALineOfItsOwn(t *testing.T) {
-	got := make(chan string, 1)
-	server := newShellServer(t, func(conn *websocket.Conn) {
-		_, payload, _ := conn.ReadMessage()
-		got <- string(payload)
-	})
-	captureStdout(t, func() { runExec(server.wsURL(), "tok", "echo hi") })
-	payload := <-got
-	lines := strings.Split(strings.TrimSuffix(payload, "\n"), "\n")
-	if len(lines) != 2 || lines[0] != "echo hi" || !strings.HasPrefix(lines[1], "echo __FUTROU_EXIT_") || !strings.HasSuffix(lines[1], ":$?") {
-		t.Fatalf("payload = %q", payload)
-	}
-}
-
-// What a command ends with cannot swallow the sentinel when it is on the next line: a comment would hide
-// `; echo ...`, and `cmd &; echo ...` is a syntax error. Both used to make exec wait for ever.
-func TestRunExecKeepsTheSentinelOutOfTheCommandsLastLine(t *testing.T) {
-	for _, command := range []string{"echo hi # a comment", "sleep 1 &", "echo 'a;b'", "ls \\", "if true; then echo x; fi"} {
-		got := make(chan string, 1)
-		server := newShellServer(t, func(conn *websocket.Conn) {
-			_, payload, _ := conn.ReadMessage()
-			got <- string(payload)
-		})
+// The command goes to the shell as one line, run by eval in a subshell: nothing it ends with (a comment, `&`, `\`,
+// `exit`, a syntax error) can swallow the exit marker.
+func TestRunExecWrapsTheCommandSoNothingSwallowsTheExitMarker(t *testing.T) {
+	for _, command := range []string{"echo hi # a comment", "sleep 1 &", "echo 'a;b'", "ls \\", "exit 3", "if true; then echo x; fi"} {
+		server := newShellServer(t, func(conn *websocket.Conn) { readExec(conn) })
 		captureStdout(t, func() { runExec(server.wsURL(), "tok", command) })
-		payload := <-got
-		if !strings.HasPrefix(payload, command+"\necho __FUTROU_EXIT_") {
-			t.Fatalf("%q: the sentinel must follow on its own line, got %q", command, payload)
+		line := lastExecLine.Load().(string)
+		if !strings.Contains(line, "; ( command eval "+shellQuote(command)+" ); printf ") || !strings.HasSuffix(line, " $?\n") {
+			t.Fatalf("%q: command line = %q", command, line)
 		}
 	}
 }
@@ -127,7 +180,7 @@ func TestRunExecKeepsOutputThatHasNoNewline(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := newShellServer(t, func(conn *websocket.Conn) {
-				_, payload, _ := conn.ReadMessage()
+				payload, _ := readExec(conn)
 				sentinel := string(payload[strings.Index(string(payload), "__FUTROU_EXIT_"):])
 				sentinel = sentinel[:strings.Index(sentinel, ":")]
 				for _, m := range tc.messages(sentinel) {
@@ -144,22 +197,6 @@ func TestRunExecKeepsOutputThatHasNoNewline(t *testing.T) {
 			}
 			_ = code
 		})
-	}
-}
-
-// The greeting only comes first; a command that prints a line like it keeps that line.
-func TestRunExecOnlyDropsTheGreetingBeforeTheOutput(t *testing.T) {
-	server := newShellServer(t, func(conn *websocket.Conn) {
-		_, payload, _ := conn.ReadMessage()
-		sentinel := string(payload[strings.Index(string(payload), "__FUTROU_EXIT_"):])
-		sentinel = sentinel[:strings.Index(sentinel, ":")]
-		for _, m := range []string{"\x1b[33mConnecting to serverlet web...\x1b[0m\r\n", "Connecting to the database...\r\n", "done\r\n", sentinel + ":0\r\n"} {
-			conn.WriteMessage(websocket.TextMessage, []byte(m))
-		}
-	})
-	out := captureStdout(t, func() { runExec(server.wsURL(), "tok", "migrate") })
-	if out != "Connecting to the database...\ndone\n" {
-		t.Fatalf("output = %q", out)
 	}
 }
 
@@ -181,7 +218,7 @@ func TestRunExecTimeoutEndsACommandThatDoesNotFinish(t *testing.T) {
 
 func TestRunExecTimeoutLeavesAFastCommandAlone(t *testing.T) {
 	server := newShellServer(t, func(conn *websocket.Conn) {
-		_, payload, _ := conn.ReadMessage()
+		payload, _ := readExec(conn)
 		sentinel := string(payload[strings.Index(string(payload), "__FUTROU_EXIT_"):])
 		sentinel = sentinel[:strings.Index(sentinel, ":")]
 		conn.WriteMessage(websocket.TextMessage, []byte("ok\r\n"+sentinel+":7\r\n"))
@@ -196,7 +233,7 @@ func TestRunExecTimeoutLeavesAFastCommandAlone(t *testing.T) {
 
 func TestRunExecFailsWhenTheConnectionDropsBeforeTheExitCode(t *testing.T) {
 	server := newShellServer(t, func(conn *websocket.Conn) {
-		conn.ReadMessage()
+		readExec(conn)
 		conn.WriteMessage(websocket.TextMessage, []byte("partial output"))
 	})
 	var err error
@@ -208,7 +245,7 @@ func TestRunExecFailsWhenTheConnectionDropsBeforeTheExitCode(t *testing.T) {
 
 func TestRunExecIgnoresNonDataFrames(t *testing.T) {
 	server := newShellServer(t, func(conn *websocket.Conn) {
-		_, payload, _ := conn.ReadMessage()
+		payload, _ := readExec(conn)
 		s := string(payload[strings.Index(string(payload), "__FUTROU_EXIT_"):])
 		conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(time.Second))
 		conn.WriteMessage(websocket.TextMessage, []byte(s[:strings.Index(s, ":")]+":0\n"))
@@ -250,21 +287,6 @@ func TestExecCommandLineKeepsTheWordsTheLocalShellMade(t *testing.T) {
 	}
 }
 
-func TestRunExecDoesNotPrintTheShellServicesGreeting(t *testing.T) {
-	server := newShellServer(t, func(conn *websocket.Conn) {
-		_, payload, _ := conn.ReadMessage()
-		sentinel := string(payload[strings.Index(string(payload), "__FUTROU_EXIT_"):])
-		sentinel = sentinel[:strings.Index(sentinel, ":")]
-		for _, m := range []string{"\x1b[33mConnecting to remote shell...\x1b[0m\r\n", "\x1b[32m✓ Connected to server shell\x1b[0m\r\n", "real output\r\n", sentinel + ":0\r\n"} {
-			conn.WriteMessage(websocket.TextMessage, []byte(m))
-		}
-	})
-	out := captureStdout(t, func() { runExec(server.wsURL(), "tok", "true") })
-	if out != "real output\n" {
-		t.Fatalf("output = %q", out)
-	}
-}
-
 // runExec runs command without a time limit.
 func runExec(wsURL, token, command string) (int, error) {
 	return runExecTimeout(wsURL, token, command, 0)
@@ -297,7 +319,7 @@ func execRoute(ts *testServer, path, output string, code int) {
 			return
 		}
 		defer conn.Close()
-		_, payload, err := conn.ReadMessage()
+		payload, err := readExec(conn)
 		if err != nil {
 			return
 		}
@@ -458,7 +480,7 @@ func TestExecUndoesWhatTheCommandSwitchedOnInTheTerminal(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			terminal := execToTerminal(t)
 			server := newShellServer(t, func(conn *websocket.Conn) {
-				_, payload, err := conn.ReadMessage()
+				payload, err := readExec(conn)
 				if err != nil {
 					return
 				}
@@ -482,7 +504,7 @@ func TestExecUndoesWhatTheCommandSwitchedOnInTheTerminal(t *testing.T) {
 // Piped to a file or another program, exec prints exactly what the command printed: no sequences of its own.
 func TestExecWritesNoTerminalSequencesWhenItDoesNotPrintToATerminal(t *testing.T) {
 	server := newShellServer(t, func(conn *websocket.Conn) {
-		_, payload, _ := conn.ReadMessage()
+		payload, _ := readExec(conn)
 		sentinel := string(payload[strings.Index(string(payload), "__FUTROU_EXIT_"):])
 		sentinel = sentinel[:strings.Index(sentinel, ":")]
 		conn.WriteMessage(websocket.TextMessage, []byte("hello\r\n"+sentinel+":0\r\n"))
@@ -490,6 +512,21 @@ func TestExecWritesNoTerminalSequencesWhenItDoesNotPrintToATerminal(t *testing.T
 	var out string
 	out = captureStdout(t, func() { runExecTimeout(server.wsURL(), "tok", "echo hello", 0) })
 	if out != "hello\n" {
+		t.Fatalf("output = %q", out)
+	}
+}
+
+// The shell service's greeting and the prompt come before the command starts, so they are never shown; the same
+// words printed by the command are its output.
+func TestRunExecShowsNothingFromBeforeTheCommandStarts(t *testing.T) {
+	server := newShellServer(t, func(conn *websocket.Conn) {
+		conn.WriteMessage(websocket.TextMessage, []byte("\x1b[33mConnecting to serverlet web...\x1b[0m\r\n\x1b[32m✓ Connected to serverlet shell\x1b[0m\r\n/ # "))
+		payload, _ := readExec(conn)
+		exit := strings.TrimSuffix(string(payload), ":$?")
+		conn.WriteMessage(websocket.TextMessage, []byte("Connecting to the database...\r\ndone\r\n"+exit+":0\r\n"))
+	})
+	out := captureStdout(t, func() { runExec(server.wsURL(), "tok", "migrate") })
+	if out != "Connecting to the database...\ndone\n" {
 		t.Fatalf("output = %q", out)
 	}
 }

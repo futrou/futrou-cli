@@ -18,7 +18,7 @@ func TestExecUndoesTheTerminalModesWhenItIsStopped(t *testing.T) {
 	exited := recordExit(t)
 	release, ready := make(chan struct{}), make(chan struct{})
 	server := newShellServer(t, func(conn *websocket.Conn) {
-		conn.ReadMessage() // the command arrives after the signal handler is in place
+		readExec(conn) // the command arrives after the signal handler is in place
 		conn.WriteMessage(websocket.TextMessage, []byte(htopScreen))
 		close(ready)
 		<-release
