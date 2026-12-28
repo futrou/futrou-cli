@@ -390,7 +390,7 @@ func TestStaticoActivateServesTheVersionNamed(t *testing.T) {
 	}
 	out, err = runArgs(t, ts, "--log-format", "json", "statico", "activate", "--version", "v2", "docs")
 	assertNoError(t, err)
-	assertContains(t, out, `\"version\": \"v2\"`)
+	assertContains(t, out, `"version": "v2"`)
 }
 
 // The command the CLI prints for serving a version that was not activated must
@@ -522,8 +522,8 @@ func TestStaticoUploadJSONOutput(t *testing.T) {
 	withWorkingDirectory(t, dir)
 	out, err := runArgs(t, ts, "--log-format", "json", "statico", "upload", "--include", ".", "docs")
 	assertNoError(t, err)
-	assertContains(t, out, `\"uploaded\": 1`)
-	assertContains(t, out, `\"activated\": true`)
+	assertContains(t, out, `"uploaded": 1`)
+	assertContains(t, out, `"activated": true`)
 }
 
 func readTarGz(t *testing.T, file string) map[string]string {
@@ -587,7 +587,7 @@ func TestStaticoDownloadASpecificVersion(t *testing.T) {
 	}
 	out, err := runArgs(t, ts, "--log-format", "json", "statico", "download", "docs")
 	assertNoError(t, err)
-	assertContains(t, out, `\"file\": \"docs-v2.tar.gz\"`)
+	assertContains(t, out, `"file": "docs-v2.tar.gz"`)
 }
 
 func TestStaticoDownloadFailureLeavesNoFile(t *testing.T) {
@@ -653,7 +653,7 @@ func TestStaticoUploadJSONOutputHasTheURL(t *testing.T) {
 	withWorkingDirectory(t, dir)
 	out, err := runArgs(t, ts, "--log-format", "json", "statico", "upload", "--include", ".:./", "docs")
 	assertNoError(t, err)
-	assertContains(t, out, `\"url\": \"https://`+mock.PublicDomain(st)+`\"`)
+	assertContains(t, out, `"url": "https://`+mock.PublicDomain(st)+`"`)
 }
 
 // deployStaticoServer is the stateful cloud plus the statico endpoints.
@@ -908,7 +908,7 @@ func TestStaticoVersionsListsNewestFirst(t *testing.T) {
 	}
 	out, err := runArgs(t, ts, "--log-format", "json", "statico", "versions", "docs")
 	assertNoError(t, err)
-	if i3, i1 := strings.Index(out, `\"name\": \"v3\"`), strings.Index(out, `\"name\": \"v1\"`); i3 < 0 || i1 < 0 || i3 > i1 {
+	if i3, i1 := strings.Index(out, `"name": "v3"`), strings.Index(out, `"name": "v1"`); i3 < 0 || i1 < 0 || i3 > i1 {
 		t.Fatalf("newest first:\n%s", out)
 	}
 }
@@ -937,7 +937,7 @@ func TestStaticoWithoutAnyWorkspaceSaysSo(t *testing.T) {
 	ts.on("GET", "/v2/workspaces", respond(200, []map[string]any{}))                                                     // the account has none
 	ts.on("GET", "/v2/auth/context", respond(200, map[string]any{"user": map[string]any{"id": "u1", "email": "a@b.c"}})) // a token of no workspace
 	withWorkingDirectory(t, t.TempDir())
-	_, err := runArgs(t, ts, "statico", "ls")
+	_, err := runArgs(t, ts, "statico", "show", "docs")
 	assertError(t, err)
 	assertContains(t, err.Error(), "--workspace")
 }
@@ -948,7 +948,7 @@ func TestStaticoWithTokenButNoDefaultWorkspaceUsesTheOnlyWorkspace(t *testing.T)
 	fake.AddStatico("docs", nil)
 	ts.on("GET", "/v2/workspaces", respond(200, []map[string]any{{"id": mock.WorkspaceID, "name": "acme"}}))
 	withWorkingDirectory(t, t.TempDir())
-	out, err := runArgs(t, ts, "statico", "ls")
+	out, err := runArgs(t, ts, "statico", "show", "docs")
 	assertNoError(t, err)
 	assertContains(t, out, "docs")
 }
@@ -984,7 +984,7 @@ func TestStaticoWithSeveralWorkspacesAndNoDefaultUsesTheOldest(t *testing.T) {
 		{"id": "newest", "name": "newest", "createdAt": "2026-01-01T00:00:00Z"},
 	}))
 	withWorkingDirectory(t, t.TempDir())
-	out, err := loginWithoutDefaultWorkspace(t, ts, "statico", "ls")
+	out, err := loginWithoutDefaultWorkspace(t, ts, "statico", "show", "docs")
 	assertNoError(t, err)
 	assertContains(t, out, "docs")
 	cfg, err := cliconfig.Load()
@@ -1004,7 +1004,7 @@ func TestStaticoWithAnEmptyWorkspaceListUsesTheWorkspaceOfTheToken(t *testing.T)
 		"user":     map[string]any{"id": "u1", "email": "a@b.c"},
 	}))
 	withWorkingDirectory(t, t.TempDir())
-	out, err := loginWithoutDefaultWorkspace(t, ts, "statico", "ls")
+	out, err := loginWithoutDefaultWorkspace(t, ts, "statico", "show", "docs")
 	assertNoError(t, err)
 	assertContains(t, out, "docs")
 	cfg, _ := cliconfig.Load()
@@ -1221,5 +1221,22 @@ func TestStaticoWithOnlyAWorkspaceLooksInEveryProject(t *testing.T) {
 		if query.Get("workspaceId") != mock.WorkspaceID || query.Get("projectId") != "" {
 			t.Fatalf("a list for --workspace alone must name the workspace and no project: %v", query)
 		}
+	}
+}
+
+// A new website without --project or a project in the config leaves the project to Cloud,
+// which also works in a workspace that has no "default" project yet.
+func TestStaticoCreateLeavesTheDefaultProjectToCloud(t *testing.T) {
+	ts, fake := staticoServer(t)
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"dist/index.html": "hi"})
+	withWorkingDirectory(t, dir)
+	_, err := runArgs(t, ts, "statico", "upload", "--include", "./dist:./", "docs")
+	assertNoError(t, err)
+	if len(fake.Created) != 1 {
+		t.Fatalf("created = %v", fake.Created)
+	}
+	if body := fake.Created[0]; body["projectId"] != nil || body["workspaceId"] != mock.WorkspaceID {
+		t.Errorf("body = %v", body)
 	}
 }

@@ -142,10 +142,11 @@ futrou project rm <name|id>... [--workspace|-w <string>]                        
 
 futrou server shell <name|id> [--detached] [--attach <string>] [--workspace|-w <string>]    # Open an interactive shell on a server (exit ends it, Ctrl+C twice disconnects)
 futrou server exec [--timeout <duration>] [--workspace|-w <string>] <name|id> -- <command>  # Run a command on a server and wait for it to exit
-futrou server ls [--workspace|-w <string>] [--region <string>]                              # List servers
+futrou server ls [--workspace|-w <string>] [--region <string>] [--status <string>...]       # List servers
 futrou server show <name|id>... [--workspace|-w <string>]                                   # Show a server by name or ID
 futrou server create --name <string> [--region <string>] [--workspace|-w <string>]          # Create a server in the workspace
-futrou server update <name|id>... [--name <string>] [--ipv4 <string>] [--ipv6 <string>] [--api-port <string>] [--workspace|-w <string>]  # Update a server
+futrou server update <name|id>... [--name <string>] [--ipv4 <string>] [--ipv6 <string>] [--workspace|-w <string>]  # Update a server
+futrou server restart <name|id> [--workspace|-w <string>]                                   # Restart a server
 futrou server rm <name|id>... [--workspace|-w <string>]                                     # Delete a server
 futrou server metrics <name|id>... [--workspace|-w <string>]                                # Show server metrics
 futrou server logs <name|id> [--type <string>] [--id <string>] [--instance <string>] [--workspace|-w <string>] [LOG-OPTIONS]  # View server logs
@@ -155,16 +156,14 @@ futrou serverlet show <name|id>... [--workspace|-w <string>] [--project|-p <stri
 futrou serverlet create <name>... [--name <string>] [--image <string>] [--cpu <string>] [--ram <string>] [--workspace|-w <string>] [--project|-p <string>]  # Create serverlets in the default project, or in --project
 futrou serverlet update <name|id>... [--name <string>] [--image <string>] [--cpu <string>] [--ram <string>] [--workspace|-w <string>] [--project|-p <string>]  # Update a serverlet
 futrou serverlet rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]                # Delete a serverlet
-futrou serverlet start <name|id> [--workspace|-w <string>] [--project|-p <string>]                # Start a serverlet
+futrou serverlet start <name|id> [--workspace|-w <string>] [--project|-p <string>]                # Start a serverlet: wake it from hibernation, or start it fresh
 futrou serverlet stop <name|id> [--workspace|-w <string>] [--project|-p <string>]                 # Stop a serverlet
 futrou serverlet restart <name|id> [--workspace|-w <string>] [--project|-p <string>]              # Restart a serverlet
-futrou serverlet wake <name|id> [--workspace|-w <string>] [--project|-p <string>]                 # Wake a sleeping serverlet
+futrou serverlet hibernate <name|id> [--workspace|-w <string>] [--project|-p <string>]            # Hibernate a serverlet: it sleeps with its memory until a request or a start
 futrou serverlet logs <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]   # View serverlet logs
 futrou serverlet metrics <name|id>... [--logs] [--workspace|-w <string>] [--project|-p <string>]  # Show serverlet metrics
 futrou serverlet instance <name|id> [--workspace|-w <string>] [--project|-p <string>]             # Manage serverlet instances
 futrou serverlet instance ls <name|id> [--workspace|-w <string>] [--project|-p <string>]          # List serverlet instances
-futrou serverlet instance start <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>]  # Start a serverlet instance
-futrou serverlet instance stop <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>]  # Stop a serverlet instance
 futrou serverlet instance restart <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>]  # Restart a serverlet instance
 futrou serverlet instance logs <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]  # View logs of a serverlet instance
 futrou serverlet instance metrics <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>]  # Show metrics of a serverlet instance

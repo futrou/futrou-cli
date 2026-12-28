@@ -80,9 +80,9 @@ func TestWhoamiShowsTheNameOfTheAPIKey(t *testing.T) {
 
 	out, err = captureRun([]string{"futrou", "--api-url", ts.URL, "--api-token", "t", "--log-format", "json", "whoami"})
 	assertNoError(t, err)
-	assertContains(t, out, `\"apiKey\"`)
-	assertContains(t, out, `\"name\": \"ci deploy\"`)
-	assertContains(t, out, `\"type\": \"workspace\"`)
+	assertContains(t, out, `"apiKey"`)
+	assertContains(t, out, `"name": "ci deploy"`)
+	assertContains(t, out, `"type": "workspace"`)
 }
 
 func TestWhoamiTheAPIKeyFromTheEnvironmentIsShownToo(t *testing.T) {

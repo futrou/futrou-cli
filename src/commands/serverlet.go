@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"futrou-cli/src/apiclient"
 	"futrou-cli/src/utils"
+	"net/url"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/urfave/cli/v2"
 )
@@ -34,13 +37,13 @@ var serverletCommand = &cli.Command{
 				if err != nil {
 					return err
 				}
+				rows, _ := result.([]interface{})
+				withInstanceStatus(client, rows)
 				if isJSON(c) {
 					return printJSON(result)
 				}
 				withProjectNames(client, query, result)
-				if rows, ok := result.([]interface{}); ok {
-					withServerletLinks(client, query, rows)
-				}
+				withServerletLinks(client, query, rows)
 				spin.done()
 				printTable(result, []string{"id", "name", "project", "image", "status", "cpu", "ram", "minMaxInstances", "mountList", "networkList", "createdAt"})
 				return nil
@@ -107,7 +110,7 @@ var serverletCommand = &cli.Command{
 		},
 		{
 			Name:      "start",
-			Usage:     "Start a serverlet",
+			Usage:     "Start a serverlet: wake it from hibernation, or start it fresh",
 			ArgsUsage: "<name|id>",
 			Action:    serverletAction("start"),
 		},
@@ -124,7 +127,15 @@ var serverletCommand = &cli.Command{
 			Action:    serverletAction("restart"),
 		},
 		{
+			Name:      "hibernate",
+			Usage:     "Hibernate a serverlet: it sleeps with its memory until a request or a start",
+			ArgsUsage: "<name|id>",
+			Action:    serverletAction("sleep"),
+		},
+		{
+			// "start" wakes too; this one also waits until the serverlet runs.
 			Name:      "wake",
+			Hidden:    true,
 			Usage:     "Wake a sleeping serverlet",
 			ArgsUsage: "<name|id>",
 			Action:    serverletAction("wake"),
@@ -155,15 +166,17 @@ var serverletCommand = &cli.Command{
 				},
 				{
 					Name:      "start",
+					Hidden:    true,
 					Usage:     "Start a serverlet instance",
 					ArgsUsage: "<name|id> <instance-id>",
-					Action:    serverletInstanceAction("start"),
+					Action:    noInstanceAction("start"),
 				},
 				{
 					Name:      "stop",
+					Hidden:    true,
 					Usage:     "Stop a serverlet instance",
 					ArgsUsage: "<name|id> <instance-id>",
-					Action:    serverletInstanceAction("stop"),
+					Action:    noInstanceAction("stop"),
 				},
 				{
 					Name:      "restart",
@@ -210,27 +223,35 @@ var serverletCommand = &cli.Command{
 }
 
 func serverletAction(action string) cli.ActionFunc {
+	return resourceAction(serverletSpec, "/v2/serverlets", action)
+}
+
+// actionDone is what a finished action is called.
+var actionDone = map[string]string{"start": "started", "stop": "stopped", "restart": "restarted", "sleep": "hibernated", "wake": "woken"}
+
+// resourceAction POSTs <collection>/<id>/<action> for the resource named by the first argument.
+func resourceAction(spec refSpec, collection, action string) cli.ActionFunc {
 	return func(c *cli.Context) error {
 		ref := c.Args().First()
 		if ref == "" {
-			return serverletSpec.missing()
+			return spec.missing()
 		}
 		client, err := requireAuth(c)
 		if err != nil {
 			return err
 		}
-		id, err := resolveOne(c, client, serverletSpec, ref)
+		id, err := resolveOne(c, client, spec, ref)
 		if err != nil {
 			return err
 		}
-		_, err = client.RequestInto("POST", "/v2/serverlets/"+id+"/"+action, nil, nil)
+		_, err = client.RequestInto("POST", collection+"/"+id+"/"+action, nil, nil)
 		if err != nil {
 			return err
 		}
 		if isJSON(c) {
 			return printJSON(map[string]string{"status": action})
 		}
-		fmt.Printf("✓ Serverlet %s\n", action)
+		fmt.Printf("✓ %s %s\n", upperFirst(spec.label), actionDone[action])
 		return nil
 	}
 }
@@ -280,7 +301,18 @@ func serverletInstanceGet(suffix string) cli.ActionFunc {
 		if _, err := client.RequestInto("GET", "/v2/serverlets/"+id+"/instances/"+instanceID+suffix, nil, &result); err != nil {
 			return err
 		}
-		return printJSON(result)
+		if isJSON(c) {
+			return printJSON(result)
+		}
+		printDetails(result)
+		return nil
+	}
+}
+
+// noInstanceAction explains why one instance cannot be started or stopped.
+func noInstanceAction(action string) cli.ActionFunc {
+	return func(c *cli.Context) error {
+		return usageErr("instances are managed by Cloud and cannot be %s one by one: use \"futrou serverlet %s <name|id>\"", actionDone[action], action)
 	}
 }
 
@@ -306,9 +338,73 @@ func serverletInstanceAction(action string) cli.ActionFunc {
 		if isJSON(c) {
 			return printJSON(map[string]string{"status": action})
 		}
-		fmt.Printf("✓ Instance %s\n", action)
+		fmt.Printf("✓ Instance %s\n", actionDone[action])
 		return nil
 	}
+}
+
+// instanceStatusRequests is how many serverlets are asked for their instances at once.
+const instanceStatusRequests = 8
+
+// withInstanceStatus sets the status of every serverlet from its instances: Cloud leaves it "pending" for good.
+// A serverlet whose instances cannot be read has no status.
+func withInstanceStatus(client *apiclient.ApiClient, rows []interface{}) {
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, instanceStatusRequests)
+	for _, row := range rows {
+		serverlet, ok := row.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		id, _ := serverlet["id"].(string)
+		delete(serverlet, "status")
+		if id == "" {
+			continue
+		}
+		wg.Add(1)
+		slots <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			var instances []struct {
+				State string `json:"state"`
+			}
+			if _, err := client.RequestInto("GET", "/v2/serverlets/"+url.PathEscape(id)+"/instances", nil, &instances); err != nil {
+				return
+			}
+			states := make([]string, len(instances))
+			for i, instance := range instances {
+				states[i] = instance.State
+			}
+			serverlet["status"] = serverletStatus(states)
+		}()
+	}
+	wg.Wait()
+}
+
+// serverletStatus is what a serverlet with instances in these states is doing: it runs as soon as one instance does,
+// and without any it is stopped.
+func serverletStatus(states []string) string {
+	has := func(state string) bool { return slices.Contains(states, state) }
+	switch {
+	case len(states) == 0:
+		return "stopped"
+	case has("running"):
+		return "running"
+	case has("stopping") && (has("pending") || has("pulling") || has("creating") || has("starting")):
+		return "restarting"
+	case has("starting"):
+		return "starting"
+	case has("pulling"):
+		return "pulling"
+	case has("creating"), has("pending"):
+		return "creating"
+	case has("stopping"):
+		return "stopping"
+	case has("hibernated"):
+		return "hibernated"
+	}
+	return states[0]
 }
 
 // sizingFields reads the --cpu and --ram flags that are set as request fields: CPU cores and memory in MB.

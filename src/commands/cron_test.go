@@ -110,6 +110,21 @@ func TestCronCreate(t *testing.T) {
 	}
 }
 
+// Cloud refuses a cron without a method, so the CLI sends the one --method names as its default.
+func TestCronCreate_defaultsToHead(t *testing.T) {
+	ts := newTestServer(t)
+	var received map[string]interface{}
+	ts.on("POST", "/v2/crons", func(w http.ResponseWriter, r *http.Request) {
+		decodeBody(r, &received)
+		respond(201, fixtureCron())(w, r)
+	})
+	_, err := runArgs(t, ts, "cron", "create", "ping", "--schedule", "0 * * * *", "--url", "https://example.com")
+	assertNoError(t, err)
+	if received["method"] != "HEAD" {
+		t.Errorf("method %v, want HEAD", received["method"])
+	}
+}
+
 func TestCronCreate_several(t *testing.T) {
 	ts := newTestServer(t)
 	var names []string

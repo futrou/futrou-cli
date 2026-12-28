@@ -56,11 +56,11 @@ func TestLogoutJSONStatus(t *testing.T) {
 	loggedInConfig(t, ts.URL, "ws-9")
 	out, err := captureRun([]string{"futrou", "--api-url", ts.URL, "--log-format", "json", "logout"})
 	assertNoError(t, err)
-	assertContains(t, out, `\"status\": \"logged out\"`)
-	assertContains(t, out, `\"revoked\": true`)
+	assertContains(t, out, `"status": "logged out"`)
+	assertContains(t, out, `"revoked": true`)
 	out, err = captureRun([]string{"futrou", "--api-url", ts.URL, "--log-format", "json", "logout"})
 	assertNoError(t, err)
-	assertContains(t, out, `\"status\": \"not logged in\"`)
+	assertContains(t, out, `"status": "not logged in"`)
 }
 
 func TestLogoutStillLogsOutWhenTheTokenCannotBeDestroyed(t *testing.T) {
@@ -69,7 +69,7 @@ func TestLogoutStillLogsOutWhenTheTokenCannotBeDestroyed(t *testing.T) {
 	loggedInConfig(t, ts.URL, "ws-9")
 	out, err := captureRun([]string{"futrou", "--api-url", ts.URL, "--log-format", "json", "logout"})
 	assertNoError(t, err)
-	assertContains(t, out, `\"revoked\": false`)
+	assertContains(t, out, `"revoked": false`)
 	cfg, err := cliconfig.Load()
 	if err != nil || cfg.TokenFor(ts.URL) != "" {
 		t.Errorf("the token must be removed locally anyway: %v", err)

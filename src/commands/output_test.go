@@ -4,12 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 	"time"
-
-	"futrou-cli/src/logger"
 )
 
 func TestMetricsAction(t *testing.T) {
@@ -93,11 +90,10 @@ func TestPrintJSONAndIsJSON(t *testing.T) {
 	if err := printJSON(make(chan int)); err == nil {
 		t.Fatal("an unmarshalable value must be an error")
 	}
-	var buf bytes.Buffer
-	logger.SetOutput(&buf, &buf)
-	defer logger.SetOutput(os.Stdout, os.Stderr)
-	if err := printJSON(map[string]any{"a": 1}); err != nil || !strings.Contains(buf.String(), `"a": 1`) {
-		t.Fatalf("printJSON wrote %q, %v", buf.String(), err)
+	var err error
+	out := captureStdout(t, func() { err = printJSON(map[string]any{"a": 1}) })
+	if err != nil || out != "{\n  \"a\": 1\n}\n" {
+		t.Fatalf("printJSON wrote %q, %v", out, err)
 	}
 }
 
@@ -279,7 +275,7 @@ func TestShowPrintsDetailsAndJSONOnlyOnRequest(t *testing.T) {
 	}
 	out, err = runArgs(t, ts, "--log-format", "json", "serverlet", "show", id)
 	assertNoError(t, err)
-	assertContains(t, out, `\"name\": \"karto\"`)
+	assertContains(t, out, `"name": "karto"`)
 }
 
 func TestServerletListShowsMinMaxInstances(t *testing.T) {
@@ -288,13 +284,16 @@ func TestServerletListShowsMinMaxInstances(t *testing.T) {
 		map[string]any{"id": "a", "name": "web", "image": "nginx", "minInstances": 1, "maxInstances": 3},
 		map[string]any{"id": "b", "name": "job", "image": "nginx"},
 	}))
+	for _, id := range []string{"a", "b"} {
+		ts.on("GET", "/v2/serverlets/"+id+"/instances", respond(200, []any{}))
+	}
 	out, err := runArgs(t, ts, "serverlet", "ls", "-w", "11111111-1111-1111-1111-111111111111")
 	assertNoError(t, err)
 	assertContains(t, out, "INSTA")
 	assertContains(t, out, "1/3")
 	out, err = runArgs(t, ts, "--log-format", "json", "serverlet", "ls", "-w", "11111111-1111-1111-1111-111111111111")
 	assertNoError(t, err)
-	assertContains(t, out, `\"minInstances\": 1`)
+	assertContains(t, out, `"minInstances": 1`)
 	if strings.Contains(out, "minMaxInstances") {
 		t.Errorf("JSON is the API's own answer: %s", out)
 	}
@@ -324,6 +323,9 @@ func TestServerletListShowsMountsAndNetworksByName(t *testing.T) {
 	}))
 	ts.on("GET", "/v2/storages", respond(200, []any{map[string]any{"id": "st-1", "name": "data"}, map[string]any{"id": "st-2", "name": "logs"}}))
 	ts.on("GET", "/v2/networks", respond(200, []any{map[string]any{"id": "net-1", "name": "backend"}, map[string]any{"id": "net-2", "name": "db"}}))
+	for _, id := range []string{"a", "b"} {
+		ts.on("GET", "/v2/serverlets/"+id+"/instances", respond(200, []any{}))
+	}
 	out, err := runArgs(t, ts, "serverlet", "ls", "-w", "11111111-1111-1111-1111-111111111111")
 	assertNoError(t, err)
 	for _, want := range []string{"MOUNTS", "NETWORKS", "data:/data, logs:/logs, st-9:/lost", "backend, db, net-9"} {
@@ -377,4 +379,65 @@ func TestMetricsFlagsPickTheOtherMetricsEndpoints(t *testing.T) {
 	// only a proxy has a WAF
 	_, err := runArgs(t, ts, "serverlet", "metrics", "--waf", serverlet)
 	assertError(t, err)
+}
+
+// Data is printed as data: no time stamp or level in front of JSON, in either format.
+func TestJSONOutputIsPlainJSON(t *testing.T) {
+	ts := newTestServer(t)
+	ts.on("GET", "/v2/serverlets", respond(200, []map[string]any{{"id": "s1", "name": "web"}}))
+	writeCLIConfig(t, ts.URL, "00000000-0000-4000-8000-0000000000aa")
+	withWorkingDirectory(t, t.TempDir())
+	out, err := runArgs(t, ts, "--log-format", "json", "serverlet", "ls")
+	assertNoError(t, err)
+	var rows []map[string]any
+	if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 1 || rows[0]["name"] != "web" {
+		t.Fatalf("output = %q: %v", out, err)
+	}
+}
+
+func TestCreatesAndShowsPrintNoRawJSON(t *testing.T) {
+	ts := newTestServer(t)
+	const zone, id = "00000000-0000-4000-8000-300000000001", "00000000-0000-4000-8000-100000000001"
+	record := map[string]any{"id": "r1", "name": "www", "type": "A", "value": "192.0.2.1"}
+	ts.on("POST", "/v2/projects", respond(201, map[string]any{"id": "p1", "name": "demo"}))
+	ts.on("POST", "/v2/servers", respond(201, map[string]any{"id": "s1", "name": "node-1"}))
+	ts.on("POST", "/v2/dns/"+zone+"/records", respond(201, record))
+	ts.on("GET", "/v2/dns/"+zone+"/records/r1", respond(200, record))
+	ts.on("GET", "/v2/serverlets/"+id+"/instances/i1/metrics", respond(200, map[string]any{"1h": map[string]any{"avgCpu": 0.5, "dataPoints": []any{map[string]any{"a": 1}, map[string]any{"a": 2}}}}))
+	writeCLIConfig(t, ts.URL, "00000000-0000-4000-8000-0000000000aa")
+	withWorkingDirectory(t, t.TempDir())
+	for _, args := range [][]string{
+		{"project", "create", "--name", "demo"},
+		{"server", "create", "--name", "node-1"},
+		{"dns", "record", "create", zone, "--name", "www", "--type", "A", "--value", "192.0.2.1"},
+		{"dns", "record", "show", zone, "r1"},
+		{"serverlet", "instance", "metrics", id, "i1"},
+	} {
+		out, err := runArgs(t, ts, args...)
+		assertNoError(t, err)
+		if strings.Contains(out, "INFO:") || strings.Contains(out, "{") {
+			t.Errorf("%v printed raw JSON: %s", args, out)
+		}
+		if args[len(args)-1] == "i1" && !strings.Contains(out, "2 points") {
+			t.Errorf("data points are not summed up: %s", out)
+		}
+	}
+}
+
+func TestActionsSayWhatWasDone(t *testing.T) {
+	ts := newTestServer(t)
+	const id = "00000000-0000-4000-8000-100000000001"
+	for _, action := range []string{"start", "stop", "restart", "wake"} {
+		ts.on("POST", "/v2/serverlets/"+id+"/"+action, respond(204, nil))
+	}
+	ts.on("PATCH", "/v2/crons/"+id, respond(200, map[string]any{"id": id}))
+	for want, args := range map[string][]string{
+		"✓ Serverlet started": {"serverlet", "start", id}, "✓ Serverlet stopped": {"serverlet", "stop", id},
+		"✓ Serverlet restarted": {"serverlet", "restart", id}, "✓ Serverlet woken": {"serverlet", "wake", id},
+		"✓ Cron paused": {"cron", "pause", id}, "✓ Cron resumed": {"cron", "resume", id},
+	} {
+		out, err := runArgs(t, ts, args...)
+		assertNoError(t, err)
+		assertContains(t, out, want)
+	}
 }

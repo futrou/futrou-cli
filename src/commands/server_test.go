@@ -39,9 +39,9 @@ func TestServerUpdate(t *testing.T) {
 		decodeBody(r, &received)
 		respond(200, map[string]interface{}{"id": "00000000-0000-4000-8000-600000000001"})(w, r)
 	})
-	_, err := runArgs(t, ts, "server", "update", "--api-port", "8443", "00000000-0000-4000-8000-600000000001")
+	_, err := runArgs(t, ts, "server", "update", "--ipv4", "192.0.2.1", "00000000-0000-4000-8000-600000000001")
 	assertNoError(t, err)
-	if received["apiPort"] != "8443" {
+	if received["ipv4"] != "192.0.2.1" {
 		t.Fatalf("unexpected body: %v", received)
 	}
 	_, err = runArgs(t, ts, "server", "update", "00000000-0000-4000-8000-600000000001")
@@ -329,5 +329,97 @@ func TestServerLogsAskForTheNodesOwnOutputWhenNoTypeIsGiven(t *testing.T) {
 		out, err := runArgs(t, ts, args...)
 		assertNoError(t, err)
 		assertContains(t, out, "node-line")
+	}
+}
+
+func TestServerRestart(t *testing.T) {
+	ts := newTestServer(t)
+	const id = "00000000-0000-4000-8000-100000000001"
+	calls := 0
+	ts.on("POST", "/v2/servers/"+id+"/restart", func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		respond(202, map[string]any{"restarting": true})(w, r)
+	})
+	out, err := runArgs(t, ts, "server", "restart", id)
+	assertNoError(t, err)
+	assertContains(t, out, "✓ Server restart")
+	out, err = runArgs(t, ts, "--log-format", "json", "server", "restart", id)
+	assertNoError(t, err)
+	assertContains(t, out, "restart")
+	if strings.Contains(out, "✓") {
+		t.Errorf("JSON output has no confirmation line: %s", out)
+	}
+	if calls != 2 {
+		t.Errorf("calls = %d", calls)
+	}
+	_, err = runArgs(t, ts, "server", "restart")
+	assertError(t, err)
+	ts.on("POST", "/v2/servers/"+id+"/restart", respond(403, fixtureAPIError("not allowed")))
+	_, err = runArgs(t, ts, "server", "restart", id)
+	assertError(t, err)
+}
+
+func TestServerListByStatus(t *testing.T) {
+	ts := newTestServer(t)
+	writeCLIConfig(t, ts.URL, "")
+	withWorkingDirectory(t, t.TempDir())
+	var got []string
+	ts.on("GET", "/v2/servers", func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.Query()["status"]
+		respond(200, []map[string]any{{"id": "s1", "name": "node-1", "status": "offline"}})(w, r)
+	})
+	out, err := runArgs(t, ts, "server", "ls", "--status", "offline", "--status", "Degraded")
+	assertNoError(t, err)
+	assertContains(t, out, "offline") // shown in the table
+	if len(got) != 2 || got[0] != "offline" || got[1] != "degraded" {
+		t.Errorf("status = %v", got)
+	}
+	_, err = runArgs(t, ts, "server", "ls", "--status", "broken")
+	assertError(t, err)
+	assertContains(t, err.Error(), "online, degraded, offline, pending")
+}
+
+// Cloud no longer takes the port of a node (the node sends it when it joins), so the old flag says
+// so instead of being silently ignored.
+func TestServerUpdateNoLongerTakesAnAPIPort(t *testing.T) {
+	ts := newTestServer(t)
+	_, err := runArgs(t, ts, "server", "update", "00000000-0000-4000-8000-100000000001", "--api-port", "9000")
+	assertError(t, err)
+	assertContains(t, err.Error(), "--api-port")
+	assertContains(t, err.Error(), "joins")
+}
+
+func TestServerCreateInTheWorkspaceChosenAtLogin(t *testing.T) {
+	ts := newTestServer(t)
+	writeCLIConfig(t, ts.URL, "00000000-0000-4000-8000-0000000000aa")
+	withWorkingDirectory(t, t.TempDir())
+	var body map[string]any
+	ts.on("POST", "/v2/servers", func(w http.ResponseWriter, r *http.Request) {
+		decodeBody(r, &body)
+		respond(201, map[string]any{"id": "s1", "name": "node-1"})(w, r)
+	})
+	_, err := runArgs(t, ts, "server", "create", "--name", "node-1")
+	assertNoError(t, err)
+	if body["workspaceId"] != "00000000-0000-4000-8000-0000000000aa" {
+		t.Errorf("body = %v", body)
+	}
+}
+
+// An API that does not know the status filter yet returns every server: only the asked ones are shown.
+func TestServerListByStatusOnAnAPIThatIgnoresTheFilter(t *testing.T) {
+	ts := newTestServer(t)
+	writeCLIConfig(t, ts.URL, "")
+	withWorkingDirectory(t, t.TempDir())
+	ts.on("GET", "/v2/servers", respond(200, []map[string]any{
+		{"id": "s1", "name": "node-up", "status": "online"},
+		{"id": "s2", "name": "node-down", "status": "offline"},
+	}))
+	for _, format := range [][]string{nil, {"--log-format", "json"}} {
+		out, err := runArgs(t, ts, append(append([]string{}, format...), "server", "ls", "--status", "offline")...)
+		assertNoError(t, err)
+		assertContains(t, out, "node-down")
+		if strings.Contains(out, "node-up") {
+			t.Errorf("an online server is listed: %s", out)
+		}
 	}
 }

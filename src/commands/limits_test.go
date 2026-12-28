@@ -33,7 +33,7 @@ func TestLimitsJSON(t *testing.T) {
 	ts.on("GET", "/v2/workspaces/ws-1/limits", respond(200, map[string]any{"serverlets": 3}))
 	out, err := runArgs(t, ts, "--log-format", "json", "limits", "-w", "acme")
 	assertNoError(t, err)
-	assertContains(t, out, `\"serverlets\": 3`)
+	assertContains(t, out, `"serverlets": 3`)
 }
 
 func TestLimitsReportsAnAPIFailure(t *testing.T) {

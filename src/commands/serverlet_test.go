@@ -17,6 +17,7 @@ import (
 func TestServerletsList(t *testing.T) {
 	ts := newTestServer(t)
 	ts.on("GET", "/v2/serverlets", respond(200, []interface{}{fixtureServerlet()}))
+	ts.on("GET", "/v2/serverlets/00000000-0000-4000-8000-100000000123/instances", respond(200, []any{}))
 
 	out, err := runArgs(t, ts, "serverlets", "list", "--workspace", "11111111-1111-1111-1111-111111111111", "--project", "22222222-2222-2222-2222-222222222222")
 	assertNoError(t, err)
@@ -42,6 +43,7 @@ func TestServerletsList_requiresAuth(t *testing.T) {
 func TestServerletsGet(t *testing.T) {
 	ts := newTestServer(t)
 	ts.on("GET", "/v2/serverlets/00000000-0000-4000-8000-100000000123", respond(200, fixtureServerlet()))
+	ts.on("GET", "/v2/serverlets/00000000-0000-4000-8000-100000000123/instances", respond(200, []any{}))
 
 	out, err := runArgs(t, ts, "serverlets", "get", "00000000-0000-4000-8000-100000000123")
 	assertNoError(t, err)
@@ -288,13 +290,46 @@ func TestServerletsLifecycle(t *testing.T) {
 		ts.on("POST", "/v2/serverlets/00000000-0000-4000-8000-100000000001/"+action, respondEmpty)
 		out, err := runArgs(t, ts, "serverlet", action, "00000000-0000-4000-8000-100000000001")
 		assertNoError(t, err)
-		assertContains(t, out, action)
+		assertContains(t, out, "✓ Serverlet "+actionDone[action])
 	}
-	for _, action := range []string{"start", "stop", "restart"} {
-		ts.on("POST", "/v2/serverlets/00000000-0000-4000-8000-100000000001/instances/i-1/"+action, respondEmpty)
-		out, err := runArgs(t, ts, "serverlet", "instance", action, "00000000-0000-4000-8000-100000000001", "i-1")
+	ts.on("POST", "/v2/serverlets/00000000-0000-4000-8000-100000000001/instances/i-1/restart", respondEmpty)
+	out, err := runArgs(t, ts, "serverlet", "instance", "restart", "00000000-0000-4000-8000-100000000001", "i-1")
+	assertNoError(t, err)
+	assertContains(t, out, "restart")
+}
+
+func TestServerletHibernate(t *testing.T) {
+	ts := newTestServer(t)
+	const id = "00000000-0000-4000-8000-100000000001"
+	calls := 0
+	ts.on("POST", "/v2/serverlets/"+id+"/sleep", func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		respondEmpty(w, r)
+	})
+	for _, name := range []string{"hibernate", "sleep"} {
+		out, err := runArgs(t, ts, "serverlet", name, id)
 		assertNoError(t, err)
-		assertContains(t, out, action)
+		assertContains(t, out, "✓ Serverlet hibernated")
+	}
+	if calls != 2 {
+		t.Errorf("each asks Cloud to put the serverlet to sleep: %d calls", calls)
+	}
+	_, err := runArgs(t, ts, "serverlet", "hibernate")
+	assertError(t, err)
+}
+
+// The node's scheduler manages instances, so there is nothing to start or stop one with.
+func TestServerletInstanceStartAndStopExplain(t *testing.T) {
+	ts := newTestServer(t)
+	for _, action := range []string{"start", "stop"} {
+		_, err := runArgs(t, ts, "serverlet", "instance", action, "web", "i-1")
+		assertError(t, err)
+		assertContains(t, err.Error(), "futrou serverlet "+action)
+	}
+	out, err := runArgs(t, ts, "serverlet", "instance", "--help")
+	assertNoError(t, err)
+	if strings.Contains(out, "Start a serverlet instance") || strings.Contains(out, "Stop a serverlet instance") {
+		t.Errorf("instance start and stop are hidden: %s", out)
 	}
 }
 
@@ -302,7 +337,7 @@ func TestServerletInstanceCommandsRequireIDs(t *testing.T) {
 	ts := newTestServer(t)
 	for _, args := range [][]string{
 		{"serverlet", "instance", "ls"}, {"serverlet", "instance"}, {"serverlet", "instance", "logs", "00000000-0000-4000-8000-100000000001"},
-		{"serverlet", "instance", "metrics", "00000000-0000-4000-8000-100000000001"}, {"serverlet", "instance", "start", "00000000-0000-4000-8000-100000000001"},
+		{"serverlet", "instance", "metrics", "00000000-0000-4000-8000-100000000001"},
 		{"serverlet", "logs"}, {"serverlet", "metrics"}, {"serverlet", "wake"},
 	} {
 		_, err := runArgs(t, ts, args...)
@@ -319,11 +354,11 @@ func TestServerletInstanceLsAndErrors(t *testing.T) {
 		assertContains(t, out, "inst-9")
 	}
 
-	ts.on("POST", "/v2/serverlets/00000000-0000-4000-8000-100000000001/instances/i-1/stop", respond(404, fixtureAPIError("gone")))
+	ts.on("POST", "/v2/serverlets/00000000-0000-4000-8000-100000000001/instances/i-1/restart", respond(404, fixtureAPIError("gone")))
 	ts.on("GET", "/v2/serverlets/00000000-0000-4000-8000-100000000001/metrics", respond(500, fixtureAPIError("boom")))
 	ts.on("POST", "/v2/serverlets/00000000-0000-4000-8000-100000000001/start", respond(409, fixtureAPIError("busy")))
 	for _, args := range [][]string{
-		{"serverlet", "instance", "stop", "00000000-0000-4000-8000-100000000001", "i-1"}, {"serverlet", "metrics", "00000000-0000-4000-8000-100000000001"}, {"serverlet", "start", "00000000-0000-4000-8000-100000000001"},
+		{"serverlet", "instance", "restart", "00000000-0000-4000-8000-100000000001", "i-1"}, {"serverlet", "metrics", "00000000-0000-4000-8000-100000000001"}, {"serverlet", "start", "00000000-0000-4000-8000-100000000001"},
 	} {
 		_, err := runArgs(t, ts, args...)
 		assertError(t, err)
@@ -553,4 +588,38 @@ func TestServerletInstanceLsShowsTheStateTheAPIReports(t *testing.T) {
 	assertNoError(t, err)
 	assertContains(t, out, "hibernated")
 	assertContains(t, out, "inst-7")
+}
+
+// Cloud never moves a serverlet's status off "pending", so it is told from the instances.
+func TestServerletStatusComesFromItsInstances(t *testing.T) {
+	for want, states := range map[string][]string{
+		"stopped": {}, "running": {"starting", "running"}, "starting": {"pending", "starting"},
+		"creating": {"pending"}, "pulling": {"pulling"}, "stopping": {"stopping"}, "restarting": {"stopping", "creating"},
+		"hibernated": {"hibernated"}, "failed": {"failed"},
+	} {
+		if got := serverletStatus(states); got != want {
+			t.Errorf("serverletStatus(%v) = %q, want %q", states, got, want)
+		}
+	}
+}
+
+func TestServerletLsAndShowTellTheStatusOfTheInstances(t *testing.T) {
+	ts := newTestServer(t)
+	const asleep, gone = "00000000-0000-4000-8000-100000000001", "00000000-0000-4000-8000-100000000002"
+	row := func(id, name string) map[string]any { return map[string]any{"id": id, "name": name, "status": "pending"} }
+	ts.on("GET", "/v2/serverlets", respond(200, []any{row(asleep, "web"), row(gone, "api")}))
+	ts.on("GET", "/v2/serverlets/"+asleep, respond(200, row(asleep, "web")))
+	ts.on("GET", "/v2/serverlets/"+asleep+"/instances", respond(200, []any{map[string]any{"state": "hibernated"}}))
+	ts.on("GET", "/v2/serverlets/"+gone+"/instances", respond(500, fixtureAPIError("boom")))
+	for _, args := range [][]string{
+		{"serverlet", "ls"}, {"--log-format", "json", "serverlet", "ls"},
+		{"serverlet", "show", asleep}, {"--log-format", "json", "serverlet", "show", asleep},
+	} {
+		out, err := runArgs(t, ts, args...)
+		assertNoError(t, err)
+		assertContains(t, out, "hibernated")
+		if strings.Contains(out, "pending") {
+			t.Errorf("%v shows the status Cloud never updates: %s", args, out)
+		}
+	}
 }

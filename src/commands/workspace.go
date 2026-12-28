@@ -27,11 +27,21 @@ func firstSet(c *cli.Context, names ...string) string {
 var workspaceFlag = &cli.StringFlag{Name: "workspace", Aliases: []string{"w"}, Usage: "Workspace name or ID (default: the current one)"}
 var projectFlag = &cli.StringFlag{Name: "project", Aliases: []string{"p"}, Usage: "Project name or ID (default: all when listing, \"default\" when creating)"}
 
-// resolveWorkspaceID resolves --workspace to a workspace ID. A UUID is used
-// directly; a name is looked up. If the flag is empty, it falls back to the
-// workspace declared in the project's futrou.json (if one exists in the
-// current directory), then to the default workspace stored at login.
+// resolveWorkspaceID is the ID of the workspace a command works in: the one
+// givenWorkspaceID knows, else the account's, for what cannot leave it to Cloud.
 func resolveWorkspaceID(c *cli.Context) (string, error) {
+	id, err := givenWorkspaceID(c)
+	if err != nil || id != "" {
+		return id, err
+	}
+	return defaultWorkspaceFromAccount(c)
+}
+
+// givenWorkspaceID is the ID of --workspace, else of the workspace of the
+// futrou.json in the current directory, else of the default stored at login; a
+// name is looked up. It is empty when none names one: a list or a create then
+// sends none and Cloud uses the caller's own (staff list every workspace).
+func givenWorkspaceID(c *cli.Context) (string, error) {
 	name := c.String("workspace")
 	if name == "" {
 		if cfg, _, err := projectconfig.LoadConfig(".", ""); err == nil {
@@ -39,15 +49,11 @@ func resolveWorkspaceID(c *cli.Context) (string, error) {
 		}
 	}
 	if name == "" {
-		apiUrl := utils.NormalizeApiUrl(globalApiUrl(c))
 		if cfg, err := cliconfig.Load(); err == nil {
-			name = cfg.DefaultWorkspaceFor(apiUrl)
-		}
-		if name == "" {
-			return defaultWorkspaceFromAccount(c)
+			name = cfg.DefaultWorkspaceFor(utils.NormalizeApiUrl(globalApiUrl(c)))
 		}
 	}
-	if utils.IsUuid(name) {
+	if name == "" || utils.IsUuid(name) {
 		return name, nil
 	}
 
@@ -141,31 +147,51 @@ func defaultWorkspaceFromAccount(c *cli.Context) (string, error) {
 }
 
 // listQuery is the query string of a listing: every project of the workspace
-// (--workspace, else futrou.json, else the login's default workspace), narrowed
-// to one project only when --project names it. It never falls back to the project
-// of futrou.json or to "default".
+// (givenWorkspaceID), narrowed to one project only when --project names it. It
+// never falls back to the project of futrou.json or to "default".
 func listQuery(c *cli.Context) (string, error) {
-	workspaceID, err := resolveWorkspaceID(c)
+	workspaceID, err := givenWorkspaceID(c)
 	if err != nil {
 		return "", err
 	}
-	values := url.Values{"workspaceId": {workspaceID}}
-	if c.String("project") != "" {
+	values := url.Values{}
+	if project := c.String("project"); project != "" {
+		// a project's name is only unique within a workspace
+		if workspaceID == "" && !utils.IsUuid(project) {
+			if workspaceID, err = defaultWorkspaceFromAccount(c); err != nil {
+				return "", err
+			}
+		}
 		projectID, err := resolveProjectID(c, workspaceID)
 		if err != nil {
 			return "", err
 		}
 		values.Set("projectId", projectID)
 	}
-	return "?" + values.Encode(), nil
+	if workspaceID != "" {
+		values.Set("workspaceId", workspaceID)
+	}
+	return queryString(values), nil
 }
 
 // workspaceQuery is the query string for resources that belong to a workspace, not
 // a project (servers, projects): only the workspace is selected.
 func workspaceQuery(c *cli.Context) (string, error) {
-	workspaceID, err := resolveWorkspaceID(c)
+	workspaceID, err := givenWorkspaceID(c)
 	if err != nil {
 		return "", err
 	}
-	return "?" + url.Values{"workspaceId": {workspaceID}}.Encode(), nil
+	values := url.Values{}
+	if workspaceID != "" {
+		values.Set("workspaceId", workspaceID)
+	}
+	return queryString(values), nil
+}
+
+// queryString is values as the end of a path: "?a=b", or nothing without any.
+func queryString(values url.Values) string {
+	if len(values) == 0 {
+		return ""
+	}
+	return "?" + values.Encode()
 }

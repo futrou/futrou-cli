@@ -20,24 +20,25 @@ import (
 
 // refSpec describes a resource that is addressed by name or ID.
 type refSpec struct {
-	label         string                       // "serverlet"
-	collection    string                       // "/v2/serverlets"
-	nameKey       string                       // the field that names it: "name", or "domain"
-	projectScoped bool                         // belongs to a project, so --project narrows a name
-	idsOnly       bool                         // addressed by ID only (a workspace), so a value is never looked up
-	tidy          func(map[string]interface{}) // leaves out what a detail view does not show
+	label         string                                    // "serverlet"
+	collection    string                                    // "/v2/serverlets"
+	nameKey       string                                    // the field that names it: "name", or "domain"
+	projectScoped bool                                      // belongs to a project, so --project narrows a name
+	idsOnly       bool                                      // addressed by ID only (a workspace), so a value is never looked up
+	tidy          func(map[string]interface{})              // leaves out what a detail view does not show
+	complete      func(*apiclient.ApiClient, []interface{}) // fills in what the answer itself does not tell
 }
 
 // refSpecs are the resources a name can be used for, by collection.
 var refSpecs = map[string]refSpec{
-	"/v2/serverlets": {"serverlet", "/v2/serverlets", "name", true, false, nil},
-	"/v2/proxies":    {"proxy", "/v2/proxies", "domain", true, false, tidyProxy},
-	"/v2/storages":   {"storage", "/v2/storages", "name", true, false, nil},
-	"/v2/dns":        {"DNS zone", "/v2/dns", "domain", true, false, nil},
-	"/v2/networks":   {"network", "/v2/networks", "name", true, false, tidyNetwork},
-	"/v2/crons":      {"cron", "/v2/crons", "name", true, false, nil},
-	"/v2/servers":    {"server", "/v2/servers", "name", false, false, nil},
-	"/v2/projects":   {"project", "/v2/projects", "name", false, false, nil},
+	"/v2/serverlets": {"serverlet", "/v2/serverlets", "name", true, false, nil, withInstanceStatus},
+	"/v2/proxies":    {"proxy", "/v2/proxies", "domain", true, false, tidyProxy, nil},
+	"/v2/storages":   {"storage", "/v2/storages", "name", true, false, nil, nil},
+	"/v2/dns":        {"DNS zone", "/v2/dns", "domain", true, false, nil, nil},
+	"/v2/networks":   {"network", "/v2/networks", "name", true, false, tidyNetwork, nil},
+	"/v2/crons":      {"cron", "/v2/crons", "name", true, false, nil, nil},
+	"/v2/servers":    {"server", "/v2/servers", "name", false, false, nil, nil},
+	"/v2/projects":   {"project", "/v2/projects", "name", false, false, nil, nil},
 }
 
 func specFor(label, collection string) refSpec {
@@ -332,7 +333,8 @@ func createAction(spec refSpec, nameField, nameFlag string, build func(c *cli.Co
 		spin := startProgress(c, workMessage(spec, "Creating", len(targets), 0, targets[0]))
 		defer spin.done()
 		out, err := each(targets, func(i int, t target) { spin.update(workMessage(spec, "Creating", len(targets), i, t)) }, func(t target) (interface{}, error) {
-			body := map[string]interface{}{nameField: t.Name, "workspaceId": workspaceID, "projectId": projectID}
+			body := map[string]interface{}{nameField: t.Name}
+			setScope(body, workspaceID, projectID)
 			for key, value := range fields {
 				body[key] = value
 			}
@@ -364,6 +366,11 @@ func commandWord(spec refSpec) string {
 // fields. uniqueFlags are flags that can only be applied to one resource (a new
 // name).
 func updateAction(spec refSpec, uniqueFlags []string, build func(c *cli.Context) (map[string]interface{}, error)) cli.ActionFunc {
+	return updateActionSaying("updated", spec, uniqueFlags, build)
+}
+
+// updateActionSaying is updateAction that confirms with done instead of "updated".
+func updateActionSaying(done string, spec refSpec, uniqueFlags []string, build func(c *cli.Context) (map[string]interface{}, error)) cli.ActionFunc {
 	return func(c *cli.Context) error {
 		if c.NArg() == 0 {
 			return spec.missing()
@@ -401,10 +408,10 @@ func updateAction(spec refSpec, uniqueFlags []string, build func(c *cli.Context)
 			if isJSON(c) {
 				return printJSON(out.results[0])
 			}
-			fmt.Printf("✓ %s updated: %s\n", upperFirst(spec.label), targets[0])
+			fmt.Printf("✓ %s %s: %s\n", upperFirst(spec.label), done, targets[0])
 			return nil
 		}
-		return reportEach(c, spec, "updated", len(targets), out)
+		return reportEach(c, spec, done, len(targets), out)
 	}
 }
 
@@ -412,20 +419,22 @@ func updateAction(spec refSpec, uniqueFlags []string, build func(c *cli.Context)
 // does not name another.
 const defaultProjectName = "default"
 
-// createScope is where a new resource goes: the workspace (--workspace, else
-// futrou.json, else the login's default) and the project named by --project, else
-// the project "default". A project that does not exist yet is created, so
-// `futrou serverlet create web` works in a fresh workspace.
+// createScope is where a new resource goes: the workspace of givenWorkspaceID and
+// the project named by --project. What is empty is left out of the request: Cloud
+// uses the caller's workspace and its "default" project, creating the project when
+// needed. A project named by --project that does not exist yet is created.
 func createScope(c *cli.Context, client *apiclient.ApiClient) (workspaceID, projectID string, err error) {
-	if workspaceID, err = resolveWorkspaceID(c); err != nil {
+	if workspaceID, err = givenWorkspaceID(c); err != nil {
 		return "", "", err
 	}
 	name := c.String("project")
-	if name == "" {
-		name = defaultProjectName
-	}
-	if utils.IsUuid(name) {
+	if name == "" || utils.IsUuid(name) {
 		return workspaceID, name, nil
+	}
+	if workspaceID == "" {
+		if workspaceID, err = defaultWorkspaceFromAccount(c); err != nil {
+			return "", "", err
+		}
 	}
 	var projects []map[string]interface{}
 	query := url.Values{"workspaceId": {workspaceID}, "name": {name}}
@@ -449,6 +458,17 @@ func createScope(c *cli.Context, client *apiclient.ApiClient) (workspaceID, proj
 		fmt.Printf("✓ Created project %s\n", name)
 	}
 	return workspaceID, id, nil
+}
+
+// setScope puts the workspace and project of a new resource in its request body,
+// leaving out what is not known (see createScope).
+func setScope(body map[string]interface{}, workspaceID, projectID string) {
+	if workspaceID != "" {
+		body["workspaceId"] = workspaceID
+	}
+	if projectID != "" {
+		body["projectId"] = projectID
+	}
 }
 
 // createdName is how a created resource is named in the confirmation: its name

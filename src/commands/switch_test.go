@@ -265,13 +265,7 @@ func TestSwitchJSON(t *testing.T) {
 			ApiUrl    string            `json:"apiUrl"`
 		}
 		// JSON mode writes the result as the message of a log line
-		var line struct {
-			Msg string `json:"msg"`
-		}
-		if err := json.Unmarshal([]byte(out), &line); err != nil {
-			t.Fatalf("not JSON: %v\n%s", err, out)
-		}
-		if err := json.Unmarshal([]byte(line.Msg), &result); err != nil {
+		if err := json.Unmarshal([]byte(out), &result); err != nil {
 			t.Fatalf("not JSON: %v\n%s", err, out)
 		}
 		if result.Status != want || result.Workspace["id"] != "ws-2" || result.Workspace["name"] != "beta" || result.ApiUrl != ts.URL {

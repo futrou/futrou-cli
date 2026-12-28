@@ -170,7 +170,7 @@ func TestResolveWorkspaceID_ErrorsWithoutAnySource(t *testing.T) {
 	ts := newTestServer(t)
 	ts.on("GET", "/v2/workspaces", respond(200, []map[string]any{}))                                                     // the account has none
 	ts.on("GET", "/v2/auth/context", respond(200, map[string]any{"user": map[string]any{"id": "u1", "email": "a@b.c"}})) // a token of no workspace
-	_, err := runArgs(t, ts, "storages", "create", "--name", "x", "--size", "1")
+	_, err := runArgs(t, ts, "storages", "show", "x")
 	assertError(t, err)
 	if err != nil {
 		assertContains(t, err.Error(), "no workspace specified")
@@ -259,12 +259,12 @@ func TestWorkspaceListsUseTheDefaultWorkspace(t *testing.T) {
 	}
 }
 
-func TestListWithoutAnyWorkspaceFails(t *testing.T) {
+// A list without a workspace is Cloud's to answer; what it refuses is shown as it says it.
+func TestListWithoutAnyWorkspaceShowsWhatCloudSays(t *testing.T) {
 	ts := newTestServer(t)
 	t.Setenv("HOME", t.TempDir())
-	ts.on("GET", "/v2/workspaces", respond(404, fixtureAPIError("not found")))
-	ts.on("GET", "/v2/auth/context", respond(404, fixtureAPIError("not found")))
-	if _, err := runArgs(t, ts, "serverlet", "ls"); err == nil {
-		t.Fatal("a listing needs a workspace")
-	}
+	ts.on("GET", "/v2/serverlets", respond(400, fixtureAPIError("No workspaceId provided")))
+	_, err := runArgs(t, ts, "serverlet", "ls")
+	assertError(t, err)
+	assertContains(t, err.Error(), "No workspaceId provided")
 }

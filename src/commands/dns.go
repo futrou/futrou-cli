@@ -145,7 +145,11 @@ var dnsCommand = &cli.Command{
 						if err != nil {
 							return err
 						}
-						return printJSON(result)
+						if isJSON(c) {
+							return printJSON(result)
+						}
+						printDetails(result)
+						return nil
 					},
 				},
 				{
@@ -182,8 +186,7 @@ var dnsCommand = &cli.Command{
 						if isJSON(c) {
 							return printJSON(result)
 						}
-						fmt.Println("✓ DNS record created")
-						printJSON(result)
+						fmt.Printf("✓ DNS record created: %s\n", createdName(result, "name", c.String("name")))
 						return nil
 					},
 				},

@@ -35,7 +35,8 @@ var scopeCommands = []struct {
 	{args: []string{"server", "ls"}, workspace: true}, {args: []string{"server", "show", "node-1"}, workspace: true}, {args: []string{"server", "logs", "node-1"}, workspace: true},
 }
 
-// scopeServer is a cloud that, like the real API, refuses a list that names neither a workspace nor a project.
+// scopeServer is a cloud that refuses a list naming neither a workspace nor a project: with a login's
+// default workspace, every command must send it.
 func scopeServer(t *testing.T) *testServer {
 	t.Helper()
 	ts, cloud := newCloudServer(t)
@@ -108,16 +109,48 @@ func TestEveryReadCommandWorksWithoutWithAndWithBothScopeFlags(t *testing.T) {
 	}
 }
 
-// Without a workspace chosen at login or given, a command says what is missing instead of asking the API.
-func TestEveryReadCommandNamesTheMissingWorkspace(t *testing.T) {
-	for _, command := range scopeCommands {
-		t.Run(strings.Join(command.args, " "), func(t *testing.T) {
+// Without a workspace anywhere a listing is sent without one (Cloud picks the caller's own) and
+// nothing is looked up first.
+func TestListsWithoutAWorkspaceAskForNothingElse(t *testing.T) {
+	for _, args := range [][]string{
+		{"serverlet", "ls"}, {"proxy", "ls"}, {"dns", "ls"}, {"storage", "ls"}, {"cron", "ls"}, {"network", "ls"},
+		{"statico", "ls"}, {"project", "ls"}, {"server", "ls"}, {"logs", "--ls"}, {"serverlet", "ls", "--project", "00000000-0000-4000-8000-0000000000bb"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			ts := newTestServer(t)
+			var requests []string
+			ts.fallback = func(w http.ResponseWriter, r *http.Request) bool {
+				requests = append(requests, r.URL.Path)
+				if id := r.URL.Query().Get("workspaceId"); id != "" {
+					t.Errorf("workspaceId = %q, want none", id)
+				}
+				respond(200, []any{})(w, r)
+				return true
+			}
+			writeCLIConfig(t, ts.URL, "")
+			withWorkingDirectory(t, t.TempDir())
+			_, err := runArgs(t, ts, args...)
+			assertNoError(t, err)
+			for _, path := range requests {
+				if path == "/v2/workspaces" || path == "/v2/auth/context" {
+					t.Errorf("looked up %s: %v", path, requests)
+				}
+			}
+		})
+	}
+}
+
+// What changes or names one resource still says which workspace it means: a staff account that
+// names none would match in every workspace.
+func TestCommandsOnOneResourceNeedAWorkspace(t *testing.T) {
+	for _, args := range [][]string{{"serverlet", "show", "web"}, {"serverlet", "rm", "web", "-y"}, {"storage", "show", "data"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			ts := scopeServer(t)
 			ts.on("GET", "/v2/workspaces", respond(200, []any{}))                                                                // the account has none
 			ts.on("GET", "/v2/auth/context", respond(200, map[string]any{"user": map[string]any{"id": "u1", "email": "a@b.c"}})) // a token of no workspace
 			writeCLIConfig(t, ts.URL, "")
 			withWorkingDirectory(t, t.TempDir())
-			_, err := runArgs(t, ts, command.args...)
+			_, err := runArgs(t, ts, args...)
 			assertError(t, err)
 			if strings.Contains(err.Error(), "No workspaceId provided") {
 				t.Fatalf("the CLI must not send an unscoped list: %v", err)

@@ -70,6 +70,12 @@ func newTestServer(t *testing.T) *testServer {
 			writeJSON(w, map[string]string{"message": "not found"})
 			return
 		}
+		if r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v2/serverlets/") && strings.HasSuffix(r.URL.Path, "/instances") {
+			// the list and show read the instances of each serverlet for its status; a test that does not care gets none
+			w.Header().Set("Content-Type", "application/json")
+			writeJSON(w, []any{})
+			return
+		}
 		if r.Method == "GET" && r.URL.Path == "/v2/projects" {
 			// the lists look up the names of projects; a test that does not care gets none
 			w.Header().Set("Content-Type", "application/json")

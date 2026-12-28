@@ -162,14 +162,8 @@ func TestBulkShowAndMetricsOfSeveral(t *testing.T) {
 	ts.on("GET", "/v2/serverlets/sl-b/metrics", respond(200, map[string]any{"cpu": 2}))
 	out, err := runArgs(t, ts, "--log-format", "json", "serverlet", "metrics", "web", "api", "--workspace", "acme")
 	assertNoError(t, err)
-	var line struct {
-		Msg string `json:"msg"`
-	}
-	if err := json.Unmarshal([]byte(out), &line); err != nil {
-		t.Fatal(err, out)
-	}
 	var results []map[string]float64
-	if err := json.Unmarshal([]byte(line.Msg), &results); err != nil || len(results) != 2 || results[0]["cpu"] != 1 || results[1]["cpu"] != 2 {
+	if err := json.Unmarshal([]byte(out), &results); err != nil || len(results) != 2 || results[0]["cpu"] != 1 || results[1]["cpu"] != 2 {
 		t.Errorf("results = %v, %v", results, err)
 	}
 	out, err = runArgs(t, ts, "serverlet", "show", "web", "api", "--workspace", "acme")
@@ -187,26 +181,20 @@ func TestBulkProxyByDomain(t *testing.T) {
 	}
 }
 
-func TestBulkCreateMakesOneEachInTheDefaultProject(t *testing.T) {
+// Without --project the project is left out: Cloud uses the workspace's "default" project and
+// creates it when it does not exist, so the CLI neither looks it up nor creates it.
+func TestBulkCreateLeavesTheDefaultProjectToCloud(t *testing.T) {
 	ts, c := bulkServer(t)
+	ts.on("GET", "/v2/projects", func(w http.ResponseWriter, r *http.Request) { t.Error("the project must not be looked up") })
+	ts.on("POST", "/v2/projects", func(w http.ResponseWriter, r *http.Request) { t.Error("the project must not be created") })
 	out, err := runArgs(t, ts, "storage", "create", "a", "b", "--size", "1GB", "--workspace", "acme")
 	assertNoError(t, err)
-	assertContains(t, out, "✓ Created project default")
 	assertContains(t, out, "✓ 2 storages created: a, b")
-	var project map[string]any
-	for _, p := range c.items["/v2/projects"] {
-		if p["name"] == "default" {
-			project = p
-		}
-	}
-	if project == nil {
-		t.Fatal("the project default must be created when it does not exist")
-	}
 	created := 0
 	for _, s := range c.items["/v2/storages"] {
 		if s["name"] == "a" || s["name"] == "b" {
 			created++
-			if s["projectId"] != project["id"] || s["size"] != 1.0 {
+			if _, sent := s["projectId"]; sent || s["workspaceId"] == nil || s["size"] != 1.0 {
 				t.Errorf("storage = %v", s)
 			}
 		}
@@ -214,20 +202,27 @@ func TestBulkCreateMakesOneEachInTheDefaultProject(t *testing.T) {
 	if created != 2 {
 		t.Errorf("created %d", created)
 	}
-	// the second time the project is found, not created again
-	out, err = runArgs(t, ts, "storage", "create", "c", "--workspace", "acme")
+}
+
+func TestBulkCreateWithoutAWorkspaceSendsOnlyTheCreate(t *testing.T) {
+	ts := newTestServer(t)
+	var requests []string
+	var body map[string]any
+	ts.fallback = func(w http.ResponseWriter, r *http.Request) bool {
+		requests = append(requests, r.Method+" "+r.URL.Path)
+		decodeBody(r, &body)
+		respond(201, map[string]any{"id": "s1", "name": "a"})(w, r)
+		return true
+	}
+	writeCLIConfig(t, ts.URL, "")
+	withWorkingDirectory(t, t.TempDir())
+	_, err := runArgs(t, ts, "storage", "create", "a")
 	assertNoError(t, err)
-	if strings.Contains(out, "Created project") {
-		t.Errorf("the project exists now: %s", out)
+	if len(requests) != 1 || requests[0] != "POST /v2/storages" {
+		t.Errorf("requests = %v", requests)
 	}
-	projects := 0
-	for _, p := range c.items["/v2/projects"] {
-		if p["name"] == "default" {
-			projects++
-		}
-	}
-	if projects != 1 {
-		t.Errorf("%d projects named default", projects)
+	if body["workspaceId"] != nil || body["projectId"] != nil {
+		t.Errorf("body = %v", body)
 	}
 }
 
@@ -326,8 +321,8 @@ func TestListsShowTheProjectNameAfterTheName(t *testing.T) {
 	}
 	out, err := runArgs(t, ts, "--log-format", "json", "serverlet", "ls", "-w", "acme")
 	assertNoError(t, err)
-	assertContains(t, out, `\"projectId\": \"proj-1\"`)
-	if strings.Contains(out, `\"project\":`) {
+	assertContains(t, out, `"projectId": "proj-1"`)
+	if strings.Contains(out, `"project":`) {
 		t.Errorf("JSON is the API's own answer: %s", out)
 	}
 }

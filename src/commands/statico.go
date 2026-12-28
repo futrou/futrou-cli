@@ -486,11 +486,14 @@ func createStatico(c *cli.Context, client *apiclient.ApiClient, name string) (*s
 	if err != nil {
 		return nil, err
 	}
-	projectID, err := resolveProjectID(c, workspaceID)
-	if err != nil {
-		return nil, err
+	// without a project Cloud uses "default", creating it when the workspace has none
+	projectID := ""
+	if cfg, _, err := projectconfig.LoadConfig(".", ""); c.String("project") != "" || (err == nil && cfg.Project != "") {
+		if projectID, err = resolveProjectID(c, workspaceID); err != nil {
+			return nil, err
+		}
 	}
-	body["workspaceId"], body["projectId"] = workspaceID, projectID
+	setScope(body, workspaceID, projectID)
 	var created statico.Statico
 	status, err := client.RequestInto("POST", "/v2/staticos", body, &created)
 	if err != nil {

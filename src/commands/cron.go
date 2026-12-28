@@ -114,6 +114,9 @@ var cronCommand = &cli.Command{
 				if v := c.String("region"); v != "" {
 					body["regionId"] = v
 				}
+				if body["method"] == nil {
+					body["method"] = "HEAD"
+				}
 				return body, nil
 			}),
 		},
@@ -181,7 +184,11 @@ var cronCommand = &cli.Command{
 
 // cronEnabledAction pauses or resumes every cron named: it sets `enabled`.
 func cronEnabledAction(enabled bool) cli.ActionFunc {
-	return updateAction(specFor("cron", "/v2/crons"), nil, func(c *cli.Context) (map[string]interface{}, error) {
+	done := "paused"
+	if enabled {
+		done = "resumed"
+	}
+	return updateActionSaying(done, specFor("cron", "/v2/crons"), nil, func(c *cli.Context) (map[string]interface{}, error) {
 		return map[string]interface{}{"enabled": enabled}, nil
 	})
 }

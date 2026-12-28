@@ -17,5 +17,5 @@ func TestVersionPrintsTheVersion(t *testing.T) {
 
 	out, err = captureRun([]string{"futrou", "--log-format", "json", "version"})
 	assertNoError(t, err)
-	assertContains(t, out, `\"version\": \"9.8.7\"`)
+	assertContains(t, out, `"version": "9.8.7"`)
 }

@@ -30,7 +30,7 @@ var verbMessages = map[string]string{
 	"ls": "Listing", "list": "Listing", "show": "Loading", "get": "Loading", "inspect": "Loading", "info": "Loading",
 	"create": "Creating", "add": "Adding", "update": "Updating", "set": "Updating", "replace": "Replacing",
 	"rm": "Deleting", "delete": "Deleting", "remove": "Deleting", "mkdir": "Creating", "move": "Moving",
-	"start": "Starting", "stop": "Stopping", "restart": "Restarting", "wake": "Waking",
+	"start": "Starting", "stop": "Stopping", "restart": "Restarting", "wake": "Waking", "hibernate": "Hibernating",
 	"metrics": "Loading metrics of", "purge": "Purging", "activate": "Activating", "pull": "Pulling",
 }
 

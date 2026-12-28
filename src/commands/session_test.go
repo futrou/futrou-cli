@@ -211,7 +211,7 @@ func TestLoginWhenLoggedInJSONHasTheWhoamiFields(t *testing.T) {
 	ts.on("GET", "/v2/workspaces/ws-9", respond(200, map[string]any{"id": "ws-9", "name": "acme"}))
 	out, err := captureRun([]string{"futrou", "--api-url", ts.URL, "--log-format", "json", "login"})
 	assertNoError(t, err)
-	for _, want := range []string{`\"status\": \"already logged in\"`, `\"apiUrl\"`, `\"email\": \"ada@example.com\"`, `\"name\": \"acme\"`} {
+	for _, want := range []string{`"status": "already logged in"`, `"apiUrl"`, `"email": "ada@example.com"`, `"name": "acme"`} {
 		assertContains(t, out, want)
 	}
 }

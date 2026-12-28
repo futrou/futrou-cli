@@ -698,7 +698,7 @@ Top-level `env` and `secrets` (name to value) are passed to every serverlet; a s
 
 Serverlet fields: `name`, `image`, optional `cpu` (cores, a number or a string such as `"0.5"`), `ram` (a number of MB, or a string with a binary unit: `"512M"`, `"512MiB"`, `"1.5GB"`), `regionId`, `env` and `secrets` (both name to value; Cloud keeps them as variables of the serverlet, which a deploy makes exact: listed ones are created or updated, others of that kind deleted; a secret's value is never returned by the API, so a deploy compares its mask and `futrou serverlet env set --secret` always rewrites it), `ports`, `mounts` (mount path to storage ID), `networks`, `entrypoint` (one string, for example `node server.js`; it is sent as written, and quotes keep an argument together as in `bash -c "a && b"`; an array is accepted and joined with spaces, quoting items that need it), `cwd`, `user`, `needs` (serverlets to wait for: `db`, `db:started` or `db:healthy`; they must be declared, and cycles are rejected), `healthcheck*`, `startTimeout`, `stopTimeout`, `minInstances`, `maxInstances`, `scaling`, `strategy` (how a new version replaces the running one: `rolling`, the default, or `replace`, which stops all old instances and then starts the new ones). Storages take an optional `size` in GB (decimals allowed). `cpu` and `size` take at most 3 decimals. Plans no longer exist: `serverletPlanId`, `storagePlanId` and `proxyPlanId` are validation errors.
 
-`--workspace`/`-w` and `--project`/`-p` (names or IDs) work on every command that takes them (on `deploy`, `down` and `config`, `-p` is `--project-name`, the config file). Listings cover all projects of the default workspace, and `--project` narrows them; `create` puts resources in the project `default` (created when missing) or in `--project`. `create`, `update`, `rm`, `show` and `metrics` take several names or IDs: `futrou serverlet create 1 2`, `futrou serverlet update 1 2 --cpu 1`, `futrou storage rm 1 2`; `create` gives all the same configuration.
+`--workspace`/`-w` and `--project`/`-p` (names or IDs) work on every command that takes them (on `deploy`, `down` and `config`, `-p` is `--project-name`, the config file). Listings cover all projects of the default workspace, and `--project` narrows them. With no workspace set at all (an API token in CI, for example), `ls`, `logs` and `create` leave it to Cloud: your own workspace, or every workspace when listing as staff. `create` puts resources in the project `default` (created when missing) or in `--project`. `create`, `update`, `rm`, `show` and `metrics` take several names or IDs: `futrou serverlet create 1 2`, `futrou serverlet update 1 2 --cpu 1`, `futrou storage rm 1 2`; `create` gives all the same configuration.
 
 Commands use singular names with `ls`/`rm`. The older plural names (`serverlets`, `proxies`, ...) and `list`/`delete` still work as hidden aliases. Flags can be written before or after the values (`futrou serverlet update <id> --cpu 1`). Everything after `--` is read as a value, and `exec` passes on its command unchanged, so put the flags of `exec` before the command. Every command that acts on a project, server, serverlet, network, proxy, DNS zone, storage or statico website takes its name (a domain for proxies and DNS zones) or its ID; a name is looked up among resources of that type, and when several share it the command lists their IDs and asks for one.
 
@@ -706,22 +706,22 @@ Commands use singular names with `ls`/`rm`. The older plural names (`serverlets`
 
 ```bash
 futrou serverlet ls                            # all projects of the default workspace; --project <name> narrows it
+                                               # status comes from the instances: running, starting, creating, pulling,
+                                               # restarting, stopping, hibernated, failed or stopped
 futrou serverlet show <name|id>
 futrou serverlet create my-app                 # only the name: Cloud sets the image, size and the rest
 futrou serverlet create my-app --image nginx:latest --cpu 0.5 --ram 512M   # --ram: MB, or 512MiB, 2G, ...
 futrou serverlet update <name|id> --image nginx:1.25
 futrou serverlet update <name|id> --cpu 1 --ram 2GiB
 futrou serverlet rm <name|id>
-futrou serverlet start <name|id>
+futrou serverlet start <name|id>                    # wake it from hibernation, or start it fresh
 futrou serverlet stop <name|id>
 futrou serverlet restart <name|id>
-futrou serverlet wake <name|id>                     # wake a sleeping serverlet
+futrou serverlet hibernate <name|id>                # sleep with its memory, until a request or a start
 futrou serverlet logs <name|id>
 futrou serverlet metrics <name|id>
 futrou serverlet instance <name|id>                 # same as: instance ls <name|id>
 futrou serverlet instance ls <name|id>
-futrou serverlet instance start <name|id> <instance-id>
-futrou serverlet instance stop <name|id> <instance-id>
 futrou serverlet instance restart <name|id> <instance-id>
 futrou serverlet instance logs <name|id> <instance-id>
 futrou serverlet instance metrics <name|id> <instance-id>
@@ -928,10 +928,11 @@ futrou limits -w acme             # of another workspace
 Servers belong to the workspace and are not part of `futrou.json`.
 
 ```bash
-futrou server ls
+futrou server ls                                # --status online|degraded|offline|pending
 futrou server show <name|id>
 futrou server create --name edge-1 --region <region-id>
 futrou server update <name|id> --name edge-2
+futrou server restart <name|id>
 futrou server rm <name|id>
 futrou server logs <name|id>                       # the node's own output
 futrou server logs <name|id> --type proxy --id <proxy-id>   # also: stderr, dns, waf, storage, or a resource type
@@ -1003,10 +1004,11 @@ futrou project rm <name|id>... [--workspace|-w <string>]                        
 
 futrou server shell <name|id> [--detached] [--attach <string>] [--workspace|-w <string>]    # Open an interactive shell on a server (exit ends it, Ctrl+C twice disconnects)
 futrou server exec [--timeout <duration>] [--workspace|-w <string>] <name|id> -- <command>  # Run a command on a server and wait for it to exit
-futrou server ls [--workspace|-w <string>] [--region <string>]                              # List servers
+futrou server ls [--workspace|-w <string>] [--region <string>] [--status <string>...]       # List servers
 futrou server show <name|id>... [--workspace|-w <string>]                                   # Show a server by name or ID
 futrou server create --name <string> [--region <string>] [--workspace|-w <string>]          # Create a server in the workspace
-futrou server update <name|id>... [--name <string>] [--ipv4 <string>] [--ipv6 <string>] [--api-port <string>] [--workspace|-w <string>]  # Update a server
+futrou server update <name|id>... [--name <string>] [--ipv4 <string>] [--ipv6 <string>] [--workspace|-w <string>]  # Update a server
+futrou server restart <name|id> [--workspace|-w <string>]                                   # Restart a server
 futrou server rm <name|id>... [--workspace|-w <string>]                                     # Delete a server
 futrou server metrics <name|id>... [--workspace|-w <string>]                                # Show server metrics
 futrou server logs <name|id> [--type <string>] [--id <string>] [--instance <string>] [--workspace|-w <string>] [LOG-OPTIONS]  # View server logs
@@ -1016,16 +1018,14 @@ futrou serverlet show <name|id>... [--workspace|-w <string>] [--project|-p <stri
 futrou serverlet create <name>... [--name <string>] [--image <string>] [--cpu <string>] [--ram <string>] [--workspace|-w <string>] [--project|-p <string>]  # Create serverlets in the default project, or in --project
 futrou serverlet update <name|id>... [--name <string>] [--image <string>] [--cpu <string>] [--ram <string>] [--workspace|-w <string>] [--project|-p <string>]  # Update a serverlet
 futrou serverlet rm <name|id>... [--workspace|-w <string>] [--project|-p <string>]                # Delete a serverlet
-futrou serverlet start <name|id> [--workspace|-w <string>] [--project|-p <string>]                # Start a serverlet
+futrou serverlet start <name|id> [--workspace|-w <string>] [--project|-p <string>]                # Start a serverlet: wake it from hibernation, or start it fresh
 futrou serverlet stop <name|id> [--workspace|-w <string>] [--project|-p <string>]                 # Stop a serverlet
 futrou serverlet restart <name|id> [--workspace|-w <string>] [--project|-p <string>]              # Restart a serverlet
-futrou serverlet wake <name|id> [--workspace|-w <string>] [--project|-p <string>]                 # Wake a sleeping serverlet
+futrou serverlet hibernate <name|id> [--workspace|-w <string>] [--project|-p <string>]            # Hibernate a serverlet: it sleeps with its memory until a request or a start
 futrou serverlet logs <name|id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]   # View serverlet logs
 futrou serverlet metrics <name|id>... [--logs] [--workspace|-w <string>] [--project|-p <string>]  # Show serverlet metrics
 futrou serverlet instance <name|id> [--workspace|-w <string>] [--project|-p <string>]             # Manage serverlet instances
 futrou serverlet instance ls <name|id> [--workspace|-w <string>] [--project|-p <string>]          # List serverlet instances
-futrou serverlet instance start <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>]  # Start a serverlet instance
-futrou serverlet instance stop <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>]  # Stop a serverlet instance
 futrou serverlet instance restart <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>]  # Restart a serverlet instance
 futrou serverlet instance logs <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>] [LOG-OPTIONS]  # View logs of a serverlet instance
 futrou serverlet instance metrics <name|id> <instance-id> [--workspace|-w <string>] [--project|-p <string>]  # Show metrics of a serverlet instance

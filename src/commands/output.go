@@ -14,8 +14,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"futrou-cli/src/logger"
-
 	"github.com/urfave/cli/v2"
 )
 
@@ -66,13 +64,13 @@ func isJSON(c *cli.Context) bool {
 	return false
 }
 
-// printJSON marshals v and prints it to stdout via the logger.
+// printJSON prints v to stdout as indented JSON, and nothing else, so it can be piped.
 func printJSON(v interface{}) error {
 	out, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
-	logger.Info("%s", string(out))
+	fmt.Println(string(out))
 	return nil
 }
 
@@ -139,6 +137,9 @@ func getEachAction(spec refSpec, suffix string) cli.ActionFunc {
 		out, err := each(targets, func(i int, t target) { spin.update(workMessage(spec, verb, len(targets), i, t)) }, func(t target) (interface{}, error) {
 			var result interface{}
 			_, err := client.RequestInto("GET", spec.collection+"/"+url.PathEscape(t.ID)+suffix, nil, &result)
+			if err == nil && suffix == "" && spec.complete != nil {
+				spec.complete(client, []interface{}{result})
+			}
 			return result, err
 		})
 		spin.done()
@@ -458,7 +459,13 @@ func detailsText(object map[string]interface{}) string {
 			}
 			sort.Strings(names)
 			for _, name := range names {
-				fmt.Fprintf(&b, "  %-*s  %s\n", inner+1, name+":", cellText(name, v, false))
+				text := cellText(name, v, false)
+				if points, ok := v[name].([]interface{}); ok && len(points) > 0 {
+					if _, series := points[0].(map[string]interface{}); series {
+						text = fmt.Sprintf("%d points (--log-format json shows them)", len(points))
+					}
+				}
+				fmt.Fprintf(&b, "  %-*s  %s\n", inner+1, name+":", text)
 			}
 		case []interface{}:
 			parts := make([]string, len(v))

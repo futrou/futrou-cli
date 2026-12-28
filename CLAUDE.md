@@ -71,7 +71,7 @@ declarative `futrou.json` model in `src/config/`, its validators in
    `needs` entries are `name`, `name:started` or `name:healthy`; they are validated together
    (declared, no self-need, no cycles) and the deployer orders serverlets by them.
 7. **Deploy behavior:** `deploy` prints a plan and asks `[y/N]` (`y`/`yes` apply, Enter
-   cancels); `-y/--yes` and `CI=true` apply without asking; `--dry-run` only shows the
+   cancels); `-y/--yes` and `CI=true` apply without asking; `futrou plan` only shows the
    plan. `down` follows the same rules.
 
 ## Pitfalls (found in review)
@@ -84,8 +84,8 @@ declarative `futrou.json` model in `src/config/`, its validators in
   `http.Client{}`, `http.DefaultClient`, `http.Get` or `websocket.DefaultDialer`: they add the TLS settings, the HTTP/3
   fallback and the User-Agent `Futrou CLI/<version>` (`httpclient.UserAgent`).
 - Resolve the workspace once per plan (`planWorkspace`): config value, else the login default.
-- A list without `projectId` needs `workspaceId` (the API answers 400 otherwise), and may return other projects'
-  resources: a deploy only matches names within its own project (`inProject`).
+- A list may name no scope: the API then uses the caller's own workspace, and lists **every** workspace for staff. A workspace's
+  list returns all its projects' resources: a deploy only matches names within its own project (`inProject`).
 - A doc comment goes directly above its function; check this when inserting code between them.
 - Raw mode is only entered with `utils.EnterRawTerminal` (never `term.MakeRaw` on its own): it gives the terminal back on a return, a panic, SIGTERM/SIGHUP and a forced exit, undoes what the remote switched on (`TermModes`: htop's screen, mouse reports, a hidden cursor) and starts a fresh line. `exec` undoes the same modes when its output goes to a terminal. Never call `term.Restore` with a nil state (it panics), and end the process through `exitNow` so tests can see it. On Windows the console must be asked to understand escape sequences (`utils.EnableVirtualTerminal`); without it write nothing but plain text. Terminal behaviour is tested against a real pseudo-terminal (`serverlet_shell_pty_test.go`, Linux only).
 
@@ -104,8 +104,10 @@ declarative `futrou.json` model in `src/config/`, its validators in
   with its `resourceSpec` and a test file named after it. What only some types need is a hook of the spec (`prepare`, `take`, `fields`,
   `equivalent`, `onCreate`, `onUpdate`, `afterItem`), never a `spec.resource == "..."` branch in `deployer.go`. A new type is a new `plan_<type>.go`
   added to `resources`; `assertResourcePlanned` (in `deployer_test.go`) runs the create/unchanged/update/delete checks for it.
-- The API refuses a list that names neither `workspaceId` nor `projectId`: use `listWorkspaceResources` / `listQuery` / `lookupWorkspace`, never an unscoped list.
-  The test API of `commands/root_scope_test.go` refuses them like the real one; every read command is run against it with and without `--workspace` / `--project`.
+- Lists (`ls`, `logs`) and creates send the workspace and project only when known without a request (`givenWorkspaceID`, `createScope`);
+  the API fills in the caller's workspace and its `default` project. Deploys and whatever names one resource to show or change it
+  (`lookupWorkspace`, `listWorkspaceResources`, `staticoScope`) resolve the workspace and never send an unscoped list.
+  `commands/root_scope_test.go` covers both, and runs every read command with and without `--workspace` / `--project`.
 - `exec` ends the process through `exitNow` (tests replace it); `--timeout` exits 124. The sentinel is on a line of its own after the command.
 
 ## Statico (static websites)
@@ -134,8 +136,7 @@ declarative `futrou.json` model in `src/config/`, its validators in
 - Top-level `commands` (`install`, `build`, `dev`, `start`; `Config.Commands`; read with `cfg.Install()` etc.) and the older `installCommand` / `buildCommand` strings, which `commands.*` wins over. `futrou dev` / `futrou start` (`commands/run.go`) run `commands.dev` / `commands.start` after the install. `--skip-install` / `--skip-build` skip them. `runProjectCommands` (`commands/build.go`) runs them with
   `utils.RunShellEnv` (sh -c, cmd /C on Windows) in `Config.BaseDir()`, streaming stdout/stderr, in `deploy` (after validation,
   before login) and `statico upload` (before anything). The install is remembered in `<config folder>/.futrou/cache/done-commands.json`
-  (`utils.CommandDone`), keyed by the command, only after it succeeded; the build runs every time, also with
-  `--dry-run`. A failure stops the deploy before any API request. JSON mode sends their output to stderr.
+  (`utils.CommandDone`), keyed by the command, only after it succeeded; the build runs every time. A failure stops the deploy before any API request. JSON mode sends their output to stderr.
 
 ## Release signing
 

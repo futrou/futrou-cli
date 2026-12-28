@@ -14,6 +14,7 @@ import (
 	"futrou-cli/src/statico"
 
 	"github.com/urfave/cli/v2"
+	"golang.org/x/term"
 )
 
 var upCommand = &cli.Command{
@@ -220,10 +221,18 @@ func promptConfirm(prompt string) bool {
 	return input == "y" || input == "yes"
 }
 
-const (
-	colorGreen  = "\033[32m"
-	colorRed    = "\033[31m"
-	colorYellow = "\033[34m"
-	colorGray   = "\033[90m"
-	colorReset  = "\033[0m"
+// The colors of the plan and its results: empty when stdout is not a terminal.
+var (
+	colorGreen  = terminalColor("\033[32m")
+	colorRed    = terminalColor("\033[31m")
+	colorYellow = terminalColor("\033[34m")
+	colorGray   = terminalColor("\033[90m")
+	colorReset  = terminalColor("\033[0m")
 )
+
+func terminalColor(code string) string {
+	if !term.IsTerminal(int(os.Stdout.Fd())) || os.Getenv("NO_COLOR") != "" {
+		return ""
+	}
+	return code
+}

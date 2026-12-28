@@ -99,12 +99,22 @@ func TestProjectsCreate_workspaceByName(t *testing.T) {
 	}
 }
 
+// Without a workspace the create is sent without one (Cloud uses the caller's own), and nothing
+// is looked up first.
 func TestProjectsCreate_noWorkspaceSpecified(t *testing.T) {
 	ts := newTestServer(t)
-	ts.on("GET", "/v2/workspaces", respond(200, []map[string]any{}))                                                     // the account has none
-	ts.on("GET", "/v2/auth/context", respond(200, map[string]any{"user": map[string]any{"id": "u1", "email": "a@b.c"}})) // a token of no workspace
+	writeCLIConfig(t, ts.URL, "")
+	withWorkingDirectory(t, t.TempDir())
+	var body map[string]any
+	ts.on("POST", "/v2/projects", func(w http.ResponseWriter, r *http.Request) {
+		decodeBody(r, &body)
+		respond(201, fixtureProject())(w, r)
+	})
 	_, err := runArgs(t, ts, "projects", "create", "--name", "my-project")
-	assertError(t, err)
+	assertNoError(t, err)
+	if _, sent := body["workspaceId"]; sent || body["name"] != "my-project" {
+		t.Errorf("body = %v", body)
+	}
 }
 
 func TestProjectsCreate_requiresAuth(t *testing.T) {

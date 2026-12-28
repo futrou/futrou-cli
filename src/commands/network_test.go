@@ -160,8 +160,8 @@ func TestNetworkListShowsSubnetsAndNoRegion(t *testing.T) {
 	}
 	out, err = runArgs(t, ts, "--log-format", "json", "network", "ls", "-w", "11111111-1111-1111-1111-111111111111")
 	assertNoError(t, err)
-	assertContains(t, out, `\"ipv4\": \"10.85.12.0/22\"`)
-	assertContains(t, out, `\"regionId\": \"reg-1\"`)
+	assertContains(t, out, `"ipv4": "10.85.12.0/22"`)
+	assertContains(t, out, `"regionId": "reg-1"`)
 }
 
 func TestNetworkShowLabelsSubnets(t *testing.T) {

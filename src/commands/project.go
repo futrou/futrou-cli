@@ -50,7 +50,7 @@ var projectCommand = &cli.Command{
 				workspaceFlag,
 			},
 			Action: func(c *cli.Context) error {
-				workspaceID, err := resolveWorkspaceID(c)
+				workspaceID, err := givenWorkspaceID(c)
 				if err != nil {
 					return err
 				}
@@ -58,10 +58,8 @@ var projectCommand = &cli.Command{
 				if err != nil {
 					return err
 				}
-				body := map[string]interface{}{
-					"name":        c.String("name"),
-					"workspaceId": workspaceID,
-				}
+				body := map[string]interface{}{"name": c.String("name")}
+				setScope(body, workspaceID, "")
 				if v := c.String("display-name"); v != "" {
 					body["displayName"] = v
 				}
@@ -73,8 +71,7 @@ var projectCommand = &cli.Command{
 				if isJSON(c) {
 					return printJSON(result)
 				}
-				fmt.Println("✓ Project created")
-				printJSON(result)
+				fmt.Printf("✓ Project created: %s\n", createdName(result, "name", c.String("name")))
 				return nil
 			},
 		},

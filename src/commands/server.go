@@ -3,7 +3,10 @@ package commands
 import (
 	"fmt"
 	"futrou-cli/src/apiclient"
+	"maps"
 	"net/url"
+	"slices"
+	"strings"
 
 	"github.com/urfave/cli/v2"
 )
@@ -20,8 +23,23 @@ var serverCommand = &cli.Command{
 		{
 			Name:  "ls",
 			Usage: "List servers",
-			Flags: []cli.Flag{workspaceFlag, &cli.StringFlag{Name: "region", Usage: "Only list servers in this region ID"}},
+			Flags: []cli.Flag{
+				workspaceFlag,
+				&cli.StringFlag{Name: "region", Usage: "Only list servers in this region ID"},
+				&cli.StringSliceFlag{Name: "status", Usage: "Only list servers with this status: " + serverStatuses + " (repeat for several)"},
+			},
 			Action: func(c *cli.Context) error {
+				filters := url.Values{}
+				if v := c.String("region"); v != "" {
+					filters.Set("regionId", v)
+				}
+				for _, status := range c.StringSlice("status") {
+					status = strings.ToLower(strings.TrimSpace(status))
+					if !slices.Contains(strings.Split(serverStatuses, ", "), status) {
+						return fmt.Errorf("unknown --status %q (%s)", status, serverStatuses)
+					}
+					filters.Add("status", status)
+				}
 				path, err := workspaceQuery(c)
 				if err != nil {
 					return err
@@ -30,19 +48,22 @@ var serverCommand = &cli.Command{
 				if err != nil {
 					return err
 				}
-				path = "/v2/servers" + path
-				if v := c.String("region"); v != "" {
-					path += "&regionId=" + url.QueryEscape(v)
+				values, err := url.ParseQuery(strings.TrimPrefix(path, "?"))
+				if err != nil {
+					return err
 				}
+				maps.Copy(values, filters)
+				path = "/v2/servers" + queryString(values)
 				var result interface{}
 				_, err = client.RequestInto("GET", path, nil, &result)
 				if err != nil {
 					return err
 				}
+				result = withStatus(result, filters["status"])
 				if isJSON(c) {
 					return printJSON(result)
 				}
-				printTable(result, []string{"id", "name", "hostname", "ipv4", "regionId", "arch", "seenAt"})
+				printTable(result, []string{"id", "name", "status", "hostname", "ipv4", "regionId", "arch", "seenAt"})
 				return nil
 			},
 		},
@@ -69,13 +90,11 @@ var serverCommand = &cli.Command{
 				if v := c.String("region"); v != "" {
 					body["regionId"] = v
 				}
-				if c.IsSet("workspace") {
-					workspaceID, err := resolveWorkspaceID(c)
-					if err != nil {
-						return err
-					}
-					body["workspaceId"] = workspaceID
+				workspaceID, err := givenWorkspaceID(c)
+				if err != nil {
+					return err
 				}
+				setScope(body, workspaceID, "")
 				var result interface{}
 				_, err = client.RequestInto("POST", "/v2/servers", body, &result)
 				if err != nil {
@@ -84,8 +103,8 @@ var serverCommand = &cli.Command{
 				if isJSON(c) {
 					return printJSON(result)
 				}
-				fmt.Println("✓ Server created")
-				printJSON(result)
+				fmt.Printf("✓ Server created: %s\n", createdName(result, "name", c.String("name")))
+				printDetails(result)
 				return nil
 			},
 		},
@@ -97,17 +116,26 @@ var serverCommand = &cli.Command{
 				&cli.StringFlag{Name: "name", Usage: "New name"},
 				&cli.StringFlag{Name: "ipv4", Usage: "IPv4 address"},
 				&cli.StringFlag{Name: "ipv6", Usage: "IPv6 address"},
-				&cli.StringFlag{Name: "api-port", Usage: "Server API port"},
+				&cli.StringFlag{Name: "api-port", Hidden: true, Usage: "No longer supported"},
 			},
 			Action: updateAction(specFor("server", "/v2/servers"), []string{"name", "ipv4", "ipv6"}, func(c *cli.Context) (map[string]interface{}, error) {
+				if c.IsSet("api-port") {
+					return nil, fmt.Errorf("--api-port is no longer supported: a server sends its API port when it joins")
+				}
 				body := map[string]interface{}{}
-				for flag, key := range map[string]string{"name": "name", "ipv4": "ipv4", "ipv6": "ipv6", "api-port": "apiPort"} {
+				for flag, key := range map[string]string{"name": "name", "ipv4": "ipv4", "ipv6": "ipv6"} {
 					if v := c.String(flag); v != "" {
 						body[key] = v
 					}
 				}
 				return body, nil
 			}),
+		},
+		{
+			Name:      "restart",
+			Usage:     "Restart a server",
+			ArgsUsage: "<name|id>",
+			Action:    serverAction("restart"),
 		},
 		{
 			Name:      "rm",
@@ -146,6 +174,30 @@ var serverCommand = &cli.Command{
 			},
 		},
 	},
+}
+
+// serverStatuses are the values of "server ls --status".
+const serverStatuses = "online, degraded, offline, pending"
+
+// withStatus keeps the listed servers that have one of the statuses (all without any):
+// an API that does not know the filter returns every server.
+func withStatus(rows interface{}, statuses []string) interface{} {
+	list, ok := rows.([]interface{})
+	if !ok || len(statuses) == 0 {
+		return rows
+	}
+	kept := []interface{}{}
+	for _, row := range list {
+		if server, ok := row.(map[string]interface{}); ok && slices.Contains(statuses, fmt.Sprint(server["status"])) {
+			kept = append(kept, row)
+		}
+	}
+	return kept
+}
+
+// serverAction POSTs /v2/servers/<id>/<action>.
+func serverAction(action string) cli.ActionFunc {
+	return resourceAction(serverSpec, "/v2/servers", action)
 }
 
 // defaultServerLogType is the log of a server the API returns when none is asked for: the node's own output.

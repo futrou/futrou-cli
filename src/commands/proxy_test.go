@@ -330,5 +330,5 @@ func TestProxyPortIsShownOnlyForTCPAndUDP(t *testing.T) {
 	}
 	out, err = runArgs(t, ts, "--log-format", "json", "proxy", "ls", "--workspace", "11111111-1111-1111-1111-111111111111")
 	assertNoError(t, err)
-	assertContains(t, out, `\"port\": 80`)
+	assertContains(t, out, `"port": 80`)
 }
